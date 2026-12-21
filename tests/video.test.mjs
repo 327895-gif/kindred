@@ -55,9 +55,15 @@ try {
   for (const P of [A, B]) await P.page.click('#hsDock [data-live="stop"]')
   // --- room: create through the UI -> host auto-joins; guests come through the lobby ---
   await A.page.evaluate(() => go('create-room')); await A.page.fill('#roomTitle', 'Trio'); await A.page.check('input[name=roomType][value=small]'); await A.page.selectOption('#roomCapacity', '3')
+  await A.page.click('[data-hs="cover-mode"][data-m="camera"]'); await A.page.waitForFunction(() => document.querySelector('#hsCoverVideo')?.videoWidth > 0)
+  await A.page.click('[data-hs="cover-snap"]:not([data-delay])'); await A.page.waitForSelector('.hs-cover-shot')
+  ok(await A.page.evaluate(() => document.querySelector('#hsRoomPreview img')?.src.startsWith('data:image/jpeg')), 'taking a photo makes it the cover in the live preview card')
   await A.page.click('#newRoomForm button.primary'); await A.page.waitForSelector('#roomTiles')
   ok((await A.page.textContent('#roomWho')).includes('1 / 3'), 'creating a room auto-joins the creator as host (1 / 3)')
   const room = await A.page.evaluate(() => params.id)
+  await B.page.waitForFunction(id => openRooms.some(r => r.id === id), room)
+  ok(await B.page.evaluate(id => openRooms.find(r => r.id === id).coverUrl.startsWith('/uploads/'), room), 'the camera photo is saved as the cover other people see')
+  ok(await A.page.evaluate(() => !document.querySelector('#hsCoverVideo')), 'the cover camera is switched off after creating the room')
   for (const P of [B, C]) { await P.page.evaluate(id => liveJoinRoom(id), room); await P.page.waitForSelector('#hsLobby [data-live="lobby-join"]'); await P.page.click('[data-live="lobby-join"]'); await P.page.waitForSelector('#roomTiles') }
   ok(true, 'guests see a lobby with a preview before joining')
   let n = 0; while (n++ < 60 && !(await Promise.all([A, B, C].map(P => P.page.evaluate(() => [...document.querySelectorAll('#roomTiles .tile video')].filter(v => v.videoWidth > 0).length)))).every(c => c === 3)) await wait(250)

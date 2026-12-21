@@ -47,6 +47,8 @@ Data flow: server `bootstrap()` returns everything in the shapes the prototype r
 - [x] (v12) Go Live studio: mirrored preview + toggle, mic/cam toggles, device pickers, mic meter, headline, topics, who-can-request. Live dock (minimisable pill) with request queue (Accept/Decline, 45 s countdown), Edit, Stop
 - [x] (v12) Call v2: 16:9 stage, mirrored PiP, top bar (name, headline, timer, profile panel, report), chat panel (call-chat), Mic/Camera/Chat/Next/Leave
 - [x] (v12) Rooms: create/edit page with live preview + theme swatches, AUTO-JOIN as host, detail page (theme hero, rules, host Edit/Close, invite link `?room=ID`), lobby for guests, in-room screen (proportioned grid, Chat/People/About panel, lock, ask-to-mute, remove, end)
+- [x] (v13) Rooms are live-only: they close 30 s after the last person leaves (ROOM_EMPTY_MS), 2 min if nobody ever enters (ROOM_UNUSED_MS), and all leftover rooms are cleared on server start
+- [x] (v13) Room covers: camera photo (with 3 s timer), upload, host's profile picture (default), or colour only. YouTube-style cards: cover, live status, spots bar, host avatar + name, opt-in distinct-join count. Report room; admins (KINDRED_ADMINS) can remove a cover (POST /api/admin/rooms/:id/remove-cover) or close a room (DELETE /api/admin/rooms/:id); the host is notified
 - [x] (v12) Profile appearance editor: avatar upload (square crop), banner image/gradient/solid/default, profile accent; uploads downscaled in the browser
 - [x] Interest learning: signals saved to server; ranks live people. Simple heuristic, NOT a recommendation model.
 - [ ] Phase 7 (new vs v10): Collections, Personal library, Collaborative projects, richer profiles, discovery that expands beyond known interests
@@ -69,6 +71,9 @@ Data flow: server `bootstrap()` returns everything in the shapes the prototype r
 ## Verified vs not (v12)
 - VERIFIED by tests: everything in `npm test` and `npm run test:video` (run on 2026-12-21, all passing). Screenshots of every new screen were taken with scripts/shots.mjs and checked by eye.
 - NOT verified: phones/Safari/Firefox, real internet between two networks (no TURN), rooms above 4 people, a real (non-fake) camera, device switching mid-call with a second real camera.
+
+## Moderation (honest state)
+Reports are stored and admins can take down covers/rooms by API, but there is NO admin screen, NO automatic image scanning, and NO CSAM hash-matching yet. Required before a public launch: an admin review page, an image-scanning service on every upload (avatars, banners, post media, room covers), PhotoDNA-style hash matching + a legal reporting process, account bans, and upload rate limits.
 
 ## NEXT
 1. Owner runs the app with two browsers/devices, reports anything off, then merge `feature/design-pass` into main.

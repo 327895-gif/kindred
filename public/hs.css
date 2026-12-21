@@ -318,3 +318,39 @@ body.hs-noscroll{overflow:hidden}
 .hs-room-hero ~ .hs-pgrid{grid-template-columns:1fr 1fr}
 @media(max-width:900px){.hs-room-hero{grid-template-columns:1fr;padding:30px 24px}.hs-room-hero h1{font-size:38px}.hs-room-hero ~ .hs-pgrid{grid-template-columns:1fr}}
 .form-field label.hs-radio{display:grid;margin:0}
+
+/* ---------- v13 room cards (YouTube-like) ---------- */
+.hs-rgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:30px 22px}
+.hs-rcard{--t:#b8a0f2;min-width:0}
+.hs-rthumb{position:relative;display:block;width:100%;aspect-ratio:16/9;border:0;padding:0;border-radius:16px;overflow:hidden;background:#1a1a1c;cursor:pointer;box-shadow:0 0 0 1px color-mix(in srgb,var(--t) 30%,transparent)}
+.hs-rthumb>img{width:100%;height:100%;object-fit:cover;transition:transform .3s}
+.hs-rcard:hover .hs-rthumb>img{transform:scale(1.03)}
+.hs-rthumb::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,#0006 0%,transparent 30%,transparent 55%,#000c 100%);pointer-events:none}
+.hs-rthumb-art{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:26px 30px;text-align:center;background:radial-gradient(120% 120% at 0% 0%,var(--t) 0%,color-mix(in srgb,var(--t) 45%,#111) 45%,#111 100%)}
+.hs-rthumb-art span{font:400 34px/1.08 var(--display);color:#fff;letter-spacing:-.5px;text-shadow:0 2px 18px #0007;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.hs-rstatus,.hs-rtype{position:absolute;top:12px;z-index:1;font-size:13px;font-weight:600;border-radius:999px;padding:6px 11px;background:#000a;color:#eee;display:inline-flex;align-items:center;gap:7px;backdrop-filter:blur(6px)}
+.hs-rstatus{left:12px}.hs-rtype{right:12px;font-weight:500}
+.hs-rstatus.live{background:#d2434d;color:#fff}.hs-rstatus.live i{width:8px;height:8px;border-radius:50%;background:#fff;animation:hsPulse 1.6s infinite}
+.hs-rstatus.full{background:#fff;color:#111}
+.hs-rcap{position:absolute;left:14px;right:14px;bottom:12px;z-index:1;display:flex;flex-direction:column;gap:7px;text-align:left}
+.hs-rcap-text{font-size:14px;color:#eee}.hs-rcap-text b{font-size:18px;color:#fff}
+.hs-rcap-bar{display:block;height:6px;border-radius:6px;background:#ffffff33;overflow:hidden}
+.hs-rcap-bar i{display:block;height:100%;border-radius:6px;background:var(--t);box-shadow:0 0 12px var(--t);min-width:6px}
+.hs-rcap-lg{position:static;margin:20px 0 0;max-width:460px}.hs-rcap-lg .hs-rcap-bar{height:9px}
+.hs-rmeta{display:grid;grid-template-columns:44px minmax(0,1fr);gap:12px;padding:12px 2px 0}
+.hs-rhost{border:0;padding:0;background:none;width:44px;height:44px;border-radius:50%;overflow:hidden;box-shadow:0 0 0 2px var(--t)}
+.hs-rhost img{width:100%;height:100%;object-fit:cover}
+.hs-rmeta h3{font-size:18px;font-weight:600;line-height:1.3;margin:0 0 3px;cursor:pointer;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.hs-rmeta p{margin:0;font-size:15px;color:#cfcac4}.hs-rmeta p span{color:var(--muted)}
+.hs-rmeta .hs-rsub{font-size:14px;color:var(--muted);margin-top:2px}
+
+/* cover picker + detail */
+.hs-cover-cam{position:relative;aspect-ratio:16/9;max-width:520px;background:#000;border-radius:14px;overflow:hidden}
+.hs-cover-cam video{width:100%;height:100%;object-fit:cover}
+.hs-cover-count{position:absolute;inset:0;display:grid;place-items:center;font:400 96px var(--display);color:#fff;text-shadow:0 4px 30px #000;pointer-events:none}
+.hs-cover-shot{width:100%;max-width:520px;aspect-ratio:16/9;object-fit:cover;border-radius:14px}
+.hs-room-cover{width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:16px;box-shadow:0 0 0 1px color-mix(in srgb,var(--t) 50%,transparent),0 20px 40px #0008;margin-bottom:6px}
+.hs-room-host{display:inline-flex;align-items:center;gap:12px;border:0;background:none;color:#eee;padding:0;margin-top:18px;font-size:16px;text-align:left}
+.hs-room-host img{width:46px;height:46px;border-radius:50%;object-fit:cover;box-shadow:0 0 0 2px var(--t)}
+.hs-room-hero{grid-template-columns:minmax(0,1fr) 340px}
+.form-field label.option{display:flex;margin:0}

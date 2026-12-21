@@ -144,7 +144,7 @@ function bootstrap(me) {
   for (const id of eventIds) eventMessages[id] = q('SELECT * FROM (SELECT * FROM event_messages WHERE event_id=? ORDER BY id DESC LIMIT 200) ORDER BY id ASC', id).filter(m => name[m.author]).map(m => [name[m.author], m.text, m.created_at])
 
   const occ = occupancy()
-  const rooms = q('SELECT * FROM rooms ORDER BY created_at DESC LIMIT 100').filter(r => name[r.host] && (r.visibility === 'public' || r.host === me.id) && ((occ[r.id] || 0) > 0 || now() - r.created_at < 24 * 3600e3))
+  const rooms = q('SELECT * FROM rooms ORDER BY created_at DESC LIMIT 100').filter(r => name[r.host] && (r.visibility === 'public' || r.host === me.id))
     .map(r => roomShape(r, occ[r.id] || 0, name[r.host]))
 
   const dmRows = q('SELECT * FROM dms WHERE sender=? OR recipient=? ORDER BY id ASC', me.id, me.id)
@@ -170,8 +170,11 @@ function bootstrap(me) {
 }
 function roomShape(r, occ, hostName) {
   const tags = J(r.tags, [])
+  // CLUE: joins = distinct people who have ever joined; only sent when the host allows it (show_joins)
+  const joins = r.show_joins ? one('SELECT COUNT(*) n FROM room_joins WHERE room_id=?', r.id).n : null
   return { id: r.id, name: r.name, description: r.description, rules: r.rules, type: r.type, capacity: r.capacity, occupancy: occ, host: hostName, hostId: r.host,
-    topic: tags[0] || r.topic || 'Anything', tags, visibility: r.visibility, theme: r.theme, locked: !!r.locked, img: 'theme:' + String(r.theme).replace('#', '') }
+    topic: tags[0] || r.topic || 'Anything', tags, visibility: r.visibility, theme: r.theme, locked: !!r.locked, img: 'theme:' + String(r.theme).replace('#', ''),
+    coverKind: r.cover_kind, coverUrl: r.cover_kind === 'image' && r.cover ? '/uploads/' + r.cover : '', showJoins: !!r.show_joins, joins }
 }
 const hex = v => /^#[0-9a-f]{6}$/i.test(String(v || '')) ? String(v).toLowerCase() : null
 function saveImage(dataUrl, maxBytes) {
@@ -319,6 +322,18 @@ app.get('/api/admin/reports', auth((req, res, me) => {
   if (!ADMINS.includes(me.id)) return fail(res, 403, 'Not allowed.')
   res.json(q('SELECT * FROM reports ORDER BY id DESC LIMIT 200'))
 }))
+// moderation: an admin can take down a room's cover (falls back to the theme) or close the room
+app.post('/api/admin/rooms/:id/remove-cover', auth((req, res, me) => {
+  if (!ADMINS.includes(me.id)) return fail(res, 403, 'Not allowed.')
+  const r = one('SELECT * FROM rooms WHERE id=?', req.params.id); if (!r) return fail(res, 404, 'Room not found.')
+  rmFile(r.cover); run("UPDATE rooms SET cover='', cover_kind='theme' WHERE id=?", r.id)
+  notify(r.host, 'room', 'A moderator removed the cover of your room', r.name, r.id); changed(allUsers()); res.json({ ok: true })
+}))
+app.delete('/api/admin/rooms/:id', auth((req, res, me) => {
+  if (!ADMINS.includes(me.id)) return fail(res, 403, 'Not allowed.')
+  const r = one('SELECT * FROM rooms WHERE id=?', req.params.id); if (!r) return fail(res, 404, 'Room not found.')
+  closeRoom(r.id); notify(r.host, 'room', 'A moderator closed your room', r.name, ''); res.json({ ok: true })
+}))
 
 app.post('/api/posts', auth((req, res, me) => {
   const title = clip(req.body.title, 120), body = clip(req.body.body, 5000), link = /^https?:\/\/\S+$/i.test(String(req.body.link || '').trim()) ? clip(req.body.link, 500) : ''
@@ -427,6 +442,14 @@ app.post('/api/requests', auth((req, res, me) => {
   if (run('INSERT OR IGNORE INTO conv_requests VALUES(?,?,?)', me.id, to, now()).changes) notify(to, 'request', me.name + ' would like to start a conversation', '', me.id)
   changed([me.id]); res.json({ ok: true })
 }))
+// room cover: 'image' (camera photo or upload, stored like an avatar), 'avatar' (host's profile picture), 'theme' (colour only)
+function roomCover(b, row) {
+  const kind = ['image', 'avatar', 'theme'].includes(b.coverKind) ? b.coverKind : (row ? row.cover_kind : 'theme')
+  if (kind !== 'image') return { kind, cover: '', drop: row?.cover || '' }
+  if (b.cover) { const f = saveImage(b.cover, 5 * 1024 * 1024); if (!f) return { error: 'The cover must be a PNG, JPEG, GIF or WebP under 5 MB.' }; return { kind, cover: f, drop: row?.cover || '' } }
+  if (row?.cover) return { kind, cover: row.cover, drop: '' }
+  return { error: 'Take a photo or choose an image for the cover.' }
+}
 const cleanTags = v => [...new Set((Array.isArray(v) ? v : String(v || '').split(',')).map(x => clip(x, 30)).filter(Boolean))].slice(0, 6)
 app.post('/api/rooms', auth((req, res, me) => {
   const name = clip(req.body.name, 80); if (!name) return fail(res, 400, 'Give the room a name.')
@@ -435,8 +458,10 @@ app.post('/api/rooms', auth((req, res, me) => {
   if (type === 'small' && !(cap >= 3 && cap <= 6)) cap = 6
   if (type === 'large' && !(cap >= 7 && cap <= 100)) cap = 20
   const tags = cleanTags(req.body.tags ?? req.body.topic), vis = req.body.visibility === 'unlisted' ? 'unlisted' : 'public'
+  const cov = roomCover(req.body, null); if (cov.error) return fail(res, 400, cov.error)
   const id = rid(6)
-  run('INSERT INTO rooms(id,name,description,type,capacity,host,topic,created_at,visibility,theme,rules,tags) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)', id, name, clip(req.body.description, 400), type, cap, me.id, tags[0] || '', now(), vis, hex(req.body.theme) || '#b8a0f2', clip(req.body.rules, 600), JSON.stringify(tags))
+  run('INSERT INTO rooms(id,name,description,type,capacity,host,topic,created_at,visibility,theme,rules,tags,cover,cover_kind,show_joins) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)', id, name, clip(req.body.description, 400), type, cap, me.id, tags[0] || '', now(), vis, hex(req.body.theme) || '#b8a0f2', clip(req.body.rules, 600), JSON.stringify(tags), cov.cover, cov.kind, req.body.showJoins === false ? 0 : 1)
+  scheduleEmptyClose(id, ROOM_UNUSED_MS)
   changed(allUsers()); res.json({ id })
 }))
 app.get('/api/rooms/:id', auth((req, res, me) => {
@@ -447,12 +472,15 @@ app.get('/api/rooms/:id', auth((req, res, me) => {
 app.patch('/api/rooms/:id', auth((req, res, me) => {
   const r = one('SELECT * FROM rooms WHERE id=? AND host=?', req.params.id, me.id); if (!r) return fail(res, 403, 'Only the host can edit this room.')
   const b = req.body || {}, tags = 'tags' in b ? cleanTags(b.tags) : J(r.tags, [])
+  const cov = 'coverKind' in b || b.cover ? roomCover(b, r) : { kind: r.cover_kind, cover: r.cover, drop: '' }; if (cov.error) return fail(res, 400, cov.error)
+  if (cov.drop && cov.drop !== cov.cover) rmFile(cov.drop)
+  run('UPDATE rooms SET cover=?, cover_kind=?, show_joins=? WHERE id=?', cov.cover, cov.kind, 'showJoins' in b ? (b.showJoins ? 1 : 0) : r.show_joins, r.id)
   run('UPDATE rooms SET name=?, description=?, rules=?, theme=?, tags=?, topic=?, visibility=? WHERE id=?', clip(b.name, 80) || r.name, 'description' in b ? clip(b.description, 400) : r.description, 'rules' in b ? clip(b.rules, 600) : r.rules, hex(b.theme) || r.theme, JSON.stringify(tags), tags[0] || '', b.visibility === 'unlisted' ? 'unlisted' : b.visibility === 'public' ? 'public' : r.visibility, r.id)
   pushRoomInfo(r.id); changed(allUsers()); res.json({ ok: true })
 }))
 app.delete('/api/rooms/:id', auth((req, res, me) => {
   const r = one('SELECT * FROM rooms WHERE id=? AND host=?', req.params.id, me.id); if (!r) return fail(res, 403, 'Only the host can close this room.')
-  endRoom(r.id); run('DELETE FROM rooms WHERE id=?', r.id); changed(allUsers()); res.json({ ok: true })
+  closeRoom(r.id); res.json({ ok: true })
 }))
 app.post('/api/notifications/read', auth((req, res, me) => { run('UPDATE notifications SET read=1 WHERE user_id=?', me.id); res.json({ ok: true }) }))
 
@@ -461,6 +489,25 @@ app.post('/api/notifications/read', auth((req, res, me) => { run('UPDATE notific
 // CLUE: rooms are persistent rows in the DB; who is INSIDE a room is in-memory (roomPeers). Capacity, lock and kicks are enforced here.
 const roomChat = new Map()    // roomId -> last 100 chat messages (memory only)
 const roomKicked = new Map()  // roomId -> Set(userId) kicked this session
+// CLUE: rooms only exist while people are in them. When the last person leaves, the room closes after a short grace period
+//       (so a page reload or a brief disconnect does not kill it). A room nobody ever enters closes too.
+const ROOM_EMPTY_MS = Number(process.env.ROOM_EMPTY_MS) || 30000
+const ROOM_UNUSED_MS = Number(process.env.ROOM_UNUSED_MS) || 120000
+const emptyTimers = new Map()
+function scheduleEmptyClose(roomId, ms) {
+  clearTimeout(emptyTimers.get(roomId))
+  emptyTimers.set(roomId, setTimeout(() => { emptyTimers.delete(roomId); if (!(roomPeers.get(roomId)?.size)) closeRoom(roomId) }, ms))
+}
+function closeRoom(roomId) {
+  clearTimeout(emptyTimers.get(roomId)); emptyTimers.delete(roomId)
+  endRoom(roomId)
+  const r = one('SELECT cover FROM rooms WHERE id=?', roomId); if (!r) return
+  rmFile(r.cover); run('DELETE FROM rooms WHERE id=?', roomId); run('DELETE FROM room_joins WHERE room_id=?', roomId)
+  changed(allUsers())
+}
+// nobody is inside any room after a restart, so every leftover room is empty: close them
+for (const r of q('SELECT id, cover FROM rooms')) { rmFile(r.cover); run('DELETE FROM rooms WHERE id=?', r.id) }
+run('DELETE FROM room_joins')
 function occupancy() { const o = {}; for (const [id, s] of roomPeers) o[id] = s.size; return o }
 function broadcastOccupancy() { const msg = { type: 'rooms', occupancy: occupancy() }; for (const c of conns.values()) send(c, msg) }
 function listLiveFor(viewer) {
@@ -484,7 +531,7 @@ function hangup(me) { if (!me.partner) return; const other = conns.get(me.partne
 function leaveRoom(me) {
   if (!me.room) return
   const set = roomPeers.get(me.room); const roomId = me.room; me.room = null
-  if (set) { set.delete(me.id); for (const pid of set) send(conns.get(pid), { type: 'room-peer-left', id: me.id }); if (!set.size) { roomPeers.delete(roomId); roomChat.delete(roomId); roomKicked.delete(roomId) } }
+  if (set) { set.delete(me.id); for (const pid of set) send(conns.get(pid), { type: 'room-peer-left', id: me.id }); if (!set.size) { roomPeers.delete(roomId); roomChat.delete(roomId); roomKicked.delete(roomId); scheduleEmptyClose(roomId, ROOM_EMPTY_MS) } }
   broadcastOccupancy(); broadcastPresence()
 }
 function endRoom(roomId) { for (const pid of [...(roomPeers.get(roomId) || [])]) { const c = conns.get(pid); if (c) { send(c, { type: 'room-ended' }); leaveRoom(c) } } }
@@ -557,6 +604,8 @@ wss.on('connection', (ws, req, user) => {
         me.live = false; clearOutgoing(me); declineAll(me, 'declined'); me.name = u.name
         const peers = [...set].map(pid => ({ id: pid, userId: conns.get(pid).user.id, name: conns.get(pid).name, isHost: conns.get(pid).user.id === room.host }))
         set.add(me.id); roomPeers.set(room.id, set); me.room = room.id
+        clearTimeout(emptyTimers.get(room.id)); emptyTimers.delete(room.id)
+        if (run('INSERT OR IGNORE INTO room_joins VALUES(?,?)', room.id, me.user.id).changes) changed(allUsers())
         send(me, { type: 'room-joined', roomId: room.id, info: { name: room.name, description: room.description, rules: room.rules, theme: room.theme, tags: J(room.tags, []), locked: !!room.locked, capacity: room.capacity, hostId: room.host }, isHost, peers, chat: roomChat.get(room.id) || [] })
         for (const p of peers) send(conns.get(p.id), { type: 'room-peer', peer: { id: me.id, userId: me.user.id, name: me.name, isHost } })
         broadcastOccupancy(); broadcastPresence(); break

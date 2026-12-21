@@ -34,8 +34,9 @@ try {
   await B.evaluate(async ph => { await K.api('POST', '/api/posts', { title: 'Night shift at the bouldering gym', body: 'Empty walls, one playlist on loop.', media: ph }); await K.api('POST', '/api/posts', { title: 'Patch notes for a broken synth', body: 'Replaced two capacitors and now it only plays in D minor. I think I prefer it.' }) }, photo)
   await C.evaluate(async () => { await K.api('POST', '/api/posts', { body: 'Planted garlic in November like the old man next door said. We will see who was right.' }); await K.api('POST', '/api/posts', { title: 'A poem a day archive', body: 'Where I keep these.', link: 'https://example.org/poems' }) })
   await A.evaluate(async ph => { await K.api('POST', '/api/posts', { title: 'Expired Portra, rainy market', body: 'Colours went strange in the best way.', media: ph }) }, await art(A, 1500, 1000, '#8a5a3c', '#2b4a6f'))
-  await C.evaluate(async () => { await K.api('POST', '/api/rooms', { name: 'Sunday soup swap', description: 'Bring a recipe you love, leave with three new ones.', type: 'small', capacity: 5, tags: 'Cooking, Food', theme: '#e0a458', rules: 'Be kind about cilantro opinions.' }) })
-  await B.evaluate(async () => { await K.api('POST', '/api/rooms', { name: 'Late-night synth jam', description: 'Share patches, ask questions, play badly together.', type: 'large', capacity: 12, tags: 'Synths, Music', theme: '#4fb3a9' }) })
+  await C.evaluate(async () => { await K.api('POST', '/api/rooms', { coverKind: 'avatar', name: 'Sunday soup swap', description: 'Bring a recipe you love, leave with three new ones.', type: 'small', capacity: 5, tags: 'Cooking, Food', theme: '#e0a458', rules: 'Be kind about cilantro opinions.' }) })
+  await B.evaluate(c => { window.__cov = c }, await art(B, 1280, 720, '#4fb3a9', '#2a1d53'))
+  await B.evaluate(async () => { await K.api('POST', '/api/rooms', { coverKind: 'image', cover: window.__cov, name: 'Late-night synth jam', description: 'Share patches, ask questions, play badly together.', type: 'large', capacity: 12, tags: 'Synths, Music', theme: '#4fb3a9' }) })
   await A.evaluate(() => K.refresh())
   // B and C go live through the real studio
   for (const [P, h] of [[B, 'Ask me about modular synths'], [C, 'Trading soup recipes, come say hi']]) {
@@ -58,7 +59,8 @@ try {
   // room: create through the UI -> auto-join as host
   await A.evaluate(() => go('create-room')); await wait(300); await shot(A, '10-create-room')
   if (await A.$('#roomTitle')) {
-    await A.fill('#roomTitle', 'Jazz listening club'); await A.fill('#roomDescription', 'One record, start to finish, then we talk.')
+    await A.click('[data-hs="cover-mode"][data-m="camera"]'); await A.waitForFunction(() => document.querySelector('#hsCoverVideo')?.videoWidth > 0); await A.click('[data-hs="cover-snap"]:not([data-delay])'); await A.waitForSelector('.hs-cover-shot')
+    await A.fill('#roomTitle', 'Jazz listening club'); await A.fill('#roomTopics', 'Jazz, Vinyl'); await shot(A, '10b-create-room-cover'); await A.fill('#roomDescription', 'One record, start to finish, then we talk.')
     await A.click('#newRoomForm button.primary'); await A.waitForSelector('#roomTiles'); await wait(800); await shot(A, '11-room-host')
     const rid = await A.evaluate(() => HSLive && document.querySelector('#roomTiles') && openRooms.find(r => r.name === 'Jazz listening club')?.id)
     await B.evaluate(() => liveStop(true)); await B.evaluate(id => go('room-detail', { id }), rid); await shot(B, '12-room-detail')
@@ -67,7 +69,7 @@ try {
     await A.click('[data-live="room-panel"][data-panel="people"]'); await wait(400); await shot(A, '14-room-two')
   }
   if (await A.$('[data-live="room-leave"]')) { await A.click('[data-live="room-leave"]'); await wait(400) }
-  await A.evaluate(() => go('home')); await wait(600); await shot(A, '16-home-rooms')
+  await A.evaluate(() => go('home')); await wait(600); await A.screenshot({ path: path.join(OUT, '16-home-rooms.png'), fullPage: true }); console.log('shot 16-home-rooms (full page)')
   await A.evaluate(() => go('edit-profile')); await wait(400); await shot(A, '15-edit-profile')
 } catch (e) { console.error('SHOTS CRASH', e) }
 console.log(errs.length ? 'PAGE ERRORS:\n' + errs.join('\n') : 'no page errors')

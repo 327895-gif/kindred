@@ -6,7 +6,7 @@ import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'
 
 const PORT = 3204, BASE = 'http://localhost:' + PORT
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hs-live-'))
-const srv = spawn('node', ['server/index.js'], { env: { ...process.env, PORT, KINDRED_DATA: dir }, stdio: 'ignore' })
+const srv = spawn('node', ['server/index.js'], { env: { ...process.env, PORT, KINDRED_DATA: dir, ROOM_EMPTY_MS: '900', ROOM_UNUSED_MS: '2500', KINDRED_ADMINS: 'fan' }, stdio: 'ignore' })
 const wait = ms => new Promise(r => setTimeout(r, ms))
 let failed = 0
 const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) failed++ }
@@ -122,6 +122,38 @@ try {
   ok(!!last(W.rr1, 'room-ended') && !!last(W.host, 'room-ended'), 'host ends the room for everyone')
   ok((await U.rr1.api('DELETE', '/api/rooms/' + room.id)).s === 403, 'only the host can close (delete) a room')
   ok((await U.host.api('DELETE', '/api/rooms/' + room.id)).s === 200 && (await U.rr1.api('GET', '/api/rooms/' + room.id)).s === 404, 'host closes the room and it is gone')
+
+  // ---------------- covers, join counts, auto-close, moderation ----------------
+  ok((await U.host.api('POST', '/api/rooms', { name: 'No pic', type: 'small', capacity: 4, coverKind: 'image' })).s === 400, 'an image cover needs an image')
+  const cr = (await U.host.api('POST', '/api/rooms', { name: 'Faces', type: 'small', capacity: 4, coverKind: 'image', cover: PNG, showJoins: true })).j
+  let CR = (await U.rr1.api('GET', '/api/rooms/' + cr.id)).j
+  ok(CR.coverKind === 'image' && CR.coverUrl.startsWith('/uploads/') && CR.joins === 0 && CR.showJoins === true, 'room has an image cover and a visible join count of 0')
+  const coverUrl = CR.coverUrl; ok((await fetch(BASE + coverUrl)).status === 200, 'the cover image is served')
+  W.host.send({ type: 'room-join', roomId: cr.id }); await wait(80); W.rr1.send({ type: 'room-join', roomId: cr.id }); await wait(80)
+  W.rr1.send({ type: 'room-leave' }); await wait(60); W.rr1.send({ type: 'room-join', roomId: cr.id }); await wait(80)
+  ok((await U.rr2.api('GET', '/api/rooms/' + cr.id)).j.joins === 2, 'join count is distinct people (rejoining does not inflate it)')
+  await U.host.api('PATCH', '/api/rooms/' + cr.id, { showJoins: false })
+  ok((await U.rr2.api('GET', '/api/rooms/' + cr.id)).j.joins === null && !(await U.rr2.api('GET', '/api/bootstrap')).j.rooms.find(r => r.id === cr.id).showJoins, 'the host can hide the join count (it is not sent at all)')
+  ok((await U.rr2.api('POST', '/api/reports', { type: 'room', id: cr.id, reason: 'Inappropriate cover' })).s === 200, 'anyone can report a room')
+  ok((await U.rr2.api('POST', `/api/admin/rooms/${cr.id}/remove-cover`)).s === 403, 'only an admin can take down a cover')
+  ok((await U.fan.api('POST', `/api/admin/rooms/${cr.id}/remove-cover`)).s === 200, 'an admin takes down the cover')
+  CR = (await U.rr2.api('GET', '/api/rooms/' + cr.id)).j
+  ok(CR.coverKind === 'theme' && CR.coverUrl === '' && (await fetch(BASE + coverUrl)).status === 404, 'the cover falls back to the theme and the file is deleted')
+  ok((await U.host.api('GET', '/api/bootstrap')).j.notifications.some(n => /removed the cover/.test(n.title)), 'the host is told a moderator removed the cover')
+  await U.host.api('PATCH', '/api/rooms/' + cr.id, { coverKind: 'avatar' })
+  ok((await U.rr2.api('GET', '/api/rooms/' + cr.id)).j.coverKind === 'avatar', 'the host can use their profile picture as the cover')
+  W.rr1.send({ type: 'room-leave' }); W.host.send({ type: 'room-leave' }); await wait(300)
+  W.host.send({ type: 'room-join', roomId: cr.id }); await wait(900)
+  ok((await U.rr2.api('GET', '/api/rooms/' + cr.id)).s === 200, 'rejoining within the grace period keeps the room open')
+  W.host.send({ type: 'room-leave' }); await wait(400)
+  ok((await U.rr2.api('GET', '/api/rooms/' + cr.id)).s === 200, 'an empty room stays open briefly (reload / reconnect grace)')
+  await wait(900)
+  ok((await U.rr2.api('GET', '/api/rooms/' + cr.id)).s === 404 && !(await U.rr2.api('GET', '/api/bootstrap')).j.rooms.some(r => r.id === cr.id), 'a room with 0 people closes automatically')
+  const ghost = (await U.host.api('POST', '/api/rooms', { name: 'Nobody came', type: 'small', capacity: 4 })).j
+  await wait(1200); ok((await U.rr2.api('GET', '/api/rooms/' + ghost.id)).s === 200, 'a new room waits a little for its host to arrive')
+  await wait(1700); ok((await U.rr2.api('GET', '/api/rooms/' + ghost.id)).s === 404, 'a room nobody ever enters closes too')
+  const doomed = (await U.host.api('POST', '/api/rooms', { name: 'Doomed', type: 'small', capacity: 4 })).j
+  ok((await U.fan.api('DELETE', '/api/admin/rooms/' + doomed.id)).s === 200 && (await U.host.api('GET', '/api/rooms/' + doomed.id)).s === 404, 'an admin can close any room')
 
   // ---------------- appearance ----------------
   ok((await U.rr1.api('PATCH', '/api/me/appearance', { avatar: 'data:text/html;base64,PGgxPg==' })).s === 400, 'avatar must be a real image type')

@@ -94,3 +94,8 @@ addCol('rooms', 'theme', "TEXT NOT NULL DEFAULT '#b8a0f2'")
 addCol('rooms', 'rules', "TEXT NOT NULL DEFAULT ''")
 addCol('rooms', 'locked', 'INTEGER NOT NULL DEFAULT 0')
 addCol('rooms', 'tags', "TEXT NOT NULL DEFAULT '[]'")
+// v13: room covers (camera photo / upload / host's profile picture / theme only) + opt-in join counts
+addCol('rooms', 'cover', "TEXT NOT NULL DEFAULT ''")
+addCol('rooms', 'cover_kind', "TEXT NOT NULL DEFAULT 'theme'")
+addCol('rooms', 'show_joins', 'INTEGER NOT NULL DEFAULT 1')
+db.exec('CREATE TABLE IF NOT EXISTS room_joins(room_id TEXT NOT NULL, user_id TEXT NOT NULL, PRIMARY KEY(room_id, user_id))')

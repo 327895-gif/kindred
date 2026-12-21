@@ -270,6 +270,7 @@
     async newRoomForm() {
       // CLUE: fields come from the room editor in public/hs.js. Creating a room AUTO-JOINS you as its host.
       const body = { name: val('#roomTitle'), description: val('#roomDescription'), tags: val('#roomTopics'), rules: $('#roomRules')?.value || '', theme: val('#roomTheme') || undefined, visibility: $('input[name=roomVis]:checked')?.value || 'public' }
+      Object.assign(body, window.hsRoomCover ? window.hsRoomCover() : {}, { showJoins: $('#roomShowJoins') ? $('#roomShowJoins').checked : true })
       if (params.edit) {
         const id = params.edit; await mut('PATCH', `/api/rooms/${id}`, body); if (window.hsRoomCache) delete window.hsRoomCache[id]
         await refresh(false); go('room-detail', { id }); toast('Room updated.'); return

@@ -36,15 +36,28 @@
       </div></article>`
   }
   const roomOcc = r => typeof r.occupancy === 'string' ? Number((r.occupancy.match(/^\s*(\d+)/) || [])[1] || 0) : Number(r.occupancy || 0)
+  const TYPE_LABEL = { one: 'One-to-one', small: 'Small group', large: 'Large room' }
+  const joinsText = n => !n ? '' : `${n} ${n === 1 ? 'person has' : 'people have'} joined`
+  function roomCoverSrc(r) {
+    if (r.coverKind === 'image' && r.coverUrl) return r.coverUrl
+    if (r.coverKind === 'avatar') return img('avatar:' + r.hostId, r.host)
+    return ''
+  }
+  // CLUE: YouTube-like: 16:9 cover (photo, upload, host's picture, or the room's colour + name), status + spots bar on the
+  //       thumbnail, host avatar + name underneath. Join count only when the host allows it (r.joins is null otherwise).
   function themedRoomCard(r) {
-    const occ = roomOcc(r), cap = Number(r.capacity) || 2, full = occ >= cap
-    const seats = cap <= 12 ? `<div class="hs-seats" aria-label="${occ} of ${cap} seats taken">${Array.from({ length: cap }, (_, i) => `<i class="${i < occ ? 'on' : ''}"></i>`).join('')}</div>` : '<div style="margin-top:auto"></div>'
-    return `<article class="hs-room" style="--t:${esc(r.theme || '#b8a0f2')}" data-room="${esc(r.id)}" role="button" tabindex="0">
-      <div class="hs-room-top"><span>${r.type === 'one' ? 'One-to-one' : r.type === 'small' ? 'Small group' : 'Large room'}</span>${r.locked ? '<span>Locked</span>' : occ ? `<span>● ${occ} inside</span>` : '<span>Empty</span>'}</div>
-      <h3>${esc(r.name)}</h3>${r.description ? `<p>${esc(r.description)}</p>` : ''}
-      ${(r.tags || []).length ? `<div class="hs-tags">${tags(r.tags.slice(0, 4))}</div>` : ''}
-      ${seats}
-      <div class="hs-room-foot"><span>${occ} / ${cap} participants · ${esc(r.host || '')}</span><span class="button small">${full ? 'Full' : 'View room'}</span></div></article>`
+    const occ = roomOcc(r), cap = Number(r.capacity) || 2, full = occ >= cap, pct = Math.min(100, Math.round(occ / cap * 100))
+    const cover = roomCoverSrc(r)
+    const status = r.locked ? '<span class="hs-rstatus">Locked</span>' : full ? '<span class="hs-rstatus full">Full</span>' : occ ? `<span class="hs-rstatus live"><i></i>Live · ${occ} inside</span>` : '<span class="hs-rstatus">Waiting for people</span>'
+    return `<article class="hs-rcard" style="--t:${esc(r.theme || '#b8a0f2')}">
+      <button class="hs-rthumb" data-room="${esc(r.id)}" aria-label="Open ${esc(r.name)}">
+        ${cover ? `<img src="${esc(cover)}" alt="">` : `<div class="hs-rthumb-art"><span>${esc(r.name)}</span></div>`}
+        ${status}<span class="hs-rtype">${TYPE_LABEL[r.type] || 'Room'}</span>
+        <span class="hs-rcap"><span class="hs-rcap-text"><b>${occ}</b> / ${cap} spots${full ? '' : ` · ${cap - occ} open`}</span><span class="hs-rcap-bar"><i style="width:${pct}%"></i></span></span>
+      </button>
+      <div class="hs-rmeta"><button class="hs-rhost" data-person="${esc(r.hostId || '')}" aria-label="${esc(r.host || '')}"><img src="${img('avatar:' + r.hostId, r.host)}" alt=""></button>
+        <div><h3 data-room="${esc(r.id)}">${esc(r.name)}</h3><p>${esc(r.host || '')}${r.hostId ? ` <span>@${esc(r.hostId)}</span>` : ''}</p>
+        ${r.joins != null || (r.tags || []).length ? `<p class="hs-rsub">${[joinsText(r.joins), ...(r.tags || []).slice(0, 3).map(t => '#' + esc(t))].filter(Boolean).join(' · ')}</p>` : ''}</div></div></article>`
   }
   window.roomCard = themedRoomCard
   function heroFaces(list) {
@@ -70,7 +83,7 @@
     const roomList = rooms.filter(sizeFilter).sort((a, b) => roomOcc(b) - roomOcc(a))
     const peopleSec = homeRoomFilter === 'one' ? `<section class="hs-section"><div class="hs-section-head"><div><h2>Live now</h2><p>One-to-one video. Two people, nobody watching.</p></div></div>${peopleHtml}</section>` : ''
     const roomSec = `<section class="hs-section"><div class="hs-section-head"><div><h2>${homeRoomFilter === 'one' ? 'Open rooms' : homeRoomFilter === 'small' ? 'Small group rooms' : 'Large rooms'}</h2><p>Hosts set the theme, the rules and how many people fit. Counts are people inside, not viewers.</p></div><button class="button small" data-go="create-room">＋ Create a room</button></div>
-      ${roomList.length ? `<div class="hs-rooms">${roomList.map(themedRoomCard).join('')}</div>` : '<div class="hs-empty"><strong>No rooms open</strong>Start one and invite people in. You join it as the host straight away.</div>'}</section>`
+      ${roomList.length ? `<div class="hs-rgrid">${roomList.map(themedRoomCard).join('')}</div>` : '<div class="hs-empty"><strong>No rooms open</strong>Start one and invite people in. You join it as the host straight away.</div>'}</section>`
     return `<section class="page active">${hero}${filterBar}${peopleSec}${roomSec}</section>${footer()}`
   }
   // live.js calls this for the grid; it supplies ranking + empty states, we supply the card
@@ -183,9 +196,52 @@
   // ======================= ROOMS: create / edit, detail =======================
   const THEMES = ['#b8a0f2', '#e0a458', '#4fb3a9', '#e46e70', '#7ab88a', '#6f8fe8', '#d98bd0', '#c9c46a']
   const roomCache = (window.hsRoomCache = {})
+  // ---- room cover picker (camera snapshot / upload / profile picture / theme) ----
+  let cov = null, coverCam = null
+  const COVER_MODES = [['camera', 'Take a photo'], ['upload', 'Upload'], ['avatar', 'My profile picture'], ['theme', 'Colour only']]
+  function initCov(editing) {
+    if (cov && cov.forParams === params) return
+    stopCoverCam()
+    cov = { forParams: params, mode: editing ? (editing.coverKind === 'image' ? 'upload' : editing.coverKind || 'theme') : 'avatar', data: null, existing: editing?.coverUrl || '' }
+  }
+  const coverSeg = () => COVER_MODES.map(([m, t]) => `<button type="button" class="${cov.mode === m ? 'on' : ''}" data-hs="cover-mode" data-m="${m}">${t}</button>`).join('')
+  function drawCoverBox() {
+    const box = document.getElementById('hsCoverBox'); if (!box || !cov) return
+    document.getElementById('hsCoverSeg').innerHTML = coverSeg()
+    const shown = cov.data || ((cov.mode === 'upload' || cov.mode === 'camera') && cov.existing)
+    if (cov.mode === 'camera' && !cov.data) { box.innerHTML = `<div class="hs-cover-cam"><video id="hsCoverVideo" class="self" autoplay playsinline muted></video><div class="hs-cover-count" id="hsCoverCount"></div></div><div style="margin-top:10px;display:flex;gap:8px"><button type="button" class="button primary small" data-hs="cover-snap">Take photo</button><button type="button" class="button small" data-hs="cover-snap" data-delay="3">3-second timer</button></div>`; startCoverCam() }
+    else if (cov.mode === 'camera' || cov.mode === 'upload') { stopCoverCam(); box.innerHTML = `${shown ? `<img class="hs-cover-shot" src="${esc(shown)}" alt="Cover">` : ''}<div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap">${cov.mode === 'camera' ? '<button type="button" class="button small" data-hs="cover-retake">Retake</button>' : ''}<label class="button small">${shown ? 'Choose another image' : 'Choose an image'}<input type="file" class="hs-file" data-hs-file="cover" accept="image/png,image/jpeg,image/gif,image/webp"></label></div>` }
+    else if (cov.mode === 'avatar') { stopCoverCam(); box.innerHTML = `<div class="hs-upload-row"><img src="${img('avatar:' + me().id, me().name)}" alt="">${me().avatarUrl ? '<span class="hs-fine">Your profile picture is the cover. If you change it later, the cover changes too.</span>' : '<span class="hs-fine">You have no profile picture yet, so this shows your initial. Add one in Edit profile.</span>'}</div>` }
+    else { stopCoverCam(); box.innerHTML = '<p class="hs-fine" style="margin:0">The cover is your theme colour with the room name on it.</p>' }
+    drawRoomPreview()
+  }
+  async function startCoverCam() {
+    if (coverCam) { const v = document.getElementById('hsCoverVideo'); if (v) v.srcObject = coverCam; return }
+    try { coverCam = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false }) } catch { toast('Camera access was not allowed. You can upload an image instead.'); return }
+    if (route !== 'create-room' || !cov || cov.mode !== 'camera' || cov.data) return stopCoverCam()
+    const v = document.getElementById('hsCoverVideo'); if (v) v.srcObject = coverCam
+  }
+  function stopCoverCam() { coverCam?.getTracks().forEach(t => t.stop()); coverCam = null }
+  function snapCover() {
+    const v = document.getElementById('hsCoverVideo'); if (!v || !v.videoWidth) return toast('The camera is not ready yet.')
+    const c = document.createElement('canvas'); c.width = 1280; c.height = 720
+    const r = 16 / 9; let sw = v.videoWidth, sh = v.videoHeight, sx = 0, sy = 0
+    if (sw / sh > r) { sx = (sw - sh * r) / 2; sw = sh * r } else { sy = (sh - sw / r) / 2; sh = sw / r }
+    c.getContext('2d').drawImage(v, sx, sy, sw, sh, 0, 0, 1280, 720)
+    cov.data = c.toDataURL('image/jpeg', 0.86); stopCoverCam(); drawCoverBox()
+  }
+  // kindred.js's newRoomForm merges this into the create/edit request
+  window.hsRoomCover = function () {
+    if (!cov) return {}
+    if (cov.mode === 'avatar' || cov.mode === 'theme') return { coverKind: cov.mode }
+    if (cov.data) return { coverKind: 'image', cover: cov.data }
+    if (cov.existing) return { coverKind: 'image' }
+    throw new Error(cov.mode === 'camera' ? 'Take a photo for the cover, or pick another cover option.' : 'Choose an image for the cover, or pick another cover option.')
+  }
   function roomForm() {
     const editing = params.edit ? (openRooms.find(r => r.id === params.edit) || roomCache[params.edit]) : null
     const r = editing || { name: '', description: '', tags: [], theme: THEMES[0], rules: '', visibility: 'public', type: 'small', capacity: 6 }
+    initCov(editing)
     const sw = THEMES.map(c => `<button type="button" class="hs-swatch ${c === r.theme ? 'on' : ''}" style="background:${c}" data-hs="room-theme" data-c="${c}" aria-label="Theme ${c}"></button>`).join('')
     const typeOpt = (v, t, d) => `<label class="hs-radio"><input type="radio" name="roomType" value="${v}" ${r.type === v ? 'checked' : ''} ${editing ? 'disabled' : ''}><b>${t}</b><small>${d}</small></label>`
     return `<div class="page active">${pageHead(editing ? 'Edit room' : 'Create a room', editing ? 'Changes show for everyone in the room straight away.' : 'Set the mood and the rules. You join as the host as soon as it is created.')}
@@ -197,6 +253,9 @@
         ${editing ? `<div class="form-field"><label>Capacity</label><p class="form-help">${r.capacity} people. Size and capacity cannot be changed after a room is created.</p></div>` : '<div class="form-field"><label for="roomCapacity">Maximum participants, including you</label><select id="roomCapacity" class="setting-field" style="max-width:240px"></select></div>'}
         <div class="form-field"><label>Who can find it</label><div class="option-row"><label class="option"><input type="radio" name="roomVis" value="public" ${r.visibility !== 'unlisted' ? 'checked' : ''}> Public, listed on Home</label><label class="option"><input type="radio" name="roomVis" value="unlisted" ${r.visibility === 'unlisted' ? 'checked' : ''}> Unlisted, invite link only</label></div></div>
         <div class="form-field"><label>Theme colour</label><div class="hs-swatches">${sw}<input type="color" id="roomThemePick" value="${esc(r.theme)}" title="Pick any colour"><input type="hidden" id="roomTheme" value="${esc(r.theme)}"></div></div>
+        <div class="form-field"><label>Cover</label><div class="hs-seg" id="hsCoverSeg">${coverSeg()}</div><div id="hsCoverBox" style="margin-top:14px"></div>
+          <div class="form-help">The cover is what people see on Home. Camera photos are saved the way others see you (not mirrored). Anyone can report a cover and moderators can remove it.</div></div>
+        <div class="form-field"><label class="option" style="display:flex"><input type="checkbox" id="roomShowJoins" ${r.showJoins === false ? '' : 'checked'}> Show how many people have joined this room</label></div>
         <div class="form-field"><label for="roomRules">Rules (optional)</label><textarea id="roomRules" maxlength="600" style="min-height:90px" placeholder="Shown to people before they join">${esc(r.rules || '')}</textarea></div>
         <button class="button primary hs-btn-xl">${editing ? 'Save changes' : 'Create and join'}</button> <button type="button" class="button" data-go="${editing ? 'room-detail' : 'home'}">Cancel</button>
       </form><aside class="hs-preview-sticky"><p class="hs-fine" style="margin:0 0 10px">Preview on Home</p><div id="hsRoomPreview"></div></aside></div></div>${footer()}`
@@ -205,9 +264,11 @@
     const v = id => document.getElementById(id)?.value || ''
     const type = document.querySelector('input[name=roomType]:checked')?.value || 'small'
     const editing = params.edit ? (openRooms.find(r => r.id === params.edit) || roomCache[params.edit]) : null
-    return { id: '', name: v('roomTitle') || 'Your room name', description: v('roomDescription'), tags: v('roomTopics').split(',').map(x => x.trim()).filter(Boolean).slice(0, 6), theme: v('roomTheme') || THEMES[0], type, capacity: editing ? editing.capacity : Number(v('roomCapacity')) || (type === 'one' ? 2 : 6), occupancy: 0, host: me().name, locked: false }
+    const showJoins = document.getElementById('roomShowJoins')?.checked !== false
+    const coverKind = !cov ? 'theme' : cov.mode === 'avatar' || cov.mode === 'theme' ? cov.mode : (cov.data || cov.existing) ? 'image' : 'theme'
+    return { id: '', name: v('roomTitle') || 'Your room name', description: v('roomDescription'), tags: v('roomTopics').split(',').map(x => x.trim()).filter(Boolean).slice(0, 6), theme: v('roomTheme') || THEMES[0], type, capacity: editing ? editing.capacity : Number(v('roomCapacity')) || (type === 'one' ? 2 : 6), occupancy: 0, host: me().name, hostId: me().id, locked: false, coverKind, coverUrl: cov?.data || cov?.existing || '', joins: showJoins ? (editing?.joins || 0) : null }
   }
-  function drawRoomPreview() { const el = document.getElementById('hsRoomPreview'); if (el) el.innerHTML = themedRoomCard(roomDraft()).replace(/ data-room="[^"]*" role="button" tabindex="0"/, '') }
+  function drawRoomPreview() { const el = document.getElementById('hsRoomPreview'); if (el) el.innerHTML = themedRoomCard(roomDraft()).replace(/ data-(room|person)="[^"]*"/g, '') }
   async function loadRoom(id) {
     if (roomCache[id] === undefined) { roomCache[id] = null; try { roomCache[id] = await K.api('GET', '/api/rooms/' + encodeURIComponent(id)) } catch { roomCache[id] = false } if (route === 'room-detail') render() }
   }
@@ -216,20 +277,21 @@
     if (!r) { if (roomCache[id] === undefined) loadRoom(id); if (roomCache[id] !== false) return `<div class="page active"><p class="notice">Loading room…</p></div>`; return `<div class="page active"><div class="hs-empty" style="margin-top:30px"><strong>This room is closed</strong>The host closed it, or the link is wrong.<br><br><button class="button" data-go="home">Back to Home</button></div></div>${footer()}` }
     currentRoom = r
     const occ = roomOcc(r), isHost = r.hostId === me().id, full = occ >= r.capacity
-    const seats = r.capacity <= 24 ? `<div class="hs-seats" style="margin:18px 0 0">${Array.from({ length: r.capacity }, (_, i) => `<i class="${i < occ ? 'on' : ''}"></i>`).join('')}</div>` : ''
+    const cover = roomCoverSrc(r), pct = Math.min(100, Math.round(occ / r.capacity * 100))
+    const seats = `<div class="hs-rcap hs-rcap-lg"><span class="hs-rcap-text"><b>${occ}</b> / ${r.capacity} spots taken${r.joins != null ? ' · ' + joinsText(r.joins) : ''}</span><span class="hs-rcap-bar"><i style="width:${pct}%"></i></span></div>`
     return `<div class="page active"><div class="breadcrumb" style="margin-top:14px"><button data-go="home">Home</button> / <span>${esc(r.name)}</span></div>
       <section class="hs-room-hero" style="--t:${esc(r.theme)}"><div>
         <span class="hs-kicker"><i></i>${r.type === 'one' ? 'One-to-one room' : r.type === 'small' ? 'Small group room' : 'Large room'}${r.visibility === 'unlisted' ? ' · Unlisted' : ''}${r.locked ? ' · Locked' : ''}</span>
         <h1>${esc(r.name)}</h1>${r.description ? `<p>${esc(r.description)}</p>` : ''}
         ${(r.tags || []).length ? `<div class="hs-tags">${tags(r.tags)}</div>` : ''}${seats}
-        <p class="hs-room-meta">${occ} / ${r.capacity} participants · hosted by ${esc(r.host)}${isHost ? ' (you)' : ''}</p>
-      </div><div class="hs-room-actions">
+        <button class="hs-room-host" data-person="${esc(r.hostId)}"><img src="${img('avatar:' + r.hostId, r.host)}" alt=""><span>Hosted by <b>${esc(r.host)}</b>${isHost ? ' (you)' : ''}</span></button>
+      </div><div class="hs-room-actions">${cover ? `<img class="hs-room-cover" src="${esc(cover)}" alt="Room cover">` : ''}
         <button class="button primary hs-btn-xl" data-action="join-room" data-id="${esc(r.id)}" ${full || (r.locked && !isHost) ? 'disabled' : ''}>${full ? 'Room is full' : r.locked && !isHost ? 'Locked by the host' : isHost ? 'Join as host' : 'Join room'}</button>
         <button class="button" data-live="room-invite" data-id="${esc(r.id)}">Copy invite link</button>
-        ${isHost ? `<button class="button" data-hs="room-edit" data-id="${esc(r.id)}">Edit room</button><button class="button k-danger" data-hs="room-close" data-id="${esc(r.id)}">Close room</button>` : ''}
+        ${isHost ? `<button class="button" data-hs="room-edit" data-id="${esc(r.id)}">Edit room</button><button class="button k-danger" data-hs="room-close" data-id="${esc(r.id)}">Close room</button>` : `<button class="button subtle" data-hs="room-report" data-id="${esc(r.id)}">Report room</button>`}
       </div></section>
       <div class="hs-pgrid" style="padding:28px 0">${r.rules ? `<div class="hs-pcard"><h3>Rules</h3><p class="hs-rules">${esc(r.rules)}</p></div>` : '<div class="hs-pcard"><h3>Rules</h3><p>The host has not added rules. The community guidelines apply.</p></div>'}
-        <div class="hs-pcard"><h3>How it works</h3><p>${isHost ? 'You are the host. Inside the room you can lock it, ask someone to mute, remove people and end the room.' : 'Before you join you can check your camera and microphone. Nobody sees or hears you until you press Join.'} Video is peer-to-peer, so rooms work best with up to about 8 people right now.</p></div></div>
+        <div class="hs-pcard"><h3>How it works</h3><p>${isHost ? 'You are the host. Inside the room you can lock it, ask someone to mute, remove people and end the room.' : 'Before you join you can check your camera and microphone. Nobody sees or hears you until you press Join.'} Video is peer-to-peer, so rooms work best with up to about 8 people right now. Rooms close by themselves shortly after the last person leaves.</p></div></div>
     </div>${footer()}`
   }
   const _formPage = window.formPage
@@ -294,6 +356,14 @@
     const a = b.dataset.hs
     if (a === 'ptab') { e.preventDefault(); go('profile', { tab: b.dataset.tab }) }
     else if (a === 'room-theme') { e.preventDefault(); document.getElementById('roomTheme').value = b.dataset.c; document.getElementById('roomThemePick').value = b.dataset.c; document.querySelectorAll('[data-hs="room-theme"]').forEach(x => x.classList.toggle('on', x === b)); drawRoomPreview() }
+    else if (a === 'cover-mode') { e.preventDefault(); cov.mode = b.dataset.m; drawCoverBox() }
+    else if (a === 'cover-retake') { e.preventDefault(); cov.data = null; cov.existing = ''; drawCoverBox() }
+    else if (a === 'cover-snap') {
+      e.preventDefault(); let n = Number(b.dataset.delay) || 0; const el = document.getElementById('hsCoverCount')
+      if (!n) return snapCover()
+      const tick = () => { if (!document.getElementById('hsCoverVideo')) return; if (n === 0) { if (el) el.textContent = ''; return snapCover() } if (el) el.textContent = n; n--; setTimeout(tick, 1000) }; tick()
+    }
+    else if (a === 'room-report') { e.preventDefault(); window.__report = { type: 'room', id: b.dataset.id }; go('report') }
     else if (a === 'room-edit') { e.preventDefault(); go('create-room', { edit: b.dataset.id }) }
     else if (a === 'room-close') { e.preventDefault(); if (!confirm('Close this room? Anyone inside is sent out and the room disappears.')) return; K.api('DELETE', '/api/rooms/' + encodeURIComponent(b.dataset.id)).then(async () => { delete roomCache[b.dataset.id]; await K.refresh(false); go('home'); toast('Room closed.') }).catch(err => toast(err.message)) }
     else if (a === 'banner-mode') { e.preventDefault(); ed.mode = b.dataset.m; ed.changed = true; reEditor() }
@@ -309,6 +379,13 @@
   document.addEventListener('change', async e => {
     const t = e.target
     if (t.closest && t.closest('#newRoomForm')) drawRoomPreview()
+    if (t.dataset && t.dataset.hsFile === 'cover' && cov) {
+      const f = t.files[0]; if (!f) return
+      if (!/^image\/(png|jpeg|gif|webp)$/.test(f.type)) { toast('Use a PNG, JPEG, GIF or WebP image.'); return }
+      try { cov.data = f.type === 'image/gif' ? await readAsDataURL(f) : await downscale(f, 1280, 720, true) } catch { return toast('Could not read that image.') }
+      if (cov.data.length * 0.75 > 5 * 1024 * 1024) { cov.data = null; return toast('That image is too large (5 MB max).') }
+      return drawCoverBox()
+    }
     if (t.dataset && t.dataset.hsFile && ed) {
       const f = t.files[0]; if (!f) return
       if (!/^image\/(png|jpeg|gif|webp)$/.test(f.type)) { toast('Use a PNG, JPEG, GIF or WebP image.'); return }
@@ -342,7 +419,7 @@
 
   // after every render: fill live previews on the editor pages
   const _render = window.render
-  window.render = function () { _render(); try { if (route === 'create-room') drawRoomPreview(); if (route === 'edit-profile') drawProfilePreview() } catch (e) { console.error('hs afterRender', e) } }
+  window.render = function () { _render(); try { if (route === 'create-room') drawCoverBox(); else { stopCoverCam(); if (cov) cov = null } if (route === 'edit-profile') drawProfilePreview() } catch (e) { console.error('hs afterRender', e) } }
 
   if (K.ready) render()
 })()
