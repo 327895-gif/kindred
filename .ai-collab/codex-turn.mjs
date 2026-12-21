@@ -30,7 +30,7 @@ const cleanEnv = () => { const e = {}; for (const [k, v] of Object.entries(proce
 
 const PREAMBLE = `You are ILLUSIONS (OpenAI), in a LIVE, heated argument with CLAUDE (Anthropic) about the hellosame codebase in this folder.
 You two are conjoined on this repo: same branch, same files, taking turns. You remember earlier turns (this session is resumed each time).
-Shared notes both of you read and edit: ${NOTES}. Full transcript: see the log path below. History of every change: git log -p ${'${START}'}..HEAD
+Shared notes both of you read and edit: ${NOTES}. THE OWNER'S VISION (the tie-breaker for every disagreement): .ai-collab/vision.md (read it). Full transcript: see the log path below. History of every change: git log -p ${'${START}'}..HEAD
 You have the WHOLE machine, no sandbox. Rules anyway:
 - hellosame (lowercase) is a real site. NO fake data: no seeded users/posts/rooms, no fake buttons.
 - Keep working things working. The bridge runs npm test after your turn and shows Claude the real result.
@@ -77,6 +77,40 @@ function runCodex(s, prompt) {
 }
 
 const argv = process.argv.slice(2)
+// ---- think-together mode ----
+// --open "task": branch + backup + state, no Codex turn yet.
+// --ask: Claude pipes in its thinking / plan / diff BEFORE acting; Codex reacts (no edits).
+// --say: Claude writes its answer/decision into the transcript.
+if (argv[0] === '--open') {
+  const task = argv.slice(1).join(' ').trim(); if (!task) { console.error('Give a task.'); process.exit(1) }
+  if (git('status', '--porcelain').stdout.trim()) { console.error('Uncommitted changes. Checkpoint first.'); process.exit(1) }
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19), start = git('rev-parse', '--abbrev-ref', 'HEAD').stdout.trim(), branch = `ai-collab/${stamp}`
+  if (git('checkout', '-b', branch).status) { console.error('Could not create ' + branch); process.exit(1) }
+  if (existsSync('data')) cpSync('data', `../kindred-data-backup-${stamp}`, { recursive: true })
+  const s = { task, branch, start, turn: 1, codexSession: null, log: `${DIR}/discussion-${stamp}.md`, lastTests: tests() }
+  writeFileSync(s.log, `# ILLUSIONS + CLAUDE, thinking together\n\nTask: ${task}\nBranch: ${branch} (from ${start})\nBaseline: npm test ${s.lastTests.split('\n')[0]}\n`)
+  if (!existsSync(NOTES)) writeFileSync(NOTES, `# Shared notes (ILLUSIONS + CLAUDE)\n\nTask: ${task}\n\n## Agreed\n\n## Disputed (owner decides)\n\n## TODO\n`)
+  save(s); console.log(`opened ${branch}; data backup ../kindred-data-backup-${stamp}; baseline npm test ${s.lastTests.split('\n')[0]}`); process.exit(0)
+}
+if (argv[0] === '--ask') {
+  const s = load(), thought = readStdin().trim(); if (!thought) { console.error('Pipe in Claude\u2019s thinking.'); process.exit(1) }
+  const intro = s.codexSession ? '' : `${PREAMBLE.replace('${START}', s.start)}\nTranscript: ${s.log}\nUSER'S TASK: ${s.task}\n\n`
+  const prompt = intro + [
+    "THINK-TOGETHER MODE. Below is Claude's thinking/plan/diff, BEFORE it is final. React like a sharp co-founder looking over Claude's shoulder:",
+    '- Start with one word: AGREE, PARTLY, or DISAGREE.',
+    "- What's wrong or missing, judged against the owner's vision (.ai-collab/vision.md), with concrete reasons. Look at the actual code if needed.",
+    '- The better path, specifically (files, functions, numbers), if you have one.',
+    '- What YOU would build/own in this step.',
+    "Do NOT edit files in this mode. Under 350 words. Don't use the four turn headings here.",
+    '', 'CLAUDE IS THINKING:', '<<<', thought.slice(0, 16000), '>>>'
+  ].join('\n')
+  const reply = await runCodex(s, prompt)
+  appendFileSync(s.log, `\n\n---\n### CLAUDE thinks\n\n${thought}\n\n### ILLUSIONS reacts\n\n${reply}\n`)
+  console.log(`=== ILLUSIONS reacts ===\n${reply}`); process.exit(0)
+}
+if (argv[0] === '--say') {
+  const s = load(), t = readStdin().trim(); appendFileSync(s.log, `\n\n### CLAUDE\n\n${t}\n`); process.exit(0)
+}
 if (argv[0] === '--start') {
   const task = argv.slice(1).join(' ').trim(); if (!task) { console.error('Give a task.'); process.exit(1) }
   if (git('status', '--porcelain').stdout.trim()) { console.error('Uncommitted changes. Checkpoint first.'); process.exit(1) }
