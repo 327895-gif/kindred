@@ -268,9 +268,16 @@
       if (communityId) go('community-detail', { id: communityId, tab: 'posts' }); else go('explore'); toast('Posted.')
     },
     async newRoomForm() {
+      // CLUE: fields come from the room editor in public/hs.js. Creating a room AUTO-JOINS you as its host.
+      const body = { name: val('#roomTitle'), description: val('#roomDescription'), tags: val('#roomTopics'), rules: $('#roomRules')?.value || '', theme: val('#roomTheme') || undefined, visibility: $('input[name=roomVis]:checked')?.value || 'public' }
+      if (params.edit) {
+        const id = params.edit; await mut('PATCH', `/api/rooms/${id}`, body); if (window.hsRoomCache) delete window.hsRoomCache[id]
+        await refresh(false); go('room-detail', { id }); toast('Room updated.'); return
+      }
       const type = $('input[name=roomType]:checked').value
-      const r = await mut('POST', '/api/rooms', { name: val('#roomTitle'), type, capacity: Number($('#roomCapacity').value), description: val('#roomDescription'), topic: val('#roomTopics').split(',')[0] })
+      const r = await mut('POST', '/api/rooms', { ...body, type, capacity: Number($('#roomCapacity')?.value || 2) })
       await refresh(false); go('room-detail', { id: r.id })
+      if (window.liveJoinRoom) window.liveJoinRoom(r.id, { direct: true })
     },
     async newCommunityForm() {
       const r = await mut('POST', '/api/communities', { name: val('#newCommunityName'), description: val('#newCommunityDesc'), topic: val('#newCommunityTopic'), visibility: $('input[name=communityVisibility]:checked').value })

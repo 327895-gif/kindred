@@ -1,7 +1,9 @@
-# Kindred — CHECKPOINT (read this first in any new chat)
+# hellosame — CHECKPOINT (read this first in any new chat)
+
+(Repo and some identifiers still say Kindred: kindred.js, learnFromKindred, kindred.db. The product is **hellosame**, always lowercase.)
 
 ## How to resume (paste this to Claude in a new chat)
-> Read `reference/kindred_v10_handoff.md` and `docs/CHECKPOINT.md`. Run `ls -R server public tests` and `npm test`. Do not assume anything exists that you have not listed. Continue from NEXT.
+> Read `reference/kindred_v10_handoff.md`, `docs/CHECKPOINT.md` and `docs/VISION_MAP.md`. Run `ls -R server public tests` and `npm test`. Do not assume anything exists that you have not listed. Continue from NEXT.
 
 Rules for Claude: never claim a feature works unless a test or a real browser check proved it. Never invent sample people/posts. Never restructure the UI; extend it.
 
@@ -18,11 +20,14 @@ Rules for Claude: never claim a feature works unless a test or a real browser ch
 |---|---|
 | `server/index.js` | Express API + WebSocket signaling + serves the site. Accounts (scrypt hashes, httpOnly cookie sessions), all CRUD, privacy rules, blocking, notifications, live presence, 1:1 calls, rooms. |
 | `server/db.js` | SQLite schema using Node's built-in `node:sqlite` (Node >= 22.5, no native module to compile). `data/kindred.db`, uploads in `data/uploads/`. |
-| `port.py` | Builds `index.html`, `public/app.js`, `public/styles.css` from `reference/…v10.html`: empties every seeded dataset and patches hardcoded fakes. Every patch asserts it matched. Search `KINDRED-PATCH` in app.js. |
+| `port.py` | Builds `index.html`, `public/app.js`, `public/styles.css` from `reference/…v10.html`: empties every seeded dataset and patches hardcoded fakes. Every patch asserts it matched. Search `KINDRED-PATCH` in app.js. Also applies the TYPE SCALE (every px font size mapped up; body 16px, labels >=13px) and sets --sidebar 256px / --top 66px. |
 | `public/app.js` | The prototype's own UI code (generated; do not hand-edit, edit `port.py`). Renders from globals: `people, groups, basePosts, events, openRooms, state, seeded*`. |
 | `public/kindred.js` | Sign-in screen; `apply()` pours `/api/bootstrap` into those globals; capture-phase handlers send every click/form/change to the server then refresh; small DOM additions after each render (`afterRender`). Exposes `window.K`. |
-| `public/live.js` | WebSocket client, Go live, Home people grid (`liveGrid`/`liveButton`), 1:1 WebRTC, group-room mesh WebRTC. |
-| `tests/` | `api.test.mjs` (54 server checks), `ui.test.mjs` (jsdom end-to-end with the real server), `video.test.mjs` (real Chromium + fake camera; needs Playwright, run manually). |
+| `public/live.js` | WebSocket client + WebRTC + every live screen: Go Live studio (`#hsStudio`), live dock + request queue (`#hsDock`), 1:1 call v2 (`#liveOverlay.hs-call`), room lobby (`#hsLobby`), in-room screen (`#liveOverlay.hs-roomv`). Exposes `window.HSLive.state()`, `liveJoinRoom(id,{direct})`, `liveGrid()`. |
+| `public/hs.js` | Page layer, loaded last: overrides `homePage` (hero + live cards + themed rooms), `explorePage` (masonry + composer), `savedPage`, `profilePage`, `personPage`, `roomPage`, `roomCard`, and `formPage` for `create-room` (also edit via `params.edit`) and `edit-profile` (appearance editor). `window.hsAppearance()` gives kindred.js the PATCH body. |
+| `public/hs.css` | Design layer on top of the generated styles.css: proportions, Home/Explore/profile/rooms, and all live UI. |
+| `scripts/shots.mjs` | `npm run shots -- /some/dir`: real-Chromium screenshot tour on a throwaway temp DB. |
+| `tests/` | `npm test` = `api.test.mjs` (54) + `live.test.mjs` (~60: queue, rooms API + host controls, appearance) + `ui.test.mjs` (~45, jsdom). `npm run test:video` = `video.test.mjs` (24 checks, real Chromium + fake camera: studio, mirroring, 1:1, 16:9 stage, chat, Next, host auto-join, lobby, 3-person room, capacity, kick, end). Needs Playwright installed globally (`npm i -g playwright && npx playwright install --with-deps chromium`). |
 
 Data flow: server `bootstrap()` returns everything in the shapes the prototype renders. A WebSocket `changed` message makes every open client re-fetch. If you rename a bootstrap field, update `apply()` in kindred.js and the patched render code in port.py.
 
@@ -38,6 +43,11 @@ Data flow: server `bootstrap()` returns everything in the shapes the prototype r
 - [x] Events (create, RSVP, discussion, attendees, reminder notification 1h before)
 - [x] Messages (real DMs, "allow message requests" setting enforced), conversation requests, follow, block/unblock, reports stored
 - [x] Notifications (real, unread badge), settings persisted (privacy/discovery/notifications/accent)
+- [x] (v12, branch feature/design-pass) Type scale + design pass: Home hero, big image person cards, themed room cards, masonry Explore with a working composer (text/photo/video/link), profile + person v2 with banner/avatar/accent
+- [x] (v12) Go Live studio: mirrored preview + toggle, mic/cam toggles, device pickers, mic meter, headline, topics, who-can-request. Live dock (minimisable pill) with request queue (Accept/Decline, 45 s countdown), Edit, Stop
+- [x] (v12) Call v2: 16:9 stage, mirrored PiP, top bar (name, headline, timer, profile panel, report), chat panel (call-chat), Mic/Camera/Chat/Next/Leave
+- [x] (v12) Rooms: create/edit page with live preview + theme swatches, AUTO-JOIN as host, detail page (theme hero, rules, host Edit/Close, invite link `?room=ID`), lobby for guests, in-room screen (proportioned grid, Chat/People/About panel, lock, ask-to-mute, remove, end)
+- [x] (v12) Profile appearance editor: avatar upload (square crop), banner image/gradient/solid/default, profile accent; uploads downscaled in the browser
 - [x] Interest learning: signals saved to server; ranks live people. Simple heuristic, NOT a recommendation model.
 - [ ] Phase 7 (new vs v10): Collections, Personal library, Collaborative projects, richer profiles, discovery that expands beyond known interests
 - [ ] Phase 8 (launch blockers): email verification + password reset, moderation dashboard/process, age/consent safeguards, rate limits on all write endpoints, pagination, backups, TURN server, SFU for big rooms, HTTPS domain, privacy/terms reviewed by a lawyer
@@ -51,7 +61,17 @@ Data flow: server `bootstrap()` returns everything in the shapes the prototype r
 - Settings controls with no behaviour behind them are shown disabled (e.g. "Reduce motion", "Who can contact you" radios).
 - Uploads: PNG/JPEG/GIF/WebP/MP4/WebM up to 25 MB, stored on local disk, no virus/content scanning.
 
+## Branches and tags
+- `main` = v11 baseline (no `cp-baseline-v11` tag exists; the first tag is `cp-20261221-0631`).
+- `feature/live-studio` = v12 server (queue, rooms API, appearance). `feature/design-pass` branches from it and holds all the v12 client work above. Latest tags: `git tag -l "cp-*"`.
+- Not merged to main yet: owner should try it first (two browsers), then merge.
+
+## Verified vs not (v12)
+- VERIFIED by tests: everything in `npm test` and `npm run test:video` (run on 2026-12-21, all passing). Screenshots of every new screen were taken with scripts/shots.mjs and checked by eye.
+- NOT verified: phones/Safari/Firefox, real internet between two networks (no TURN), rooms above 4 people, a real (non-fake) camera, device switching mid-call with a second real camera.
+
 ## NEXT
-1. Owner runs the app in the Codespace with two browsers/devices, reports anything off.
-2. Phase 7 features (start with Collections: new tables + `bootstrap` fields + pages in the same style as Communities).
+1. Owner runs the app with two browsers/devices, reports anything off, then merge `feature/design-pass` into main.
+2. Remaining design pass on other pages (communities, events, messages, settings) in the new style.
+3. Phase 7 features (start with Collections: new tables + `bootstrap` fields + pages in the same style as Communities).
 3. Then Phase 8 blockers before any public domain launch.

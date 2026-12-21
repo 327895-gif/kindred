@@ -66,6 +66,8 @@ try {
     await B.click('[data-live="lobby-join"]'); await B.waitForSelector('#roomTiles'); await wait(3000)
     await A.click('[data-live="room-panel"][data-panel="people"]'); await wait(400); await shot(A, '14-room-two')
   }
+  if (await A.$('[data-live="room-leave"]')) { await A.click('[data-live="room-leave"]'); await wait(400) }
+  await A.evaluate(() => go('home')); await wait(600); await shot(A, '16-home-rooms')
   await A.evaluate(() => go('edit-profile')); await wait(400); await shot(A, '15-edit-profile')
 } catch (e) { console.error('SHOTS CRASH', e) }
 console.log(errs.length ? 'PAGE ERRORS:\n' + errs.join('\n') : 'no page errors')

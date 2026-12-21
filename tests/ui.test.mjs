@@ -106,7 +106,11 @@ try {
   click($('[data-eventtab="attendees"]')); await wait(300)
   ok(await until(() => /Ben/.test(text()) && /Ana/.test(text())), 'attendees list shows Ana and Ben after Ben RSVPs')
   await goto('create-room'); setv('#roomTitle', 'Late chat'); $$('input[name=roomType]').find(i => i.value === 'small').checked = true; $('input[name=roomType][value=small]').dispatchEvent(new w.Event('change', { bubbles: true })); setv('#roomCapacity', '4'); submit($('#newRoomForm'))
-  ok(await until(() => G('route') === 'room-detail' && /Late chat/.test(text()) && /0 \/ 4|0 of 4/.test(text())), 'room is created with the host-chosen capacity shown as participants/capacity')
+  ok(await until(() => G('route') === 'room-detail' && !!$('#roomTiles') && /Late chat/.test($('#liveOverlay').textContent)), 'creating a room auto-joins you as its host (in-room screen opens)')
+  ok(await until(() => /1 \/ 4 participants/.test($('#roomWho')?.textContent || '')), 'in-room header shows participants/capacity (1 / 4) with the host-chosen capacity')
+  ok(!!$('[data-live="room-lock"]') && !!$('[data-live="room-end"]'), 'the host sees Lock and End room controls')
+  click($('[data-live="room-leave"]'))
+  ok(await until(() => !$('#liveOverlay') && /1 \/ 4|0 \/ 4/.test(text())), 'leaving returns to the room detail page')
 
   // messages
   await ben('POST', '/api/messages', { to: 'ana', text: 'hi from ben' })

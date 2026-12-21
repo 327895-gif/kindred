@@ -180,18 +180,145 @@
     return `<div class="breadcrumb" style="margin-top:14px"><button data-go="home">Home</button> / <span>${esc(p.name)}</span></div>` + profileShell({ p, accent: p.accent, live: !!livePerson, actions, stats, aside, main })
   }
 
+  // ======================= ROOMS: create / edit, detail =======================
+  const THEMES = ['#b8a0f2', '#e0a458', '#4fb3a9', '#e46e70', '#7ab88a', '#6f8fe8', '#d98bd0', '#c9c46a']
+  const roomCache = (window.hsRoomCache = {})
+  function roomForm() {
+    const editing = params.edit ? (openRooms.find(r => r.id === params.edit) || roomCache[params.edit]) : null
+    const r = editing || { name: '', description: '', tags: [], theme: THEMES[0], rules: '', visibility: 'public', type: 'small', capacity: 6 }
+    const sw = THEMES.map(c => `<button type="button" class="hs-swatch ${c === r.theme ? 'on' : ''}" style="background:${c}" data-hs="room-theme" data-c="${c}" aria-label="Theme ${c}"></button>`).join('')
+    const typeOpt = (v, t, d) => `<label class="hs-radio"><input type="radio" name="roomType" value="${v}" ${r.type === v ? 'checked' : ''} ${editing ? 'disabled' : ''}><b>${t}</b><small>${d}</small></label>`
+    return `<div class="page active">${pageHead(editing ? 'Edit room' : 'Create a room', editing ? 'Changes show for everyone in the room straight away.' : 'Set the mood and the rules. You join as the host as soon as it is created.')}
+      <div class="hs-editor"><form id="newRoomForm" class="form-layout">
+        <div class="form-field"><label for="roomTitle">Room name</label><input id="roomTitle" required maxlength="80" value="${esc(r.name)}" placeholder="Give the conversation a name"></div>
+        <div class="form-field"><label for="roomDescription">Description</label><textarea id="roomDescription" maxlength="400" placeholder="What are people gathering to talk about?">${esc(r.description)}</textarea></div>
+        <div class="form-field"><label for="roomTopics">Tags, separated by commas</label><input id="roomTopics" class="setting-field" maxlength="200" value="${esc((r.tags || []).join(', '))}" placeholder="Up to 6, e.g. music, beginners welcome"></div>
+        <div class="form-field"><label>Size</label><div class="hs-studio-right" style="gap:8px">${typeOpt('one', 'One-to-one', 'Exactly two people')}${typeOpt('small', 'Small group', '3 to 6 people')}${typeOpt('large', 'Large room', '7 to 100 people. Video works best up to about 8 for now.')}</div></div>
+        ${editing ? `<div class="form-field"><label>Capacity</label><p class="form-help">${r.capacity} people. Size and capacity cannot be changed after a room is created.</p></div>` : '<div class="form-field"><label for="roomCapacity">Maximum participants, including you</label><select id="roomCapacity" class="setting-field" style="max-width:240px"></select></div>'}
+        <div class="form-field"><label>Who can find it</label><div class="option-row"><label class="option"><input type="radio" name="roomVis" value="public" ${r.visibility !== 'unlisted' ? 'checked' : ''}> Public, listed on Home</label><label class="option"><input type="radio" name="roomVis" value="unlisted" ${r.visibility === 'unlisted' ? 'checked' : ''}> Unlisted, invite link only</label></div></div>
+        <div class="form-field"><label>Theme colour</label><div class="hs-swatches">${sw}<input type="color" id="roomThemePick" value="${esc(r.theme)}" title="Pick any colour"><input type="hidden" id="roomTheme" value="${esc(r.theme)}"></div></div>
+        <div class="form-field"><label for="roomRules">Rules (optional)</label><textarea id="roomRules" maxlength="600" style="min-height:90px" placeholder="Shown to people before they join">${esc(r.rules || '')}</textarea></div>
+        <button class="button primary hs-btn-xl">${editing ? 'Save changes' : 'Create and join'}</button> <button type="button" class="button" data-go="${editing ? 'room-detail' : 'home'}">Cancel</button>
+      </form><aside class="hs-preview-sticky"><p class="hs-fine" style="margin:0 0 10px">Preview on Home</p><div id="hsRoomPreview"></div></aside></div></div>${footer()}`
+  }
+  function roomDraft() {
+    const v = id => document.getElementById(id)?.value || ''
+    const type = document.querySelector('input[name=roomType]:checked')?.value || 'small'
+    const editing = params.edit ? (openRooms.find(r => r.id === params.edit) || roomCache[params.edit]) : null
+    return { id: '', name: v('roomTitle') || 'Your room name', description: v('roomDescription'), tags: v('roomTopics').split(',').map(x => x.trim()).filter(Boolean).slice(0, 6), theme: v('roomTheme') || THEMES[0], type, capacity: editing ? editing.capacity : Number(v('roomCapacity')) || (type === 'one' ? 2 : 6), occupancy: 0, host: me().name, locked: false }
+  }
+  function drawRoomPreview() { const el = document.getElementById('hsRoomPreview'); if (el) el.innerHTML = themedRoomCard(roomDraft()).replace(/ data-room="[^"]*" role="button" tabindex="0"/, '') }
+  async function loadRoom(id) {
+    if (roomCache[id] === undefined) { roomCache[id] = null; try { roomCache[id] = await K.api('GET', '/api/rooms/' + encodeURIComponent(id)) } catch { roomCache[id] = false } if (route === 'room-detail') render() }
+  }
+  window.roomPage = function () {
+    const id = params.id, r = openRooms.find(x => x.id === id) || roomCache[id]
+    if (!r) { if (roomCache[id] === undefined) loadRoom(id); if (roomCache[id] !== false) return `<div class="page active"><p class="notice">Loading room…</p></div>`; return `<div class="page active"><div class="hs-empty" style="margin-top:30px"><strong>This room is closed</strong>The host closed it, or the link is wrong.<br><br><button class="button" data-go="home">Back to Home</button></div></div>${footer()}` }
+    currentRoom = r
+    const occ = roomOcc(r), isHost = r.hostId === me().id, full = occ >= r.capacity
+    const seats = r.capacity <= 24 ? `<div class="hs-seats" style="margin:18px 0 0">${Array.from({ length: r.capacity }, (_, i) => `<i class="${i < occ ? 'on' : ''}"></i>`).join('')}</div>` : ''
+    return `<div class="page active"><div class="breadcrumb" style="margin-top:14px"><button data-go="home">Home</button> / <span>${esc(r.name)}</span></div>
+      <section class="hs-room-hero" style="--t:${esc(r.theme)}"><div>
+        <span class="hs-kicker"><i></i>${r.type === 'one' ? 'One-to-one room' : r.type === 'small' ? 'Small group room' : 'Large room'}${r.visibility === 'unlisted' ? ' · Unlisted' : ''}${r.locked ? ' · Locked' : ''}</span>
+        <h1>${esc(r.name)}</h1>${r.description ? `<p>${esc(r.description)}</p>` : ''}
+        ${(r.tags || []).length ? `<div class="hs-tags">${tags(r.tags)}</div>` : ''}${seats}
+        <p class="hs-room-meta">${occ} / ${r.capacity} participants · hosted by ${esc(r.host)}${isHost ? ' (you)' : ''}</p>
+      </div><div class="hs-room-actions">
+        <button class="button primary hs-btn-xl" data-action="join-room" data-id="${esc(r.id)}" ${full || (r.locked && !isHost) ? 'disabled' : ''}>${full ? 'Room is full' : r.locked && !isHost ? 'Locked by the host' : isHost ? 'Join as host' : 'Join room'}</button>
+        <button class="button" data-live="room-invite" data-id="${esc(r.id)}">Copy invite link</button>
+        ${isHost ? `<button class="button" data-hs="room-edit" data-id="${esc(r.id)}">Edit room</button><button class="button k-danger" data-hs="room-close" data-id="${esc(r.id)}">Close room</button>` : ''}
+      </div></section>
+      <div class="hs-pgrid" style="padding:28px 0">${r.rules ? `<div class="hs-pcard"><h3>Rules</h3><p class="hs-rules">${esc(r.rules)}</p></div>` : '<div class="hs-pcard"><h3>Rules</h3><p>The host has not added rules. The community guidelines apply.</p></div>'}
+        <div class="hs-pcard"><h3>How it works</h3><p>${isHost ? 'You are the host. Inside the room you can lock it, ask someone to mute, remove people and end the room.' : 'Before you join you can check your camera and microphone. Nobody sees or hears you until you press Join.'} Video is peer-to-peer, so rooms work best with up to about 8 people right now.</p></div></div>
+    </div>${footer()}`
+  }
+  const _formPage = window.formPage
+  window.formPage = function () { if (route === 'create-room') return roomForm(); if (route === 'edit-profile') return profileEditor(); return _formPage() }
+
+  // ======================= EDIT PROFILE: appearance editor =======================
+  // CLUE: `ed` holds unsaved appearance changes; kindred.js's editProfileForm calls window.hsAppearance() to get the PATCH body.
+  const ACCENTS = ['#b8a0f2', '#e0a458', '#4fb3a9', '#e46e70', '#7ab88a', '#6f8fe8', '#d98bd0', '#f0efed']
+  let ed = null
+  function freshEd() {
+    const p = me(), st = p.bannerStyle || {}
+    return { forParams: params, avatar: null, clearAvatar: false, banner: null, mode: p.bannerUrl ? 'image' : st.type === 'gradient' ? 'gradient' : st.type === 'color' ? 'color' : 'default', a: st.a || '#2b4a6f', b: st.b || '#e0a458', angle: st.angle || 135, accent: p.accent || '', changed: false }
+  }
+  function previewImgs() {
+    const p = me()
+    const avatar = ed.avatar || (ed.clearAvatar ? K.iniImg(p.name) : img('avatar:' + p.id, p.name))
+    const banner = ed.mode === 'image' ? (ed.banner || p.bannerUrl || K.gradImg('banner:' + p.id)) : ed.mode === 'default' ? K.gradImg('banner:' + p.id) : K.styleImg({ type: ed.mode, a: ed.a, b: ed.b, angle: ed.angle }, 'banner:' + p.id)
+    return { avatar, banner }
+  }
+  function drawProfilePreview() {
+    const el = document.getElementById('hsProfilePreview'); if (!el || !ed) return
+    const { avatar, banner } = previewImgs(), name = document.getElementById('editName')?.value || me().name
+    const ints = (document.getElementById('editInterests')?.value || '').split(',').map(x => x.trim()).filter(Boolean)
+    el.style.setProperty('--pa', ed.accent || 'var(--accent)')
+    el.innerHTML = `<div class="pv-cover"><img src="${banner}" alt=""></div><div class="pv-body"><img src="${avatar}" alt=""><h3>${esc(name)}</h3><p>@${esc(me().id)}</p><div class="hs-tags">${tags(ints.slice(0, 6))}</div></div>`
+    const av = document.getElementById('hsAvatarThumb'); if (av) av.src = avatar
+    const bn = document.getElementById('hsBannerThumb'); if (bn) bn.src = banner
+  }
+  function profileEditor() {
+    if (!ed || ed.forParams !== params) ed = freshEd()
+    const p = me(), seg = (m, t) => `<button type="button" class="${ed.mode === m ? 'on' : ''}" data-hs="banner-mode" data-m="${m}">${t}</button>`
+    const acc = ACCENTS.map(c => `<button type="button" class="hs-swatch ${ed.accent === c ? 'on' : ''}" style="background:${c}" data-hs="accent" data-c="${c}" aria-label="Accent ${c}"></button>`).join('')
+    return `<div class="page active">${pageHead('Edit profile', 'Choose what people see about you.')}<div class="hs-editor">
+      <form id="editProfileForm" class="form-layout">
+        <div class="form-field"><label>Profile picture</label><div class="hs-upload-row"><img id="hsAvatarThumb" alt=""><label class="button small">Upload a photo<input type="file" class="hs-file" data-hs-file="avatar" accept="image/png,image/jpeg,image/gif,image/webp"></label>${p.avatarUrl || ed.avatar ? '<button type="button" class="button small subtle" data-hs="avatar-clear">Remove</button>' : ''}</div><div class="form-help">Cropped to a square and resized in your browser before upload.</div></div>
+        <div class="form-field"><label>Banner</label><div class="hs-seg">${seg('image', 'Image')}${seg('gradient', 'Gradient')}${seg('color', 'Solid colour')}${seg('default', 'Default')}</div>
+          <div style="margin-top:14px">${ed.mode === 'image' ? `<div class="hs-upload-row"><img id="hsBannerThumb" class="wide" alt=""><label class="button small">Upload a banner<input type="file" class="hs-file" data-hs-file="banner" accept="image/png,image/jpeg,image/gif,image/webp"></label></div><div class="form-help">Wide images work best. Resized to at most 1800 px wide before upload.</div>`
+            : ed.mode === 'gradient' ? `<div class="hs-swatches"><label class="hs-fine" style="margin:0">From <input type="color" data-hs-in="a" value="${ed.a}"></label><label class="hs-fine" style="margin:0">To <input type="color" data-hs-in="b" value="${ed.b}"></label><label class="hs-fine" style="margin:0;display:flex;gap:8px;align-items:center">Angle <input type="range" min="0" max="360" step="5" data-hs-in="angle" value="${ed.angle}"></label></div>`
+            : ed.mode === 'color' ? `<div class="hs-swatches"><label class="hs-fine" style="margin:0">Colour <input type="color" data-hs-in="a" value="${ed.a}"></label></div>` : '<p class="form-help">A soft gradient generated from your handle.</p>'}</div></div>
+        <div class="form-field"><label>Profile accent colour</label><div class="hs-swatches">${acc}<input type="color" data-hs-in="accent" value="${ed.accent || '#b8a0f2'}" title="Pick any colour"><button type="button" class="button small subtle" data-hs="accent" data-c="">Use site accent</button></div><div class="form-help">Used for your avatar ring, buttons and tags on your profile.</div></div>
+        <div class="form-field"><label for="editName">Display name</label><input id="editName" value="${esc(p.name)}" required maxlength="40"></div>
+        <div class="form-field"><label for="editBio">About</label><textarea id="editBio" maxlength="600">${esc(p.bio)}</textarea></div>
+        <div class="form-field"><label for="editInterests">Interests, separated by commas</label><input id="editInterests" class="setting-field" value="${esc((p.interests || []).join(', '))}"></div>
+        <button class="button primary hs-btn-xl">Save profile</button> <button type="button" class="button" data-go="profile">Cancel</button>
+      </form><aside class="hs-preview-sticky"><p class="hs-fine" style="margin:0 0 10px">Preview</p><div class="hs-preview-card" id="hsProfilePreview"></div></aside></div></div>${footer()}`
+  }
+  window.hsAppearance = async function () {
+    if (!ed || !ed.changed) return null
+    const out = { profileAccent: ed.accent }
+    if (ed.avatar) out.avatar = ed.avatar; else if (ed.clearAvatar) out.clearAvatar = true
+    if (ed.mode === 'image') { if (ed.banner) out.banner = ed.banner }
+    else { out.clearBanner = true; out.bannerStyle = ed.mode === 'default' ? { type: 'none' } : { type: ed.mode, a: ed.a, b: ed.b, angle: Number(ed.angle) } }
+    if (ed.mode === 'image' && !ed.banner && !me().bannerUrl) { out.clearBanner = true; out.bannerStyle = { type: 'none' } }
+    ed = null
+    return out
+  }
+  const reEditor = () => { const keep = { n: document.getElementById('editName')?.value, b: document.getElementById('editBio')?.value, i: document.getElementById('editInterests')?.value }; render(); if (keep.n !== undefined) { document.getElementById('editName').value = keep.n; document.getElementById('editBio').value = keep.b; document.getElementById('editInterests').value = keep.i } }
+
   // ======================= clicks / forms for data-hs =======================
   document.addEventListener('click', e => {
     const b = e.target.closest('[data-hs]'); if (!b || b.tagName === 'FORM') return
     const a = b.dataset.hs
     if (a === 'ptab') { e.preventDefault(); go('profile', { tab: b.dataset.tab }) }
+    else if (a === 'room-theme') { e.preventDefault(); document.getElementById('roomTheme').value = b.dataset.c; document.getElementById('roomThemePick').value = b.dataset.c; document.querySelectorAll('[data-hs="room-theme"]').forEach(x => x.classList.toggle('on', x === b)); drawRoomPreview() }
+    else if (a === 'room-edit') { e.preventDefault(); go('create-room', { edit: b.dataset.id }) }
+    else if (a === 'room-close') { e.preventDefault(); if (!confirm('Close this room? Anyone inside is sent out and the room disappears.')) return; K.api('DELETE', '/api/rooms/' + encodeURIComponent(b.dataset.id)).then(async () => { delete roomCache[b.dataset.id]; await K.refresh(false); go('home'); toast('Room closed.') }).catch(err => toast(err.message)) }
+    else if (a === 'banner-mode') { e.preventDefault(); ed.mode = b.dataset.m; ed.changed = true; reEditor() }
+    else if (a === 'accent') { e.preventDefault(); ed.accent = b.dataset.c; ed.changed = true; document.querySelectorAll('[data-hs="accent"]').forEach(x => x.classList.toggle('on', x === b && !!b.dataset.c)); drawProfilePreview() }
+    else if (a === 'avatar-clear') { e.preventDefault(); ed.avatar = null; ed.clearAvatar = true; ed.changed = true; drawProfilePreview() }
     else if (a === 'compose-clear') { e.preventDefault(); draft.media = null; draft.mediaType = ''; const pv = document.getElementById('hsComposePreview'); if (pv) pv.innerHTML = '' }
   })
   document.addEventListener('input', e => {
+    if (e.target.closest('#newRoomForm')) { if (e.target.id === 'roomThemePick') { document.getElementById('roomTheme').value = e.target.value; document.querySelectorAll('[data-hs="room-theme"]').forEach(x => x.classList.remove('on')) } drawRoomPreview() }
+    if (e.target.closest('#editProfileForm')) { const k = e.target.dataset.hsIn; if (k && ed) { ed[k] = e.target.value; ed.changed = true } drawProfilePreview() }
     const f = e.target.closest('form[data-hs="compose"]'); if (f && e.target.name in draft) draft[e.target.name] = e.target.value
   })
   document.addEventListener('change', async e => {
     const t = e.target
+    if (t.closest && t.closest('#newRoomForm')) drawRoomPreview()
+    if (t.dataset && t.dataset.hsFile && ed) {
+      const f = t.files[0]; if (!f) return
+      if (!/^image\/(png|jpeg|gif|webp)$/.test(f.type)) { toast('Use a PNG, JPEG, GIF or WebP image.'); return }
+      try {
+        const data = t.dataset.hsFile === 'avatar' ? await downscale(f, 512, 512, true) : await downscale(f, 1800, 900, false)
+        if (data.length * 0.75 > (t.dataset.hsFile === 'avatar' ? 5 : 8) * 1024 * 1024) { toast('That image is still too large after resizing.'); return }
+        if (t.dataset.hsFile === 'avatar') { ed.avatar = data; ed.clearAvatar = false } else { ed.banner = data; ed.mode = 'image' }
+        ed.changed = true; drawProfilePreview()
+      } catch { toast('Could not read that image.') }
+    }
     if (t.name === 'file' && t.closest('form[data-hs="compose"]')) {
       const f = t.files[0]; if (!f) return
       if (f.size > 25 * 1024 * 1024) { toast('That file is over 25 MB.'); t.value = ''; return }
@@ -212,6 +339,10 @@
       await K.refresh(); toast('Posted.')
     } catch (err) { toast(err.message || 'Could not post.'); if (btn) { btn.disabled = false; btn.textContent = 'Post' } }
   })
+
+  // after every render: fill live previews on the editor pages
+  const _render = window.render
+  window.render = function () { _render(); try { if (route === 'create-room') drawRoomPreview(); if (route === 'edit-profile') drawProfilePreview() } catch (e) { console.error('hs afterRender', e) } }
 
   if (K.ready) render()
 })()
