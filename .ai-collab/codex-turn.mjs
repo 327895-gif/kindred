@@ -108,6 +108,14 @@ if (argv[0] === '--ask') {
   appendFileSync(s.log, `\n\n---\n### CLAUDE thinks\n\n${thought}\n\n### ILLUSIONS reacts\n\n${reply}\n`)
   console.log(`=== ILLUSIONS reacts ===\n${reply}`); process.exit(0)
 }
+if (argv[0] === '--raw') { // send a full brief as-is (audits, reviews); Codex may edit only if the brief says so
+  const s = load(), brief = readStdin().trim()
+  const intro = s.codexSession ? '' : `${PREAMBLE.replace('${START}', s.start)}\nTranscript: ${s.log}\nUSER'S TASK: ${s.task}\n\n`
+  const reply = await runCodex(s, intro + brief)
+  appendFileSync(s.log, `\n\n---\n### CLAUDE -> ILLUSIONS\n\n${brief}\n\n### ILLUSIONS\n\n${reply}\n`)
+  if (argv[1]) writeFileSync(argv[1], reply + '\n')
+  console.log(`=== ILLUSIONS ===\n${reply}`); process.exit(0)
+}
 if (argv[0] === '--say') {
   const s = load(), t = readStdin().trim(); appendFileSync(s.log, `\n\n### CLAUDE\n\n${t}\n`); process.exit(0)
 }
