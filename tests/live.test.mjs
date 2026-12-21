@@ -184,6 +184,74 @@ try {
   ok((await U.rr1.api('PATCH', '/api/me/appearance', { profileAccent: 'javascript:1' })).s === 200 && (await U.rr1.api('GET', '/api/bootstrap')).j.profile.accent === '#e0a458', 'an invalid accent is ignored')
   ok((await U.rr1.api('PATCH', '/api/me/appearance', { clearAvatar: true, profileAccent: '' })).s === 200 && (await U.rr1.api('GET', '/api/bootstrap')).j.profile.avatarUrl === '', 'avatar can be removed')
   ok((await U.rr1.api('POST', '/api/posts', { link: 'https://example.org/thing' })).s === 200, 'a post can be just a link')
+  // ---------------- v15: people you've met ----------------
+  let hostMet = (await U.host.api('GET', '/api/bootstrap')).j.met
+  ok(hostMet.some(m => m.id === 'rr1' && m.times >= 2 && m.kind === 'room'), 'meeting someone again (call, then a room) updates one entry: latest place, times counted')
+  ok((await U.rr4.api('GET', '/api/bootstrap')).j.met.length === 0, 'people whose call request was declined did not "meet" anyone')
+  ok((await U.rr1.api('GET', '/api/bootstrap')).j.met.some(m => m.id === 'host'), '... and on the other person\u2019s side')
+  const rr2Met = (await U.rr2.api('GET', '/api/bootstrap')).j.met
+  ok(rr2Met.some(m => m.id === 'host' && m.kind === 'room' && m.label) && rr2Met.some(m => m.id === 'rr1' && m.kind === 'room'), 'sharing a room records everyone already inside, with the room name')
+  ok(!(await U.rr6.api('GET', '/api/bootstrap')).j.met.some(m => m.id === 'host'), 'people you never met are not in your list')
+  await U.rr2.api('DELETE', '/api/met/host')
+  ok(!(await U.rr2.api('GET', '/api/bootstrap')).j.met.some(m => m.id === 'host'), 'you can remove someone from your met list')
+
+  // ---------------- v15: onboarding ----------------
+  const nu = user(); await nu.api('POST', '/api/signup', { handle: 'newbie', name: 'New', password: 'password123' })
+  ok((await nu.api('GET', '/api/bootstrap')).j.profile.onboarded === false, 'a brand-new account is not onboarded yet')
+  await nu.api('POST', '/api/me/onboarded')
+  ok((await nu.api('GET', '/api/bootstrap')).j.profile.onboarded === true, 'finishing (or skipping) setup marks it done')
+
+  // ---------------- v15: events with a place + Going / Interested ----------------
+  ok((await U.rr3.api('POST', '/api/events', { title: 'Walk', description: 'A walk', mode: 'in-person', city: 'Leeds' })).s === 400, 'an in-person event needs a country')
+  ok((await U.rr3.api('POST', '/api/events', { title: 'Walk', description: 'A walk', mode: 'in-person', country: 'GB' })).s === 400, 'an in-person event needs a town')
+  const ev = (await U.rr3.api('POST', '/api/events', { title: 'Walk', description: 'A walk', mode: 'in-person', country: 'gb', city: ' Leeds ', venue: 'Park gates' })).j
+  await U.rr4.api('POST', `/api/events/${ev.id}/rsvp`, { status: 'interested' }); await U.rr5.api('POST', `/api/events/${ev.id}/rsvp`, { status: 'going' })
+  let E = (await U.rr4.api('GET', '/api/bootstrap')).j.events.find(e => e.id === ev.id)
+  ok(E.mode === 'in-person' && E.country === 'GB' && E.city === 'Leeds' && E.venue === 'Park gates', 'events store mode, country, town and meeting point')
+  ok(E.going === 2 && E.interested === 1 && E.myStatus === 'interested', 'Going and Interested are counted separately (host counts as going)')
+  await U.rr4.api('POST', `/api/events/${ev.id}/rsvp`, { status: 'going' })
+  E = (await U.rr4.api('GET', '/api/bootstrap')).j.events.find(e => e.id === ev.id)
+  ok(E.going === 3 && E.interested === 0 && E.myStatus === 'going', 'switching Interested -> Going moves you, without double counting')
+  ok((await U.rr3.api('GET', '/api/bootstrap')).j.notifications.some(n => /RR4 is going/.test(n.title)), 'the host is notified when someone is going')
+  await U.rr3.api('POST', `/api/events/${ev.id}/rsvp`, { status: '' })
+  ok((await U.rr3.api('GET', '/api/bootstrap')).j.events.find(e => e.id === ev.id).myStatus === 'going', 'the host cannot un-RSVP from their own event')
+
+  // ---------------- v15: block ----------------
+  await U.rr5.api('POST', '/api/blocks', { id: 'rr6', on: true })
+  ok(!(await U.rr6.api('GET', '/api/bootstrap')).j.people.some(p => p.id === 'rr5'), 'after a block, the blocked person no longer sees you')
+  ok((await U.rr6.api('POST', '/api/messages', { to: 'rr5', text: 'hi' })).s === 403, 'a blocked person cannot message you')
+  await U.rr5.api('POST', '/api/blocks', { id: 'rr6', on: false })
+
+  // ---------------- v15: moderation queue + bans ----------------
+  const bad = (await U.rr3.api('POST', '/api/posts', { title: 'Bad post', body: 'rule breaking text', media: PNG })).j
+  await U.rr2.api('POST', '/api/reports', { type: 'post', id: bad.id, reason: 'Harassment', details: 'see the text' })
+  await U.rr2.api('POST', '/api/reports', { type: 'person', id: 'rr4', reason: 'Spam' })
+  ok((await U.rr2.api('GET', '/api/admin/reports')).s === 403, 'only admins can read the report queue')
+  let Q = (await U.fan.api('GET', '/api/admin/reports')).j
+  const rp = Q.reports.find(r => r.type === 'post' && r.targetId === bad.id)
+  ok(rp && rp.target.live && rp.target.title === 'Bad post' && rp.target.mediaUrl.startsWith('/uploads/') && rp.owner.id === 'rr3' && rp.reporter.id === 'rr2', 'an admin sees the reported post with its image, owner and reporter')
+  const roomRep = (await U.fan.api('GET', '/api/admin/reports?status=resolved')).j.reports.find(r => r.type === 'room')
+  ok(roomRep && roomRep.action === 'cover removed' && roomRep.target.name && roomRep.target.live === false, 'a report on a room that has since closed still shows what was reported (snapshot), marked with what was done')
+  ok((await U.rr2.api('DELETE', '/api/admin/posts/' + bad.id)).s === 403, 'non-admins cannot remove posts')
+  ok((await U.fan.api('DELETE', '/api/admin/posts/' + bad.id)).s === 200, 'an admin removes the post')
+  ok((await fetch(BASE + rp.target.mediaUrl)).status === 404, 'the removed post\u2019s image is deleted from disk')
+  ok((await U.rr3.api('GET', '/api/bootstrap')).j.notifications.some(n => n.kind === 'moderation'), 'the author is told a moderator removed their post')
+  Q = (await U.fan.api('GET', '/api/admin/reports')).j
+  ok(!Q.reports.some(r => r.targetId === bad.id), 'the handled report leaves the "to review" list')
+  ok((await U.fan.api('GET', '/api/admin/reports?status=resolved')).j.reports.some(r => r.targetId === bad.id && r.action === 'post removed'), '... and shows under Handled with what was done')
+  ok((await U.fan.api('POST', '/api/admin/users/fan/ban', { on: true })).s === 400, 'an admin cannot ban themselves')
+  ok((await U.fan.api('POST', '/api/admin/users/rr4/ban', { on: true })).s === 200, 'an admin bans an account')
+  ok((await U.rr4.api('GET', '/api/bootstrap')).s === 401, 'a banned account is signed out everywhere')
+  const rr4again = user()
+  ok((await rr4again.api('POST', '/api/login', { handle: 'rr4', password: 'password123' })).s === 403, 'a banned account cannot sign back in')
+  ok(!(await U.rr2.api('GET', '/api/bootstrap')).j.people.some(p => p.id === 'rr4'), 'a banned account disappears for everyone')
+  ok((await U.fan.api('GET', '/api/admin/reports')).j.banned.some(u => u.id === 'rr4'), 'admins see the banned list')
+  await U.fan.api('POST', '/api/admin/users/rr4/ban', { on: false })
+  ok((await rr4again.api('POST', '/api/login', { handle: 'rr4', password: 'password123' })).s === 200, 'unbanning lets them sign in again')
+  const rid0 = (await U.fan.api('GET', '/api/admin/reports')).j.reports[0]?.id
+  if (rid0) { await U.fan.api('POST', '/api/admin/reports/' + rid0, { status: 'dismissed' }); ok((await U.fan.api('GET', '/api/admin/reports?status=dismissed')).j.reports.some(r => r.id === rid0), 'a report can be dismissed') }
+  ok((await U.fan.api('GET', '/api/bootstrap')).j.profile.isAdmin === true && (await U.rr2.api('GET', '/api/bootstrap')).j.profile.isAdmin === false, 'only admins get isAdmin (shows the Moderation link)')
+
   for (const x of Object.values(W)) x.w.close()
 } catch (e) { console.error('TEST CRASH', e); failed++ }
 srv.kill(); fs.rmSync(dir, { recursive: true, force: true })

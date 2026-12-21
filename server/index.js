@@ -37,7 +37,7 @@ function userFromHeaders(headers) {
   const tok = cookieOf(headers, 'kid'); if (!tok) return null
   const s = one('SELECT user_id, created_at FROM sessions WHERE token=?', tok)
   if (!s || now() - s.created_at > 30 * 86400e3) return null
-  return one('SELECT * FROM users WHERE id=?', s.user_id) || null
+  return one('SELECT * FROM users WHERE id=? AND banned=0', s.user_id) || null
 }
 const limits = new Map()
 function limited(req, key, max, windowMs) {
@@ -80,7 +80,7 @@ function personShape(u, myInterests) {
 function bootstrap(me) {
   const myInterests = new Set(J(me.interests, []).map(lc))
   const blocked = blockedSet(me.id)
-  const users = q('SELECT * FROM users').filter(u => !blocked.has(u.id))
+  const users = q('SELECT * FROM users WHERE banned=0').filter(u => !blocked.has(u.id))
   const name = Object.fromEntries(users.map(u => [u.id, u.name]))
   const memberships = q('SELECT * FROM community_members')
   const myMember = new Map(memberships.filter(m => m.user_id === me.id).map(m => [m.community_id, m]))
@@ -137,12 +137,15 @@ function bootstrap(me) {
   const rsvpRows = q('SELECT * FROM event_rsvps ORDER BY created_at ASC')
   const events = q('SELECT * FROM events WHERE starts_at IS NULL OR starts_at > ? ORDER BY COALESCE(starts_at, 9e15) ASC', now() - 24 * 3600e3)
     .filter(e => name[e.host]).map(e => {
-      const going = rsvpRows.filter(r => r.event_id === e.id && name[r.user_id])
-      return { id: e.id, title: e.title, description: e.description, date: e.date_label, place: e.place, host: name[e.host], hostId: e.host, img: 'grad:' + e.id, attending: going.length + ' going', startsAt: e.starts_at }
+      const rs = rsvpRows.filter(r => r.event_id === e.id && name[r.user_id]), going = rs.filter(r => r.status === 'going'), interested = rs.filter(r => r.status === 'interested')
+      const mine = rs.find(r => r.user_id === me.id)
+      return { id: e.id, title: e.title, description: e.description, date: e.date_label, place: e.place, host: name[e.host], hostId: e.host, img: 'grad:' + e.id, attending: going.length + ' going', startsAt: e.starts_at,
+        mode: eventMode(e), country: e.country, city: e.city, venue: e.venue, going: going.length, interested: interested.length, myStatus: mine ? mine.status : '',
+        interestedList: interested.map(r => r.user_id) }
     })
   const eventIds = new Set(events.map(e => e.id))
   const eventAttendees = {}
-  for (const e of events) eventAttendees[e.id] = [e.hostId, ...rsvpRows.filter(r => r.event_id === e.id && r.user_id !== e.hostId && name[r.user_id]).map(r => r.user_id)]
+  for (const e of events) eventAttendees[e.id] = [e.hostId, ...rsvpRows.filter(r => r.event_id === e.id && r.user_id !== e.hostId && r.status === 'going' && name[r.user_id]).map(r => r.user_id)]
   const eventMessages = {}
   for (const id of eventIds) eventMessages[id] = q('SELECT * FROM (SELECT * FROM event_messages WHERE event_id=? ORDER BY id DESC LIMIT 200) ORDER BY id ASC', id).filter(m => name[m.author]).map(m => [name[m.author], m.text, m.created_at])
 
@@ -159,17 +162,26 @@ function bootstrap(me) {
     .map(n => ({ id: n.id, kind: n.kind, title: n.title, text: n.text, ref: n.ref, time: rel(n.created_at), read: !!n.read }))
 
   return {
-    profile: { id: me.id, name: me.name, handle: me.id, bio: me.bio, interests: J(me.interests, []), avatarUrl: me.avatar ? '/uploads/' + me.avatar : '', bannerUrl: me.banner ? '/uploads/' + me.banner : '', bannerStyle: J(me.banner_style, {}) || {}, accent: me.profile_accent || '', city: me.city, country: me.country, locShare: me.loc_share },
+    profile: { id: me.id, name: me.name, handle: me.id, bio: me.bio, interests: J(me.interests, []), avatarUrl: me.avatar ? '/uploads/' + me.avatar : '', bannerUrl: me.banner ? '/uploads/' + me.banner : '', bannerStyle: J(me.banner_style, {}) || {}, accent: me.profile_accent || '', city: me.city, country: me.country, locShare: me.loc_share, onboarded: !!me.onboarded, isAdmin: ADMINS.includes(me.id) },
     settings: settingsOf(me), accent: me.accent, interestSignals: J(me.signals, {}),
     joined, following: q('SELECT followee f FROM follows WHERE follower=?', me.id).map(r => r.f).filter(id => name[id]),
     followers: one('SELECT COUNT(*) n FROM follows WHERE followee=?', me.id).n,
-    rsvps: rsvpRows.filter(r => r.user_id === me.id && eventIds.has(r.event_id)).map(r => r.event_id),
+    rsvps: rsvpRows.filter(r => r.user_id === me.id && r.status === 'going' && eventIds.has(r.event_id)).map(r => r.event_id),
+    met: q('SELECT * FROM met WHERE user_id=? AND hidden=0 ORDER BY last_at DESC LIMIT 200', me.id).filter(m => name[m.other_id])
+      .map(m => ({ id: m.other_id, kind: m.kind, label: m.label, times: m.times, last: rel(m.last_at), lastAt: m.last_at })),
     likes: [...likedByMe].filter(id => postIds.has(id)), saved: [...savedByMe].filter(id => postIds.has(id)),
     conversationRequests: q('SELECT to_user t FROM conv_requests WHERE from_user=?', me.id).map(r => r.t),
     blocked: q('SELECT blocked b FROM blocks WHERE blocker=?', me.id).map(r => ({ id: r.b, name: one('SELECT name FROM users WHERE id=?', r.b)?.name || r.b })),
     messages, messageContacts, notifications, unread: notifications.filter(n => !n.read).length,
     people, groups, basePosts, comments, replies, commentIds, communityMessages, events, eventAttendees, eventMessages, rooms
   }
+}
+// old events stored mode only inside the place text ("Online · ...")
+const eventMode = e => e.mode || (/^online/i.test(e.place) ? 'online' : 'in-person')
+function recordMet(a, b, kind, label) {
+  if (a === b) return
+  for (const [x, y] of [[a, b], [b, a]]) run(`INSERT INTO met(user_id,other_id,kind,label,first_at,last_at,times,hidden) VALUES(?,?,?,?,?,?,1,0)
+    ON CONFLICT(user_id,other_id) DO UPDATE SET kind=excluded.kind, label=excluded.label, last_at=excluded.last_at, times=times+1, hidden=0`, x, y, kind, clip(label, 80), now(), now())
 }
 function roomShape(r, occ, hostName) {
   const tags = J(r.tags, [])
@@ -234,13 +246,14 @@ app.post('/api/signup', (req, res) => {
   if (pw.length < 8 || pw.length > 72) return fail(res, 400, 'Password must be 8-72 characters.')
   if (one('SELECT 1 x FROM users WHERE id=?', id)) return fail(res, 409, 'That handle is taken.')
   const salt = crypto.randomBytes(16).toString('hex')
-  run('INSERT INTO users(id,name,bio,interests,salt,hash,created_at) VALUES(?,?,?,?,?,?,?)', id, name, clip(req.body.bio, 300), JSON.stringify(cleanInterests(req.body.interests)), salt, hashPw(pw, salt), now())
+  run('INSERT INTO users(id,name,bio,interests,salt,hash,created_at,onboarded) VALUES(?,?,?,?,?,?,?,0)', id, name, clip(req.body.bio, 300), JSON.stringify(cleanInterests(req.body.interests)), salt, hashPw(pw, salt), now())
   startSession(req, res, id); changed(allUsers()); res.json({ ok: true })
 })
 app.post('/api/login', (req, res) => {
   if (limited(req, 'login', 15, 600e3)) return fail(res, 429, 'Too many attempts. Wait a few minutes.')
   const u = one('SELECT * FROM users WHERE id=?', lc(clip(req.body.handle, 24)))
   if (!u || !pwOk(u, req.body.password || '')) return fail(res, 401, 'Wrong handle or password.')
+  if (u.banned) return fail(res, 403, 'This account has been suspended for breaking the community guidelines.')
   startSession(req, res, u.id); res.json({ ok: true })
 })
 app.post('/api/logout', (req, res) => {
@@ -263,6 +276,8 @@ app.patch('/api/me/location', auth((req, res, me) => {
   run('UPDATE users SET city=?, country=?, loc_share=? WHERE id=?', city, country, share, me.id)
   changed(allUsers()); res.json({ ok: true })
 }))
+app.post('/api/me/onboarded', auth((req, res, me) => { run('UPDATE users SET onboarded=1 WHERE id=?', me.id); res.json({ ok: true }) }))
+app.delete('/api/met/:id', auth((req, res, me) => { run('UPDATE met SET hidden=1 WHERE user_id=? AND other_id=?', me.id, lc(req.params.id)); changed([me.id]); res.json({ ok: true }) }))
 app.patch('/api/me/settings', auth((req, res, me) => {
   const s = settingsOf(me)
   for (const k of Object.keys(DEFAULT_SETTINGS)) if (typeof req.body[k] === 'boolean') s[k] = req.body[k]
@@ -327,27 +342,100 @@ app.post('/api/blocks', auth((req, res, me) => {
 }))
 app.post('/api/reports', auth((req, res, me) => {
   const type = clip(req.body.type, 40), reason = clip(req.body.reason, 80); if (!type || !reason) return fail(res, 400, 'Choose what you are reporting and why.')
-  run('INSERT INTO reports(reporter,target_type,target_id,reason,details,created_at) VALUES(?,?,?,?,?,?)', me.id, type, clip(req.body.id, 80), reason, clip(req.body.details, 1500), now())
+  const tid = clip(req.body.id, 80)
+  run('INSERT INTO reports(reporter,target_type,target_id,reason,details,created_at,snapshot) VALUES(?,?,?,?,?,?,?)', me.id, type, tid, reason, clip(req.body.details, 1500), now(), JSON.stringify(snapshotOf(type, tid)))
   res.json({ ok: true })
 }))
+// CLUE: a snapshot is kept with each report (names, text, the image file name) so a moderator can still see what was reported
+//       after a room closes. Images in snapshots point at files that may since have been deleted (that is fine: removed is removed).
+function snapshotOf(type, id) {
+  if (type === 'person' || type === 'user') { const u = one('SELECT id,name,bio,avatar,banner FROM users WHERE id=?', lc(id)); return u ? { name: u.name, bio: u.bio, avatar: u.avatar, banner: u.banner } : {} }
+  if (type === 'post') { const p = one('SELECT author,title,body,media,kind,link FROM posts WHERE id=?', id); return p ? { author: p.author, title: p.title, body: p.body.slice(0, 600), media: p.media, kind: p.kind, link: p.link } : {} }
+  if (type === 'room') { const r = one('SELECT host,name,description,cover FROM rooms WHERE id=?', id); return r ? { host: r.host, name: r.name, description: r.description, cover: r.cover } : {} }
+  if (type === 'event') { const e = one('SELECT host,title,description FROM events WHERE id=?', id); return e ? { host: e.host, title: e.title, description: e.description.slice(0, 600) } : {} }
+  return {}
+}
+const isAdmin = me => ADMINS.includes(me.id)
+const upl = f => f ? '/uploads/' + f : ''
+function reportView(r) {
+  const snap = J(r.snapshot, {}) || {}, nameOf = id => one('SELECT name FROM users WHERE id=?', id)?.name || id
+  let target = null, owner = ''
+  if (r.target_type === 'person' || r.target_type === 'user') {
+    const u = one('SELECT * FROM users WHERE id=?', lc(r.target_id)); owner = u ? u.id : lc(r.target_id)
+    target = u ? { kind: 'person', live: true, name: u.name, bio: u.bio, avatarUrl: upl(u.avatar), bannerUrl: upl(u.banner), banned: !!u.banned } : { kind: 'person', live: false, name: snap.name || r.target_id }
+  } else if (r.target_type === 'post') {
+    const p = one('SELECT * FROM posts WHERE id=?', r.target_id), s = p || snap; owner = s.author || ''
+    target = { kind: 'post', live: !!p, title: s.title || '', body: (s.body || '').slice(0, 600), mediaUrl: p ? upl(p.media) : '', mediaKind: s.kind || '', link: s.link || '' }
+  } else if (r.target_type === 'room') {
+    const x = one('SELECT * FROM rooms WHERE id=?', r.target_id), s = x || snap; owner = s.host || ''
+    target = { kind: 'room', live: !!x, name: s.name || '', description: s.description || '', coverUrl: x && x.cover_kind === 'image' ? upl(x.cover) : '' }
+  } else if (r.target_type === 'event') {
+    const e = one('SELECT * FROM events WHERE id=?', r.target_id), s = e || snap; owner = s.host || ''
+    target = { kind: 'event', live: !!e, name: s.title || '', description: (s.description || '').slice(0, 600) }
+  }
+  const o = owner ? one('SELECT id,name,banned FROM users WHERE id=?', owner) : null
+  return { id: r.id, type: r.target_type, targetId: r.target_id, reason: r.reason, details: r.details, time: rel(r.created_at), status: r.status, action: r.action,
+    reporter: r.reporter ? { id: r.reporter, name: nameOf(r.reporter) } : null, target, owner: o ? { id: o.id, name: o.name, banned: !!o.banned } : null,
+    sameTarget: one('SELECT COUNT(*) n FROM reports WHERE target_type=? AND target_id=?', r.target_type, r.target_id).n }
+}
 app.get('/api/admin/reports', auth((req, res, me) => {
-  if (!ADMINS.includes(me.id)) return fail(res, 403, 'Not allowed.')
-  res.json(q('SELECT * FROM reports ORDER BY id DESC LIMIT 200'))
+  if (!isAdmin(me)) return fail(res, 403, 'Not allowed.')
+  const status = ['open', 'resolved', 'dismissed'].includes(req.query.status) ? req.query.status : 'open'
+  res.json({ reports: q('SELECT * FROM reports WHERE status=? ORDER BY id DESC LIMIT 200', status).map(reportView),
+    counts: Object.fromEntries(q('SELECT status, COUNT(*) n FROM reports GROUP BY status').map(r => [r.status, r.n])),
+    banned: q('SELECT id, name FROM users WHERE banned=1 ORDER BY name') })
+}))
+const closeReports = (type, id, action, by) => run("UPDATE reports SET status='resolved', action=?, resolved_by=?, resolved_at=? WHERE target_type=? AND target_id=? AND status='open'", action, by, now(), type, id)
+app.post('/api/admin/reports/:id', auth((req, res, me) => {
+  if (!isAdmin(me)) return fail(res, 403, 'Not allowed.')
+  const st = ['open', 'resolved', 'dismissed'].includes(req.body.status) ? req.body.status : null; if (!st) return fail(res, 400, 'Unknown status.')
+  run('UPDATE reports SET status=?, action=?, resolved_by=?, resolved_at=? WHERE id=?', st, st === 'dismissed' ? 'no action' : clip(req.body.action, 60), me.id, st === 'open' ? null : now(), Number(req.params.id))
+  res.json({ ok: true })
+}))
+app.delete('/api/admin/posts/:id', auth((req, res, me) => {
+  if (!isAdmin(me)) return fail(res, 403, 'Not allowed.')
+  const p = one('SELECT * FROM posts WHERE id=?', req.params.id); if (!p) return fail(res, 404, 'Post not found.')
+  rmFile(p.media); run('DELETE FROM posts WHERE id=?', p.id); closeReports('post', p.id, 'post removed', me.id)
+  notify(p.author, 'moderation', 'A moderator removed one of your posts', p.title, ''); changed(allUsers()); res.json({ ok: true })
+}))
+app.delete('/api/admin/events/:id', auth((req, res, me) => {
+  if (!isAdmin(me)) return fail(res, 403, 'Not allowed.')
+  const e = one('SELECT * FROM events WHERE id=?', req.params.id); if (!e) return fail(res, 404, 'Event not found.')
+  run('DELETE FROM events WHERE id=?', e.id); closeReports('event', e.id, 'event removed', me.id)
+  notify(e.host, 'moderation', 'A moderator removed your event', e.title, ''); changed(allUsers()); res.json({ ok: true })
+}))
+app.post('/api/admin/users/:id/clear-images', auth((req, res, me) => {
+  if (!isAdmin(me)) return fail(res, 403, 'Not allowed.')
+  const u = one('SELECT * FROM users WHERE id=?', lc(req.params.id)); if (!u) return fail(res, 404, 'Account not found.')
+  rmFile(u.avatar); rmFile(u.banner); run("UPDATE users SET avatar='', banner='' WHERE id=?", u.id); closeReports('person', u.id, 'profile images removed', me.id)
+  notify(u.id, 'moderation', 'A moderator removed your profile picture and banner', 'They broke the community guidelines.', ''); changed(allUsers()); res.json({ ok: true })
+}))
+app.post('/api/admin/users/:id/ban', auth((req, res, me) => {
+  if (!isAdmin(me)) return fail(res, 403, 'Not allowed.')
+  const u = one('SELECT * FROM users WHERE id=?', lc(req.params.id)); if (!u) return fail(res, 404, 'Account not found.')
+  if (u.id === me.id || ADMINS.includes(u.id)) return fail(res, 400, 'Admins cannot be banned here.')
+  if (req.body.on === false) { run('UPDATE users SET banned=0 WHERE id=?', u.id); changed(allUsers()); return res.json({ ok: true }) }
+  run('UPDATE users SET banned=1 WHERE id=?', u.id); run('DELETE FROM sessions WHERE user_id=?', u.id)
+  for (const r of q('SELECT id FROM rooms WHERE host=?', u.id)) closeRoom(r.id)
+  for (const cid of [...(byUser.get(u.id) || [])]) conns.get(cid)?.ws.close()
+  closeReports('person', u.id, 'account banned', me.id); for (const p of q('SELECT id FROM posts WHERE author=?', u.id)) closeReports('post', p.id, 'author banned', me.id)
+  broadcastPresence(); changed(allUsers()); res.json({ ok: true })
 }))
 // moderation: an admin can take down a room's cover (falls back to the theme) or close the room
 app.post('/api/admin/rooms/:id/remove-cover', auth((req, res, me) => {
-  if (!ADMINS.includes(me.id)) return fail(res, 403, 'Not allowed.')
+  if (!isAdmin(me)) return fail(res, 403, 'Not allowed.')
   const r = one('SELECT * FROM rooms WHERE id=?', req.params.id); if (!r) return fail(res, 404, 'Room not found.')
-  rmFile(r.cover); run("UPDATE rooms SET cover='', cover_kind='theme' WHERE id=?", r.id)
+  rmFile(r.cover); run("UPDATE rooms SET cover='', cover_kind='theme' WHERE id=?", r.id); closeReports('room', r.id, 'cover removed', me.id)
   notify(r.host, 'room', 'A moderator removed the cover of your room', r.name, r.id); changed(allUsers()); res.json({ ok: true })
 }))
 app.delete('/api/admin/rooms/:id', auth((req, res, me) => {
   if (!ADMINS.includes(me.id)) return fail(res, 403, 'Not allowed.')
   const r = one('SELECT * FROM rooms WHERE id=?', req.params.id); if (!r) return fail(res, 404, 'Room not found.')
-  closeRoom(r.id); notify(r.host, 'room', 'A moderator closed your room', r.name, ''); res.json({ ok: true })
+  closeRoom(r.id); closeReports('room', r.id, 'room closed', me.id); notify(r.host, 'room', 'A moderator closed your room', r.name, ''); res.json({ ok: true })
 }))
 
 app.post('/api/posts', auth((req, res, me) => {
+  if (limited(req, 'post:' + me.id, 30, 3600e3)) return fail(res, 429, 'You have posted a lot in the last hour. Take a breather and try again later.')
   const title = clip(req.body.title, 120), body = clip(req.body.body, 5000), link = /^https?:\/\/\S+$/i.test(String(req.body.link || '').trim()) ? clip(req.body.link, 500) : ''
   let media = null; if (req.body.media) { media = saveMedia(req.body.media); if (!media) return fail(res, 400, 'Media must be a PNG, JPEG, GIF, WebP, MP4 or WebM under 25 MB.') }
   if (!body && !media && !link) return fail(res, 400, 'Add some text, media or a link first.')
@@ -421,15 +509,26 @@ app.post('/api/events', auth((req, res, me) => {
   const title = clip(req.body.title, 100), description = clip(req.body.description, 1500); if (!title || !description) return fail(res, 400, 'Name and description are required.')
   const startsAt = Number.isFinite(Date.parse(req.body.startsAt)) ? Date.parse(req.body.startsAt) : null
   const label = clip(req.body.dateLabel, 80) || (startsAt ? new Date(startsAt).toUTCString() : 'Date to be confirmed')
-  const place = (req.body.mode === 'In person' ? 'In person' : 'Online') + ' · ' + (clip(req.body.location, 120) || 'Details to follow')
+  const mode = req.body.mode === 'In person' || req.body.mode === 'in-person' ? 'in-person' : 'online'
+  const country = String(req.body.country || '').toUpperCase(), city = clip(String(req.body.city || '').replace(/\s+/g, ' '), 60), venue = clip(req.body.venue ?? req.body.location, 120)
+  if (mode === 'in-person') {
+    if (!/^[A-Z]{2}$/.test(country)) return fail(res, 400, 'Choose the country the event is in.')
+    if (!city) return fail(res, 400, 'Type the town or city the event is in.')
+  }
+  const place = mode === 'online' ? 'Online · ' + (venue || 'Link shared with people going') : 'In person · ' + [venue, city].filter(Boolean).join(', ')
   const id = slug(title) + '-' + suffix()
-  run('INSERT INTO events(id,title,description,starts_at,date_label,place,host,created_at) VALUES(?,?,?,?,?,?,?,?)', id, title, description, startsAt, label, place, me.id, now())
-  run('INSERT INTO event_rsvps VALUES(?,?,?)', id, me.id, now()); changed(allUsers()); res.json({ id })
+  run('INSERT INTO events(id,title,description,starts_at,date_label,place,host,created_at,mode,country,city,venue) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)', id, title, description, startsAt, label, place, me.id, now(), mode, mode === 'online' ? '' : country, mode === 'online' ? '' : city, venue)
+  run("INSERT INTO event_rsvps(event_id,user_id,created_at,status) VALUES(?,?,?,'going')", id, me.id, now()); changed(allUsers()); res.json({ id })
 }))
 app.post('/api/events/:id/rsvp', auth((req, res, me) => {
   const e = one('SELECT * FROM events WHERE id=?', req.params.id); if (!e) return fail(res, 404, 'Event not found.')
-  if (req.body.on) { if (run('INSERT OR IGNORE INTO event_rsvps VALUES(?,?,?)', e.id, me.id, now()).changes && e.host !== me.id) notify(e.host, 'event', me.name + ' is going to ' + e.title, '', e.id) }
-  else if (e.host !== me.id) run('DELETE FROM event_rsvps WHERE event_id=? AND user_id=?', e.id, me.id)
+  // status: 'going' | 'interested' | '' (remove). Older clients send { on }.
+  const status = 'status' in req.body ? (['going', 'interested'].includes(req.body.status) ? req.body.status : '') : (req.body.on ? 'going' : '')
+  if (e.host === me.id) return res.json({ ok: true }) // the host is always going
+  const before = one('SELECT status FROM event_rsvps WHERE event_id=? AND user_id=?', e.id, me.id)?.status || ''
+  if (!status) run('DELETE FROM event_rsvps WHERE event_id=? AND user_id=?', e.id, me.id)
+  else run('INSERT INTO event_rsvps(event_id,user_id,created_at,status) VALUES(?,?,?,?) ON CONFLICT(event_id,user_id) DO UPDATE SET status=excluded.status', e.id, me.id, now(), status)
+  if (status === 'going' && before !== 'going') notify(e.host, 'event', me.name + ' is going to ' + e.title, '', e.id)
   changed(allUsers()); res.json({ ok: true })
 }))
 app.post('/api/events/:id/messages', auth((req, res, me) => {
@@ -464,6 +563,7 @@ function roomCover(b, row) {
 }
 const cleanTags = v => [...new Set((Array.isArray(v) ? v : String(v || '').split(',')).map(x => clip(x, 30)).filter(Boolean))].slice(0, 6)
 app.post('/api/rooms', auth((req, res, me) => {
+  if (limited(req, 'room:' + me.id, 20, 3600e3)) return fail(res, 429, 'You have opened a lot of rooms in the last hour. Try again later.')
   const name = clip(req.body.name, 80); if (!name) return fail(res, 400, 'Give the room a name.')
   const type = ['one', 'small', 'large'].includes(req.body.type) ? req.body.type : 'one'
   let cap = type === 'one' ? 2 : Math.floor(Number(req.body.capacity))
@@ -598,6 +698,7 @@ wss.on('connection', (ws, req, user) => {
         if (!r || !r.live || r.partner || r.room || !me.live || me.partner) { if (r) r.outgoingTo = null; return send(me, { type: 'ended' }) }
         r.outgoingTo = null; clearOutgoing(me); declineAll(me, 'unavailable')
         me.partner = r.id; r.partner = me.id
+        recordMet(me.user.id, r.user.id, 'call', '')
         send(r, { type: 'matched', partner: { id: me.id, userId: me.user.id, name: me.name, avatarUrl: me.avatar, headline: me.headline }, initiator: true })
         send(me, { type: 'matched', partner: { id: r.id, userId: r.user.id, name: r.name, avatarUrl: r.avatar, headline: r.headline }, initiator: false })
         broadcastPresence(); break
@@ -616,6 +717,7 @@ wss.on('connection', (ws, req, user) => {
         me.live = false; clearOutgoing(me); declineAll(me, 'declined'); me.name = u.name
         const peers = [...set].map(pid => ({ id: pid, userId: conns.get(pid).user.id, name: conns.get(pid).name, isHost: conns.get(pid).user.id === room.host }))
         set.add(me.id); roomPeers.set(room.id, set); me.room = room.id
+        for (const p of peers) recordMet(me.user.id, p.userId, 'room', room.name)
         clearTimeout(emptyTimers.get(room.id)); emptyTimers.delete(room.id)
         if (run('INSERT OR IGNORE INTO room_joins VALUES(?,?)', room.id, me.user.id).changes) changed(allUsers())
         send(me, { type: 'room-joined', roomId: room.id, info: { name: room.name, description: room.description, rules: room.rules, theme: room.theme, tags: J(room.tags, []), locked: !!room.locked, capacity: room.capacity, hostId: room.host }, isHost, peers, chat: roomChat.get(room.id) || [] })

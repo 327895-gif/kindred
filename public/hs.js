@@ -189,11 +189,11 @@
       <div class="hs-pgrid"><aside>${aside}</aside><div>${main}</div></div></div>${footer()}`
   }
   window.profilePage = function () {
-    const p = { ...me(), id: me().id }, tab = params.tab === 'saved' ? 'saved' : 'posts'
+    const p = { ...me(), id: me().id }, tab = ['saved', 'met'].includes(params.tab) ? params.tab : 'posts'
     const mine = basePosts.filter(x => x.own), saved = basePosts.filter(x => state.saved.includes(x.id))
     const list = tab === 'saved' ? saved : mine
-    const main = `<div class="hs-tabs"><button class="${tab === 'posts' ? 'active' : ''}" data-hs="ptab" data-tab="posts">Posts</button><button class="${tab === 'saved' ? 'active' : ''}" data-hs="ptab" data-tab="saved">Saved</button></div>` +
-      (list.length ? `<div class="hs-masonry">${list.map(masonryCard).join('')}</div>` : `<div class="hs-empty"><strong>${tab === 'saved' ? 'Nothing saved yet' : 'No posts yet'}</strong>${tab === 'saved' ? 'Save posts from Explore to keep them here.' : 'Share what you are making or finding. It shows up here and on Explore.'}<br><br><button class="button" data-go="explore">Go to Explore</button></div>`)
+    const main = `<div class="hs-tabs"><button class="${tab === 'posts' ? 'active' : ''}" data-hs="ptab" data-tab="posts">Posts</button><button class="${tab === 'saved' ? 'active' : ''}" data-hs="ptab" data-tab="saved">Saved</button><button class="${tab === 'met' ? 'active' : ''}" data-hs="ptab" data-tab="met">People you've met${(state.met || []).length ? ` <small>${state.met.length}</small>` : ''}</button></div>` +
+      (tab === 'met' ? (window.hsMetList ? window.hsMetList() : '') : list.length ? `<div class="hs-masonry">${list.map(masonryCard).join('')}</div>` : `<div class="hs-empty"><strong>${tab === 'saved' ? 'Nothing saved yet' : 'No posts yet'}</strong>${tab === 'saved' ? 'Save posts from Explore to keep them here.' : 'Share what you are making or finding. It shows up here and on Explore.'}<br><br><button class="button" data-go="explore">Go to Explore</button></div>`)
     const comms = groups.filter(g => state.joined.includes(g.id))
     const aside = `<div class="hs-pcard"><h3>About</h3><p>${p.bio ? esc(p.bio) : '<span style="color:var(--muted)">Say a little about yourself in Edit profile.</span>'}</p></div>
       <div class="hs-pcard"><h3>Interests</h3><div class="hs-tags">${tags(p.interests) || '<span style="color:var(--muted)">None yet.</span>'}</div></div>
@@ -213,7 +213,7 @@
     else if (tab === 'communities') { const rel = groups.filter(c => (p.communityIds || []).includes(c.id)); main += `<div class="community-grid">${rel.map(communityCard).join('') || '<p class="notice">No public communities are listed here yet.</p>'}</div>` }
     else { const posts = basePosts.filter(x => x.author === p.id); main += posts.length ? `<div class="hs-masonry">${posts.map(masonryCard).join('')}</div>` : '<p class="notice">No posts yet.</p>' }
     const actions = isMe ? '<div class="hs-pactions"><button class="button primary" data-go="edit-profile">Edit profile</button></div>' :
-      `<div class="detail-side">${livePerson ? (L().pendingOut === livePerson.id ? '<button class="button primary" disabled>Requested…</button>' : `<button class="button primary" data-live="meet" data-id="${esc(livePerson.id)}">Meet now</button>`) : ''}<button class="button ${following ? '' : 'primary'}" data-action="follow-person" data-id="${esc(p.id)}">${following ? 'Following' : 'Follow'}</button><button class="button" data-action="request-person" data-id="${esc(p.id)}" ${requested ? 'disabled' : ''}>${requested ? 'Request sent' : 'Request a conversation'}</button><button class="button" data-action="message-person" data-id="${esc(p.id)}">Message</button><button class="button subtle" data-action="report-person" data-id="${esc(p.id)}">Report</button></div>`
+      `<div class="detail-side">${livePerson ? (L().pendingOut === livePerson.id ? '<button class="button primary" disabled>Requested…</button>' : `<button class="button primary" data-live="meet" data-id="${esc(livePerson.id)}">Meet now</button>`) : ''}<button class="button ${following ? '' : 'primary'}" data-action="follow-person" data-id="${esc(p.id)}">${following ? 'Following' : 'Follow'}</button><button class="button" data-action="request-person" data-id="${esc(p.id)}" ${requested ? 'disabled' : ''}>${requested ? 'Request sent' : 'Request a conversation'}</button><button class="button" data-action="message-person" data-id="${esc(p.id)}">Message</button><button class="button subtle" data-action="report-person" data-id="${esc(p.id)}">Report</button><button class="button subtle k-danger" data-k="block" data-id="${esc(p.id)}">Block</button></div>`
     const aside = `<div class="hs-pcard"><h3>About</h3><p>${esc(p.about || '') || '<span style="color:var(--muted)">No bio yet.</span>'}</p></div>
       <div class="hs-pcard"><h3>Interests</h3><div class="hs-tags">${tags(p.interests, mineSet) || '<span style="color:var(--muted)">None listed.</span>'}</div>${p.overlap ? `<p style="margin-top:12px;font-size:15px">In common: ${esc(p.overlap)}</p>` : ''}</div>`
     const nPosts = basePosts.filter(x => x.author === p.id).length
@@ -474,5 +474,7 @@
   const _render = window.render
   window.render = function () { _render(); try { if (route === 'create-room') drawCoverBox(); else { stopCoverCam(); if (cov) cov = null } if (route === 'edit-profile') { drawProfilePreview(); if (params.focus === 'location') document.getElementById('hsLocation')?.scrollIntoView({ block: 'center' }) } } catch (e) { console.error('hs afterRender', e) } }
 
+  // shared with public/hs2.js
+  window.HSU = { L, me, img, personById, plural, tags, placeLine, placeText, placeChips, flag, countryName, COUNTRIES, norm, cityOptions, masonryCard, downscale, ICON, myPlace, getPlace: () => place }
   if (K.ready) render()
 })()

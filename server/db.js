@@ -103,3 +103,22 @@ db.exec('CREATE TABLE IF NOT EXISTS room_joins(room_id TEXT NOT NULL, user_id TE
 addCol('users', 'city', "TEXT NOT NULL DEFAULT ''")
 addCol('users', 'country', "TEXT NOT NULL DEFAULT ''")
 addCol('users', 'loc_share', "TEXT NOT NULL DEFAULT 'none'")
+// v15: people you've met (1:1 calls + rooms). One row per (you, them); only you ever see your rows.
+db.exec(`CREATE TABLE IF NOT EXISTS met(user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, other_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL, label TEXT NOT NULL DEFAULT '', first_at INTEGER NOT NULL, last_at INTEGER NOT NULL, times INTEGER NOT NULL DEFAULT 1, hidden INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY(user_id, other_id))`)
+// v15: onboarding. Existing accounts count as onboarded (DEFAULT 1); new sign-ups are inserted with 0.
+addCol('users', 'onboarded', 'INTEGER NOT NULL DEFAULT 1')
+// v15: events get a structured place (for the nearby filters) and RSVPs get a status (going | interested)
+addCol('events', 'mode', "TEXT NOT NULL DEFAULT ''")
+addCol('events', 'country', "TEXT NOT NULL DEFAULT ''")
+addCol('events', 'city', "TEXT NOT NULL DEFAULT ''")
+addCol('events', 'venue', "TEXT NOT NULL DEFAULT ''")
+addCol('event_rsvps', 'status', "TEXT NOT NULL DEFAULT 'going'")
+// v15: moderation. Banned accounts cannot sign in and disappear for everyone; reports get a review status.
+addCol('users', 'banned', 'INTEGER NOT NULL DEFAULT 0')
+addCol('reports', 'status', "TEXT NOT NULL DEFAULT 'open'")
+addCol('reports', 'action', "TEXT NOT NULL DEFAULT ''")
+addCol('reports', 'resolved_by', "TEXT NOT NULL DEFAULT ''")
+addCol('reports', 'resolved_at', 'INTEGER')
+addCol('reports', 'snapshot', "TEXT NOT NULL DEFAULT '{}'")

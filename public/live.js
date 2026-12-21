@@ -325,6 +325,8 @@
   }
   function closeCall(notify) {
     if (!S.call) return
+    // CLUE: after a call that actually connected, public/hs2.js shows the "follow / message / meet again" card
+    const was = S.call; if (was.started && window.hsAfterMeet) setTimeout(() => window.hsAfterMeet({ kind: 'call', secs: Math.round((Date.now() - was.started) / 1000), people: [{ userId: was.partner.userId, name: was.partner.name }] }), 0)
     if (notify) tx({ type: 'hangup' })
     try { S.call.pc?.close() } catch {}
     S.call = null; $id('liveOverlay')?.remove(); document.body.classList.remove('hs-noscroll')
@@ -435,6 +437,7 @@
   function addRoomPeer(peer, offer) {
     if (!S.room) return
     if (!S.room.peers.has(peer.id)) S.room.peers.set(peer.id, { pc: null, pending: [], name: peer.name, userId: peer.userId, isHost: !!peer.isHost })
+    ;(S.room.seen ||= new Map()).set(peer.userId, peer.name)
     addTile(peer.id, peer.name, false, peer.isHost)
     if (offer) { const rec = makeRoomPc(peer.id); rec.pc?.createOffer().then(o => rec.pc.setLocalDescription(o)).then(() => tx({ type: 'room-signal', to: peer.id, data: { sdp: rec.pc.localDescription } })) }
     drawRoomTop(); if (S.room.panel === 'people') drawRoomSide()
@@ -456,6 +459,8 @@
   }
   function leaveRoom(notify) {
     if (!S.room) return
+    const seen = [...(S.room.seen || new Map()).entries()].map(([userId, name]) => ({ userId, name })), label = S.room.info?.name
+    if (seen.length && window.hsAfterMeet) setTimeout(() => window.hsAfterMeet({ kind: 'room', label, people: seen }), 0)
     if (notify) tx({ type: 'room-leave' })
     for (const r of S.room.peers.values()) try { r.pc?.close() } catch {}
     S.room = null; $id('liveOverlay')?.remove(); document.body.classList.remove('hs-noscroll'); releaseMedia(); rerender()

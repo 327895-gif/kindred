@@ -80,7 +80,7 @@
     const msgs = {}; for (const [k, v] of Object.entries(d.messages)) msgs[k] = v.map(m => [m[0], m[1], fmtTime(m[2])])
     Object.assign(state, {
       profile: { ...d.profile }, settings: { ...d.settings }, accent: d.accent, joined: d.joined, following: d.following, followers: d.followers,
-      rsvps: d.rsvps, likes: d.likes, saved: d.saved, conversationRequests: d.conversationRequests, blocked: d.blocked, messageContacts: d.messageContacts,
+      rsvps: d.rsvps, met: d.met || [], likes: d.likes, saved: d.saved, conversationRequests: d.conversationRequests, blocked: d.blocked, messageContacts: d.messageContacts,
       notifications: d.notifications, messages: msgs, createdPosts: [], createdRooms: [], createdEvents: [], comments: {}, replies: {},
       communityMessages: Object.fromEntries(Object.entries(d.communityMessages).map(([k, v]) => [k, v.map(m => [m[0], m[1]])])),
       eventMessages: Object.fromEntries(Object.entries(d.eventMessages).map(([k, v]) => [k, v.map(m => [m[0], m[1]])]))
@@ -133,7 +133,7 @@
       <h1>${signup ? 'Create your account' : 'Welcome back'}</h1>
       <p class="sub">${signup ? 'Pick a handle people can find you by. Your password is stored hashed and never shown to anyone.' : 'Sign in to find people, communities and things worth discovering.'}</p>
       <div class="form-field"><label>Handle</label><input class="setting-field" name="handle" required minlength="3" maxlength="24" autocomplete="username" placeholder="letters, numbers, . _ -"></div>
-      ${signup ? '<div class="form-field"><label>Display name</label><input class="setting-field" name="name" maxlength="40" placeholder="What people see"></div><div class="form-field"><label>Interests, separated by commas</label><input class="setting-field" name="interests" placeholder="anything you like"></div>' : ''}
+      ${signup ? '<div class="form-field"><label>Display name</label><input class="setting-field" name="name" maxlength="40" placeholder="What people see"></div>' : ''}
       <div class="form-field"><label>Password</label><input class="setting-field" name="password" type="password" required minlength="${signup ? 8 : 1}" maxlength="72" autocomplete="${signup ? 'new-password' : 'current-password'}" placeholder="${signup ? 'At least 8 characters' : ''}"></div>
       <div class="err" id="authErr"></div>
       <button class="button primary" style="width:100%">${signup ? 'Create account' : 'Sign in'}</button>
@@ -164,6 +164,8 @@
     else if (qs.get('community')) go('community-detail', { id: qs.get('community'), tab: 'posts' })
     else if (qs.get('room')) go('room-detail', { id: qs.get('room') })
     else render()
+    // CLUE: new accounts get the 3-step setup (interests, location, photo) from public/hs2.js
+    if (state.profile && state.profile.onboarded === false && window.hsOnboard) window.hsOnboard()
     if (qs.toString()) history.replaceState(null, '', location.pathname + '#' + route)
   }
   async function logout() {
@@ -217,6 +219,8 @@
       else if (kind === 'reply') go('post-detail', { id: ref })
       else if (kind === 'event' || kind === 'event-reminder') go('event-detail', { id: ref })
       else if (kind === 'community') go('community-detail', { id: ref, tab: 'posts' })
+      else if (kind === 'room') ref ? go('room-detail', { id: ref }) : go('home')
+      else if (kind === 'moderation') go('settings')
       else go('person-detail', { id: ref })
     },
     async approve(b) { await mut('POST', `/api/communities/${b.dataset.community}/approve`, { user: b.dataset.user, approve: b.dataset.yes === '1' }); await refresh(); toast(b.dataset.yes === '1' ? 'Approved.' : 'Declined.') },
@@ -286,7 +290,8 @@
     },
     async newEventForm() {
       const v = $('#newEventDate').value, startsAt = v ? new Date(v).toISOString() : null
-      const r = await mut('POST', '/api/events', { title: val('#newEventName'), description: val('#newEventDescription'), startsAt, dateLabel: v ? '' : 'Date to be confirmed', mode: $('input[name=eventPlace]:checked').value, location: val('#newEventLocation') })
+      const where = window.hsEventBody ? window.hsEventBody() : { mode: $('input[name=eventPlace]:checked').value, venue: val('#newEventLocation') }
+      const r = await mut('POST', '/api/events', { title: val('#newEventName'), description: val('#newEventDescription'), startsAt, dateLabel: v ? '' : 'Date to be confirmed', ...where })
       await refresh(false); go('event-detail', { id: r.id })
     },
     async editProfileForm() {

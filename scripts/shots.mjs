@@ -7,7 +7,7 @@ const { chromium } = createRequire(import.meta.url)(process.env.PW_PATH || 'play
 const OUT = process.argv[2] || path.join(os.tmpdir(), 'hs-shots'); fs.mkdirSync(OUT, { recursive: true })
 const PORT = 3290, BASE = 'http://localhost:' + PORT
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hs-shots-db-'))
-const srv = spawn('node', ['server/index.js'], { env: { ...process.env, PORT, KINDRED_DATA: dir }, stdio: 'ignore' })
+const srv = spawn('node', ['server/index.js'], { env: { ...process.env, PORT, KINDRED_DATA: dir, KINDRED_ADMINS: 'mira' }, stdio: 'ignore' })
 const wait = ms => new Promise(r => setTimeout(r, ms))
 for (let i = 0; i < 50; i++) { try { await fetch(BASE + '/api/health'); break } catch { await wait(100) } }
 const browser = await chromium.launch({ args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--autoplay-policy=no-user-gesture-required'] })
@@ -16,8 +16,21 @@ async function person(handle, name, interests) {
   const ctx = await browser.newContext({ permissions: ['camera', 'microphone'], viewport: { width: 1440, height: 900 } }), page = await ctx.newPage()
   page.on('pageerror', e => errs.push(handle + ': ' + e.message))
   await page.goto(BASE); await page.waitForSelector('#authBox')
-  await page.click('[data-k="auth-mode"]'); await page.fill('#authBox [name=handle]', handle); await page.fill('#authBox [name=name]', name); await page.fill('#authBox [name=interests]', interests); await page.fill('#authBox [name=password]', 'password123')
+  await page.click('[data-k="auth-mode"]'); await page.fill('#authBox [name=handle]', handle); await page.fill('#authBox [name=name]', name); await page.fill('#authBox [name=password]', 'password123')
   await page.click('#authBox button.primary'); await page.waitForSelector('#authWrap', { state: 'detached' }); await wait(300)
+  await page.waitForSelector('#hsOnboard')
+  if (handle === 'mira') { // walk through the setup for real, with screenshots
+    await shot(page, '19a-setup-interests')
+    for (const t of ['Photography', 'Music', 'Cooking']) await page.click(`[data-hs2="ob-int"][data-t="${t}"]`)
+    await page.fill('#obAdd', 'Film photography'); await page.press('#obAdd', 'Enter'); await shot(page, '19b-setup-interests-picked')
+    await page.click('[data-hs2="ob-next"]'); await page.selectOption('#obCountry', 'GB'); await page.fill('#obCity', 'Leeds'); await shot(page, '19c-setup-location')
+    await page.click('[data-hs2="ob-next"]'); await page.click('[data-hs2="ob-cam"]'); await page.waitForFunction(() => document.querySelector('#obVideo')?.videoWidth > 0); await shot(page, '19d-setup-camera')
+    await page.click('[data-hs2="ob-snap"]'); await page.fill('#obBio', 'I shoot 35mm on long walks.'); await shot(page, '19e-setup-photo')
+    await page.click('[data-hs2="ob-next"]'); await page.waitForSelector('#hsOnboard', { state: 'detached' })
+  } else {
+    page.once('dialog', d => d.accept()); await page.click('[data-hs2="ob-skip"]'); await page.waitForSelector('#hsOnboard', { state: 'detached' })
+    await page.evaluate(([n, i]) => K.api('PATCH', '/api/me', { name: n, bio: '', interests: i.split(',').map(x => x.trim()) }), [name, interests])
+  }
   return page
 }
 // canvas-drawn abstract test images (no stock photos)
@@ -58,7 +71,8 @@ try {
   await A.click('#hsDock [data-live="accept"]'); await A.waitForSelector('#remoteVideo'); await wait(2500)
   await A.click('[data-live="call-panel"][data-panel="chat"]'); await A.fill('#hsChatInput', 'Hi June! Love the soup room idea.'); await A.press('#hsChatInput', 'Enter'); await wait(400)
   await shot(A, '08-call'); await shot(C, '09-call-other-side')
-  await A.click('[data-live="hangup"]'); await wait(500)
+  await A.click('[data-live="hangup"]'); await A.waitForSelector('#hsAfter'); await wait(300); await shot(A, '20-after-call')
+  for (const P of [A, C]) if (await P.$('#hsAfter')) await P.click('#hsAfter .hs-af-foot [data-hs2="af-close"]')
   // room: create through the UI -> auto-join as host
   await A.evaluate(() => go('create-room')); await wait(300); await shot(A, '10-create-room')
   if (await A.$('#roomTitle')) {
@@ -71,12 +85,30 @@ try {
     await B.click('[data-live="lobby-join"]'); await B.waitForSelector('#roomTiles'); await wait(3000)
     await A.click('[data-live="room-panel"][data-panel="people"]'); await wait(400); await shot(A, '14-room-two')
   }
-  if (await A.$('[data-live="room-leave"]')) { await A.click('[data-live="room-leave"]'); await wait(400) }
+  if (await A.$('[data-live="room-leave"]')) { await A.click('[data-live="room-leave"]'); await A.waitForSelector('#hsAfter'); await wait(300); await shot(A, '21-after-room'); await A.click('#hsAfter .hs-af-foot [data-hs2="af-close"]') }
+  for (const P of [B]) if (await P.$('#hsAfter')) await P.click('#hsAfter .hs-af-foot [data-hs2="af-close"]')
   await A.evaluate(() => go('home')); await wait(600); await A.screenshot({ path: path.join(OUT, '16-home-rooms.png'), fullPage: true }); console.log('shot 16-home-rooms (full page)')
   await A.evaluate(() => K.refresh()); await wait(300); await A.click('[data-hs="place"][data-p="city"]'); await wait(500)
   await A.screenshot({ path: path.join(OUT, '17-home-leeds.png'), fullPage: true }); console.log('shot 17-home-leeds')
   await A.evaluate(() => go('profile')); await shot(A, '18-profile-logout')
   await A.evaluate(() => go('edit-profile')); await wait(400); await shot(A, '15-edit-profile')
+  await A.evaluate(() => go('profile', { tab: 'met' })); await shot(A, '22-people-met')
+  // events
+  const soon = d => new Date(Date.now() + d * 86400e3).toISOString()
+  const e1 = (await B.evaluate(b => K.api('POST', '/api/events', b), { title: 'Sunday film walk', description: 'Bring any camera. We walk the canal, stop for coffee, swap rolls at the end.', startsAt: soon(3), mode: 'in-person', country: 'GB', city: 'Leeds', venue: 'Granary Wharf' })).id
+  await C.evaluate(b => K.api('POST', '/api/events', b), { title: 'Soup & stories', description: 'Everyone brings a pot. We eat, then read something short aloud.', startsAt: soon(6), mode: 'in-person', country: 'GB', city: 'Manchester', venue: 'Community hall, Ancoats' })
+  await B.evaluate(b => K.api('POST', '/api/events', b), { title: 'Synth patch swap', description: 'Online. Share a patch, explain it in two minutes.', startsAt: soon(9), mode: 'online', venue: 'A hellosame room' })
+  await C.evaluate(id => K.api('POST', `/api/events/${id}/rsvp`, { status: 'interested' }), e1)
+  await A.evaluate(() => K.refresh()); await A.evaluate(() => go('events')); await shot(A, '23-events')
+  await A.click('[data-hs="place"][data-p="city"]'); await shot(A, '23b-events-leeds')
+  await A.click(`[data-hs2="rsvp"][data-id="${e1}"][data-s="going"]`); await wait(400)
+  await A.evaluate(id => go('event-detail', { id }), e1); await shot(A, '24-event')
+  await A.evaluate(() => go('create-event')); await shot(A, '25-create-event')
+  // moderation
+  const cpost = await C.evaluate(() => basePosts.find(p => p.author === 'june').id)
+  await B.evaluate(id => K.api('POST', '/api/reports', { type: 'post', id, reason: 'Spam', details: 'Same post three times today.' }), cpost)
+  await C.evaluate(() => K.api('POST', '/api/reports', { type: 'person', id: 'theo', reason: 'Inappropriate profile picture' }))
+  await A.evaluate(() => go('admin')); await wait(800); await shot(A, '26-admin')
 } catch (e) { console.error('SHOTS CRASH', e) }
 console.log(errs.length ? 'PAGE ERRORS:\n' + errs.join('\n') : 'no page errors')
 await browser.close(); srv.kill(); fs.rmSync(dir, { recursive: true, force: true })
