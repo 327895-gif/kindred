@@ -97,18 +97,21 @@
     for (const g of d.groups) for (const m of g.memberList || []) ensureImg(m.avatar)
     document.querySelector('#headerAvatar') && (document.querySelector('#headerAvatar').src = IMG['avatar:' + d.profile.id])
   }
-  let refreshing = false, again = false
-  async function refresh(rerender = true) {
-    if (refreshing) { again = true; return true }
-    refreshing = true
-    try {
-      const r = await call('GET', '/api/bootstrap')
-      if (r.s === 401) { showAuth(); return false }
-      if (r.s !== 200) return false
-      apply(r.j)
-      if (rerender) safeRender()
-      return true
-    } finally { refreshing = false; if (again) { again = false; refresh(rerender) } }
+  // CLUE: one refresh at a time. A call made while one is running waits for a fresh one after it, so `await K.refresh()`
+  //       always means "the data on screen is at least as new as this moment".
+  let inflight = null, queued = null
+  async function refreshOnce(rerender) {
+    const r = await call('GET', '/api/bootstrap')
+    if (r.s === 401) { showAuth(); return false }
+    if (r.s !== 200) return false
+    apply(r.j)
+    if (rerender) safeRender()
+    return true
+  }
+  function refresh(rerender = true) {
+    if (!inflight) { inflight = refreshOnce(rerender).finally(() => { inflight = null }); return inflight }
+    if (!queued) queued = inflight.catch(() => {}).then(() => { queued = null; return refresh(rerender) })
+    return queued
   }
   K.refresh = refresh
   const NO_AUTO_RENDER = r => /^create-/.test(r) || r === 'edit-profile' || r === 'report' || r === 'settings-account'
@@ -173,6 +176,7 @@
   }
   async function logout() {
     try { await call('POST', '/api/logout') } catch {}
+    document.getElementById('hsAgeGate')?.remove(); document.getElementById('hsOnboard')?.remove()
     window.liveDisconnect && window.liveDisconnect(); K.ready = false; route = 'home'; params = {}; showAuth('login')
   }
 

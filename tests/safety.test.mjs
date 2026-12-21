@@ -7,7 +7,7 @@ import * as Age from '../server/age.js'
 
 const PORT = 3206, BASE = 'http://localhost:' + PORT
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hs-safety-'))
-const srv = spawn('node', ['server/index.js'], { env: { ...process.env, PORT, KINDRED_DATA: dir, KINDRED_ADMINS: 'mod', SIGNUP_LIMIT: '100', RANDOM_COOLDOWN_MS: '1500' }, stdio: 'ignore' })
+const srv = spawn('node', ['server/index.js'], { env: { ...process.env, PORT, KINDRED_DATA: dir, KINDRED_ADMINS: 'mod', SIGNUP_LIMIT: '100', RANDOM_COOLDOWN_MS: '1500', RANDOM_SWEEP_MS: '300' }, stdio: 'ignore' })
 const wait = ms => new Promise(r => setTimeout(r, ms))
 let failed = 0
 const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) failed++ }
@@ -81,6 +81,8 @@ try {
   ok((await U.ada.api('POST', `/api/communities/${tcom}/join`)).s === 404 && (await U.tom.api('POST', `/api/communities/${acom}/join`)).s === 404, 'nobody can join a community from the other age group')
   ok(!(await boot('abe')).groups.some(g => g.id === tcom) && (await boot('tom')).groups.some(g => g.id === tcom), 'communities are listed only inside their age group')
   ok((await U.old.api('POST', '/api/communities', { name: 'X', description: 'Y' })).s === 403, 'no date of birth: cannot create a community')
+  { const { DatabaseSync } = await import('node:sqlite'); const db2 = new DatabaseSync(path.join(dir, 'kindred.db')); db2.prepare("INSERT INTO community_members VALUES(?,?,'member','member',?)").run(acom, 'tom', Date.now()); db2.close() }
+  ok((await U.tom.api('POST', `/api/communities/${acom}/messages`, { text: 'hi' })).s === 404, 'a teen left over in an adult community from before age checks cannot post in its chat')
 
   // events: no in-person for teens
   ok((await U.tia.api('POST', '/api/events', { title: 'Meetup', description: 'Park', mode: 'in-person', country: 'GB', city: 'Leeds' })).s === 403, 'teens cannot create in-person events')
@@ -141,8 +143,8 @@ try {
   ok(!!last(W.amy, 'random-left'), 'leaving the queue is confirmed')
   W.ada.send({ type: 'random-join', mode: 'anyone' }); W.abe.send({ type: 'random-join', mode: 'anyone' }); await wait(150)
   ok(!last(W.ada, 'matched') && !last(W.abe, 'matched'), 'the same two people are not re-matched straight away')
-  await wait(1500); W.abe.send({ type: 'random-leave' }); await wait(40); W.abe.send({ type: 'random-join', mode: 'anyone' }); await wait(150)
-  ok(last(W.abe, 'matched')?.partner.userId === 'ada', 'after the cool-down they can meet again')
+  await wait(2200)
+  ok(last(W.abe, 'matched')?.partner.userId === 'ada', 'when the cool-down runs out, people still waiting are matched without anyone re-joining')
   W.abe.send({ type: 'hangup' }); await wait(60)
   const met = (await boot('ada')).met.find(m => m.id === 'abe')
   ok(met?.kind === 'random', 'random encounters are saved in "People you\u2019ve met"')

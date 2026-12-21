@@ -12,15 +12,15 @@ const wait = ms => new Promise(r => setTimeout(r, ms))
 let failed = 0; const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) failed++ }
 for (let i = 0; i < 40; i++) { try { await fetch(BASE + '/api/health'); break } catch { await wait(100) } }
 const browser = await chromium.launch({ args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--autoplay-policy=no-user-gesture-required'] })
-async function person(handle, name, photo) {
+async function person(handle, name, photo, dob = '1995-05-05') {
   const ctx = await browser.newContext({ permissions: ['camera', 'microphone'] }), page = await ctx.newPage()
   const errs = []; page.on('pageerror', e => errs.push(e.message))
   await page.goto(BASE); await page.waitForSelector('#authBox')
-  await page.click('[data-k="auth-mode"]'); await page.fill('#authBox [name=handle]', handle); await page.fill('#authBox [name=dob]', '1995-05-05'); await page.fill('#authBox [name=name]', name); await page.fill('#authBox [name=password]', 'password123')
+  await page.click('[data-k="auth-mode"]'); await page.fill('#authBox [name=handle]', handle); await page.fill('#authBox [name=dob]', dob); await page.fill('#authBox [name=name]', name); await page.fill('#authBox [name=password]', 'password123')
   await page.click('#authBox button.primary'); await page.waitForSelector('#authWrap', { state: 'detached' })
   // new accounts go through the 3-step setup
   await page.waitForSelector('#hsOnboard'); await page.click('[data-hs2="ob-int"][data-t="Music"]'); await page.click('[data-hs2="ob-next"]')
-  await page.selectOption('#obCountry', 'GB'); await page.fill('#obCity', 'Leeds'); await page.click('[data-hs2="ob-next"]')
+  if (dob === '1995-05-05') { await page.selectOption('#obCountry', 'GB'); await page.fill('#obCity', 'Leeds'); await page.click('[data-hs2="ob-next"]') }
   if (photo) {
     await page.click('[data-hs2="ob-cam"]'); await page.waitForFunction(() => document.querySelector('#obVideo')?.videoWidth > 0)
     await page.click('[data-hs2="ob-snap"]'); await page.waitForSelector('.hs-ob-circle img[src^="data:image/jpeg"]')
@@ -96,7 +96,48 @@ try {
   await A.page.click('[data-live="room-panel"][data-panel="people"]'); A.page.once('dialog', d => d.accept()); await A.page.click('[data-live="room-kick"]')
   await B.page.waitForSelector('#liveOverlay', { state: 'detached' }); ok(true, 'host removes Bob and his room screen closes')
   A.page.once('dialog', d => d.accept()); await A.page.click('[data-live="room-end"]'); await A.page.waitForSelector('#liveOverlay', { state: 'detached' }); ok(true, 'host ends the room')
-  ok([A, B, C, D].every(P => P.errs.length === 0), 'no script errors in any real browser' + ([A, B, C, D].flatMap(P => P.errs).slice(0, 2).join(' | ')))
+  // --- v17: Talk to someone (random video chat) ---
+  for (const P of [A, C]) { if (await P.page.$('[data-hs2="af-close"]')) await P.page.click('[data-hs2="af-close"]'); await P.page.evaluate(() => go('home')); await P.page.click('[data-live="random"]'); await P.page.waitForSelector('#hsRandom #hsPreview') }
+  await A.page.click('[data-live="random-go"]'); await A.page.waitForSelector('#hsRandom .hs-rand-wait')
+  ok((await A.page.textContent('#hsRandom')).includes('Looking for someone'), 'Talk to someone: pressing Start shows "Looking for someone…" with your camera preview')
+  await C.page.click('input[name=hsRandMode][value=shared]'); await C.page.click('[data-live="random-go"]')
+  await A.page.waitForSelector('#liveOverlay #remoteVideo'); await C.page.waitForSelector('#liveOverlay #remoteVideo')
+  t = 0; while (t++ < 60 && !((await flowing(A.page, '#remoteVideo')) && (await flowing(C.page, '#remoteVideo')))) await wait(200)
+  ok(await flowing(A.page, '#remoteVideo') && await flowing(C.page, '#remoteVideo'), 'two strangers are matched at random and both see each other\u2019s live video')
+  ok((await A.page.textContent('.hs-top-who small')).includes('Random match · You both like Music'), 'the call says it is a random match and what you have in common')
+  ok(await A.page.evaluate(() => !document.querySelector('#hsRandom')), 'the waiting screen closes when the call starts')
+  await A.page.click('[data-live="next"]')
+  await C.page.waitForSelector('#hsRandom .hs-note'); await A.page.waitForSelector('#hsRandom .hs-rand-wait')
+  ok((await C.page.textContent('#hsRandom .hs-note')).includes('moved on'), 'when the other person presses Next, you get the Talk-to-someone screen back, not a dead end')
+  ok((await C.page.textContent('#hsRandom .hs-rand-last')).includes('Amy') && !(await C.page.$('#hsAfter')), 'it says who you just talked to, with a Follow button, and nothing blocks the screen')
+  await C.page.click('#hsRandom .hs-rand-last [data-action="follow-person"]'); await wait(400)
+  ok(await C.page.evaluate(() => state.following.includes('amy') && document.querySelector('#hsRandom .hs-rand-last button').textContent === 'Following'), 'Follow works right there (and the button says Following)')
+  ok(await A.page.evaluate(() => !!document.querySelector('#hsRandom #hsPreview').srcObject), 'Next goes straight back to looking, camera still on')
+  await A.page.click('[data-live="random-cancel"]'); await A.page.click('[data-live="random-close"]'); await C.page.click('[data-live="random-close"]')
+  ok(await A.page.evaluate(() => !document.querySelector('#hsRandom') && !HSLive.state().random), 'closing the screen leaves the queue')
+  ok(await A.page.evaluate(() => state.met.some(m => m.id === 'cat' && m.kind === 'random')), 'the random match is in People you\u2019ve met (for reconnecting later)')
+
+  // --- v17: under-18 accounts ---
+  const teenDob = (() => { const d = new Date(); d.setUTCFullYear(d.getUTCFullYear() - 15); return d.toISOString().slice(0, 10) })()
+  const T = await person('tia', 'Tia', false, teenDob)
+  ok(true, 'a 15-year-old\u2019s setup skips the location step')
+  await T.page.evaluate(() => go('home')); await wait(200)
+  ok(await T.page.evaluate(() => !document.querySelector('[data-live="random"]') && !document.querySelector('[data-live="studio"]')), 'teens have no Talk to someone or Go live buttons')
+  ok(await T.page.evaluate(() => !people.some(p => ['amy', 'bob', 'cat'].includes(p.id))), 'teens do not see adult accounts anywhere')
+  await T.page.evaluate(() => go('create-room')); await wait(200)
+  ok(await T.page.evaluate(() => !document.querySelector('input[name=roomType][value=one]') && !!document.querySelector('input[name=roomType][value=small]')), 'teens can open group rooms but not two-person rooms')
+  await T.page.evaluate(() => go('create-event')); await wait(200)
+  ok(await T.page.evaluate(() => !document.querySelector('input[name=eventPlace][value="In person"]') && document.querySelector('input[name=eventPlace][value=Online]').checked), 'teens can only create online events')
+  ok(await A.page.evaluate(() => !people.some(p => p.id === 'tia')), 'adults do not see the teen account')
+
+  // --- v17: older accounts are asked for a date of birth once ---
+  { const { DatabaseSync } = await import('node:sqlite'); const db = new DatabaseSync(path.join(dir, 'kindred.db')); db.prepare("UPDATE users SET dob='' WHERE id='bob'").run(); db.close() }
+  await B.page.reload(); await B.page.waitForSelector('#hsAgeGate')
+  ok(await B.page.evaluate(() => state.profile.ageBand === 'unknown' && people.length === 1), 'an account with no date of birth is asked for it, and sees nobody until then')
+  await B.page.fill('#hsAgeDob', '1994-04-04'); await B.page.click('#hsAgeGate button.primary'); await B.page.waitForSelector('#hsAgeGate', { state: 'detached' })
+  ok(await B.page.evaluate(() => state.profile.ageBand === 'adult' && people.some(p => p.id === 'amy')), 'after entering it they are back with everyone their age')
+
+  ok([A, B, C, D, T].every(P => P.errs.length === 0), 'no script errors in any real browser' + ([A, B, C, D, T].flatMap(P => P.errs).slice(0, 2).join(' | ')))
 } catch (e) { console.error('TEST CRASH', e); failed++ }
 await browser.close(); srv.kill(); fs.rmSync(dir, { recursive: true, force: true })
 console.log(failed ? `\n${failed} FAILED` : '\nALL PASSED'); process.exit(failed ? 1 : 0)

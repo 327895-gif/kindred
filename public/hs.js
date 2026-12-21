@@ -42,6 +42,7 @@
   const placeText = p => [p.city, p.country ? countryName(p.country) : ''].filter(Boolean).join(', ')
   const placeLine = p => { const t = placeText(p); return t ? `<span class="hs-place">${flag(p.country)} ${esc(t)}</span>` : '' }
   function placeChips() {
+    if (me().ageBand !== 'adult') return '' // location is for adults only
     const m = myPlace()
     if (!m.country) return `<span class="hs-chipsep"></span><button class="chip" data-hs="place-setup">📍 Set your location to see who's nearby</button>`
     const c = (id, label) => `<button class="chip ${place === id ? 'active' : ''}" data-hs="place" data-p="${id}">${label}</button>`
@@ -106,17 +107,18 @@
     const S = L(), live = S.people || [], rooms = openRooms.slice()
     const fb = (id, label) => `<button class="chip ${homeFilter === id ? 'active' : ''}" data-homefilter="${id}">${label}</button>`
     const filterBar = `<div class="top-chipbar">${fb('for-you', 'For you')}${fb('similar', 'Similar interests')}${fb('related', 'Related interests')}${fb('new', 'New people')}<button class="chip" data-action="open-filters">${ICON('filter').replace('class="ico"', 'class="ico" style="width:15px;height:15px;vertical-align:middle;margin-right:6px"')}Filters</button>${placeChips()}</div>`
-    const goLive = S.live
-      ? `<button class="button primary" data-live="dock">● You're live${S.queue.length ? ` · ${plural(S.queue.length, 'request', 'requests')}` : ''}</button><button class="button" data-live="stop">Stop</button>`
-      : `<button class="button primary" data-live="studio">Go live</button>`
-    const bar = `<div class="hs-homebar"><span class="hs-kicker ${S.live ? 'on' : ''}"><i></i>${S.live ? 'You are live' : S.connected ? plural(live.length, 'person', 'people') + ' live' : 'Connecting'}</span><div class="hs-homebar-r">${goLive}<button class="button" data-go="create-room">Start a room</button></div></div>`
+    const adult = me().ageBand === 'adult'
+    const goLive = !adult ? ''
+      : S.live ? `<button class="button primary" data-live="dock">● You're live${S.queue.length ? ` · ${plural(S.queue.length, 'request', 'requests')}` : ''}</button><button class="button" data-live="stop">Stop</button>`
+      : `<button class="button primary" data-live="random">Talk to someone</button><button class="button" data-live="studio">Go live</button>`
+    const bar = `<div class="hs-homebar"><span class="hs-kicker ${S.live ? 'on' : ''}"><i></i>${S.live ? 'You are live' : !S.connected ? 'Connecting' : adult ? plural(live.length, 'person', 'people') + ' live' : plural(openRooms.length, 'room', 'rooms') + ' open'}</span><div class="hs-homebar-r">${goLive}<button class="button" data-go="create-room">Start a room</button></div></div>`
     let peopleHtml = window.liveGrid ? window.liveGrid() : ''
     const sizeFilter = homeRoomFilter === 'small' ? r => r.capacity >= 3 && r.capacity <= 6 : homeRoomFilter === 'large' ? r => r.capacity >= 7 : () => true
     const rs = r => (recOf('rooms', r.id) || { s: 0 }).s
     const roomList = rooms.filter(sizeFilter).filter(r => window.hsPlaceOk(r.hostId)).sort((a, b) => rs(b) - rs(a) || roomOcc(b) - roomOcc(a))
-    const peopleSec = homeRoomFilter === 'one' ? `<section class="hs-section"><div class="hs-section-head"><div><h2>Live now${place !== 'anywhere' ? ` <small class="hs-in">in ${esc(placeLabel())}</small>` : ''}</h2></div></div>${peopleHtml}</section>` : ''
+    const peopleSec = homeRoomFilter === 'one' && adult ? `<section class="hs-section"><div class="hs-section-head"><div><h2>Live now${place !== 'anywhere' ? ` <small class="hs-in">in ${esc(placeLabel())}</small>` : ''}</h2></div></div>${peopleHtml}</section>` : ''
     const roomSec = `<section class="hs-section"><div class="hs-section-head"><div><h2>${homeRoomFilter === 'one' ? 'Open rooms' : homeRoomFilter === 'small' ? 'Small group rooms' : 'Large rooms'}${place !== 'anywhere' ? ` <small class="hs-in">in ${esc(placeLabel())}</small>` : ''}</h2></div></div>
-      ${roomList.length ? `<div class="hs-rgrid">${roomList.map(themedRoomCard).join('')}</div>` : `<div class="hs-empty"><strong>No rooms open${place !== 'anywhere' ? ' in ' + esc(placeLabel()) : ''}</strong>Start one and invite people in. You join it as the host straight away.</div>`}</section>`
+      ${roomList.length ? `<div class="hs-rgrid">${roomList.map(themedRoomCard).join('')}</div>` : `<div class="hs-empty"><strong>No rooms open${place !== 'anywhere' ? ' in ' + esc(placeLabel()) : ''}</strong>${adult ? 'Start one and invite people in. You join it as the host straight away.' : 'Start one for people your age and invite your friends in. One-to-one video with strangers is for adults only, so rooms are where you meet people here.'}</div>`}</section>`
     return `<section class="page active">${bar}${filterBar}${peopleSec}${roomSec}</section>${footer()}`
   }
   // live.js calls this for the grid; it supplies ranking + empty states, we supply the card
@@ -284,7 +286,7 @@
         <div class="form-field"><label for="roomTitle">Room name</label><input id="roomTitle" required maxlength="80" value="${esc(r.name)}" placeholder="Give the conversation a name"></div>
         <div class="form-field"><label for="roomDescription">Description</label><textarea id="roomDescription" maxlength="400" placeholder="What are people gathering to talk about?">${esc(r.description)}</textarea></div>
         <div class="form-field"><label for="roomTopics">Tags, separated by commas</label><input id="roomTopics" class="setting-field" maxlength="200" value="${esc((r.tags || []).join(', '))}" placeholder="Up to 6, e.g. music, beginners welcome"></div>
-        <div class="form-field"><label>Size</label><div class="hs-studio-right" style="gap:8px">${typeOpt('one', 'One-to-one', 'Exactly two people')}${typeOpt('small', 'Small group', '3 to 6 people')}${typeOpt('large', 'Large room', '7 to 100 people. Video works best up to about 8 for now.')}</div></div>
+        <div class="form-field"><label>Size</label><div class="hs-studio-right" style="gap:8px">${me().ageBand === 'adult' ? typeOpt('one', 'One-to-one', 'Exactly two people') : ''}${typeOpt('small', 'Small group', '3 to 6 people')}${typeOpt('large', 'Large room', '7 to 100 people. Video works best up to about 8 for now.')}</div></div>
         ${editing ? `<div class="form-field"><label>Capacity</label><p class="form-help">${r.capacity} people. Size and capacity cannot be changed after a room is created.</p></div>` : '<div class="form-field"><label for="roomCapacity">Maximum participants, including you</label><select id="roomCapacity" class="setting-field" style="max-width:240px"></select></div>'}
         <div class="form-field"><label>Who can find it</label><div class="option-row"><label class="option"><input type="radio" name="roomVis" value="public" ${r.visibility !== 'unlisted' ? 'checked' : ''}> Public, listed on Home</label><label class="option"><input type="radio" name="roomVis" value="unlisted" ${r.visibility === 'unlisted' ? 'checked' : ''}> Unlisted, invite link only</label></div></div>
         <div class="form-field"><label>Theme colour</label><div class="hs-swatches">${sw}<input type="color" id="roomThemePick" value="${esc(r.theme)}" title="Pick any colour"><input type="hidden" id="roomTheme" value="${esc(r.theme)}"></div></div>
@@ -368,11 +370,11 @@
             : ed.mode === 'gradient' ? `<div class="hs-swatches"><label class="hs-fine" style="margin:0">From <input type="color" data-hs-in="a" value="${ed.a}"></label><label class="hs-fine" style="margin:0">To <input type="color" data-hs-in="b" value="${ed.b}"></label><label class="hs-fine" style="margin:0;display:flex;gap:8px;align-items:center">Angle <input type="range" min="0" max="360" step="5" data-hs-in="angle" value="${ed.angle}"></label></div>`
             : ed.mode === 'color' ? `<div class="hs-swatches"><label class="hs-fine" style="margin:0">Colour <input type="color" data-hs-in="a" value="${ed.a}"></label></div>` : '<p class="form-help">A soft gradient generated from your handle.</p>'}</div></div>
         <div class="form-field"><label>Profile accent colour</label><div class="hs-swatches">${acc}<input type="color" data-hs-in="accent" value="${ed.accent || '#b8a0f2'}" title="Pick any colour"><button type="button" class="button small subtle" data-hs="accent" data-c="">Use site accent</button></div><div class="form-help">Used for your avatar ring, buttons and tags on your profile.</div></div>
-        <div class="form-field" id="hsLocation"><label>Location <span class="hs-fine">(optional, for the nearby filters)</span></label>
+        ${me().ageBand !== 'adult' ? '' : `<div class="form-field" id="hsLocation"><label>Location <span class="hs-fine">(optional, for the nearby filters)</span></label>
           <div class="hs-locrow"><select id="editCountry" class="setting-field"><option value="">No country</option>${COUNTRIES.map(([c, n]) => `<option value="${c}" ${me().country === c ? 'selected' : ''}>${flag(c)} ${esc(n)}</option>`).join('')}</select>
           <input id="editCity" class="setting-field" maxlength="60" list="hsCityList" placeholder="Town or city" value="${esc(me().city || '')}" autocomplete="address-level2"><datalist id="hsCityList">${cityOptions(me().country)}</datalist></div>
           <div class="hs-studio-right" style="gap:8px;margin-top:6px">${[['city', 'Town or city and country', 'People can find you with the town/city and country filters'], ['country', 'Country only', 'Your town stays private; you appear only in the country filter'], ['none', "Don't share", 'Nobody sees your location. You can still filter by it yourself']].map(([v, t, d]) => `<label class="hs-radio"><input type="radio" name="editLocShare" value="${v}" ${(me().locShare || 'none') === v ? 'checked' : ''}><b>${t}</b><small>${d}</small></label>`).join('')}</div>
-          <div class="form-help">Typed by you. hellosame never uses GPS or your IP address for this.</div></div>
+          <div class="form-help">Typed by you. hellosame never uses GPS or your IP address for this.</div></div>`}
         <div class="form-field"><label for="editName">Display name</label><input id="editName" value="${esc(p.name)}" required maxlength="40"></div>
         <div class="form-field"><label for="editBio">About</label><textarea id="editBio" maxlength="600">${esc(p.bio)}</textarea></div>
         <div class="form-field"><label for="editInterests">Interests, separated by commas</label><input id="editInterests" class="setting-field" value="${esc((p.interests || []).join(', '))}"></div>

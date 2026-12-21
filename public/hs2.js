@@ -93,6 +93,8 @@
     let el = $('#hsOnboard')
     if (!ob) { el?.remove(); document.body.classList.remove('hs-noscroll'); return }
     if (!el) { el = document.createElement('div'); el.id = 'hsOnboard'; el.className = 'hs-ob-wrap'; document.body.appendChild(el); document.body.classList.add('hs-noscroll') }
+    if (ob.step === 1 && me().ageBand !== 'adult') ob.step = ob.back ? 0 : 2 // location is for adults only
+    ob.back = false
     const steps = ['What are you into?', 'Where are you?', 'Put a face to the name']
     const dots = steps.map((_, i) => `<i class="${i === ob.step ? 'on' : i < ob.step ? 'done' : ''}"></i>`).join('')
     let body = ''
@@ -136,7 +138,7 @@
       if (!skip) {
         if (ob.share !== 'none' && ob.country && ob.share === 'city' && !ob.city) ob.share = 'country'
         await api('PATCH', '/api/me', { name: me().name, bio: ob.bio.trim(), interests: [...ob.interests].slice(0, 12) })
-        if (ob.country) await api('PATCH', '/api/me/location', { country: ob.country, city: ob.city, share: ob.share })
+        if (ob.country && me().ageBand === 'adult') await api('PATCH', '/api/me/location', { country: ob.country, city: ob.city, share: ob.share })
         if (ob.avatar) await api('PATCH', '/api/me/appearance', { avatar: ob.avatar })
       }
       await api('POST', '/api/me/onboarded')
@@ -222,11 +224,11 @@
         <div class="form-field"><label for="newEventName">Event name</label><input id="newEventName" class="setting-field" required maxlength="100" placeholder="e.g. Sunday walk round the park"></div>
         <div class="form-field"><label for="newEventDescription">What's the plan?</label><textarea id="newEventDescription" required maxlength="1500" rows="4" placeholder="What will people do together? Who is it for?"></textarea></div>
         <div class="form-field"><label for="newEventDate">Date and time</label><input id="newEventDate" type="datetime-local" class="setting-field"></div>
-        <div class="form-field"><label>Where</label><div class="hs-seg" id="evModeSeg"><label class="hs-radio"><input type="radio" name="eventPlace" value="In person" checked><b>In person</b><small>Shows up in the nearby filters</small></label><label class="hs-radio"><input type="radio" name="eventPlace" value="Online"><b>Online</b><small>A link or platform</small></label></div></div>
-        <div id="evInPerson"><div class="form-field"><label>Town and country</label><div class="hs-locrow"><select id="newEventCountry" class="setting-field"><option value="">Choose a country</option>${COUNTRIES.map(([k, n]) => `<option value="${k}" ${k === c ? 'selected' : ''}>${flag(k)} ${esc(n)}</option>`).join('')}</select>
+        <div class="form-field"><label>Where</label><div class="hs-seg" id="evModeSeg">${me().ageBand === 'adult' ? '<label class="hs-radio"><input type="radio" name="eventPlace" value="In person" checked><b>In person</b><small>Shows up in the nearby filters</small></label>' : ''}<label class="hs-radio"><input type="radio" name="eventPlace" value="Online" ${me().ageBand === 'adult' ? '' : 'checked'}><b>Online</b><small>A link or platform</small></label></div></div>
+        <div id="evInPerson" ${me().ageBand === 'adult' ? '' : 'hidden'}><div class="form-field"><label>Town and country</label><div class="hs-locrow"><select id="newEventCountry" class="setting-field"><option value="">Choose a country</option>${COUNTRIES.map(([k, n]) => `<option value="${k}" ${k === c ? 'selected' : ''}>${flag(k)} ${esc(n)}</option>`).join('')}</select>
           <input id="newEventCity" class="setting-field" maxlength="60" list="evCityList" placeholder="Town or city" value="${esc(city)}"><datalist id="evCityList">${cityOptions(c)}</datalist></div></div>
           <div class="form-field"><label for="newEventLocation">Meeting point</label><input id="newEventLocation" class="setting-field" maxlength="120" placeholder="A public place, e.g. the café by the park gates"><div class="form-help">Meet somewhere public. Don't put your home address here: anyone can see it.</div></div></div>
-        <div id="evOnline" hidden><div class="form-field"><label for="newEventLink">Link or platform</label><input id="newEventLink" class="setting-field" maxlength="120" placeholder="e.g. a hellosame room, or a link you'll share later"></div></div>
+        <div id="evOnline" ${me().ageBand === 'adult' ? 'hidden' : ''}><div class="form-field"><label for="newEventLink">Link or platform</label><input id="newEventLink" class="setting-field" maxlength="120" placeholder="e.g. a hellosame room, or a link you'll share later"></div></div>
         <div class="err" id="evErr"></div>
         <div style="display:flex;gap:10px"><button class="button primary">Create event</button><button type="button" class="button" data-go="events">Cancel</button></div>
       </form></section>${footer()}`
@@ -267,9 +269,10 @@
       preview = `<b>${esc(t.name)}</b><p>${esc(t.description)}</p>`
       if (t.live) acts += `<button class="button" data-event="${esc(r.targetId)}">Open event</button><button class="button k-danger" data-hs2="adm" data-do="remove-event" data-id="${esc(r.targetId)}">Remove event</button>`
     }
+    if (o && t?.kind === 'person') acts += `<button class="button" data-hs2="adm" data-do="dob" data-id="${esc(o.id)}">Correct date of birth</button>`
     if (o) acts += o.banned ? `<button class="button" data-hs2="adm" data-do="unban" data-id="${esc(o.id)}">Unban @${esc(o.id)}</button>` : `<button class="button k-danger" data-hs2="adm" data-do="ban" data-id="${esc(o.id)}" data-name="${esc(o.name)}">Ban @${esc(o.id)}</button>`
     return `<article class="hs-adm-card">
-      <header><span class="hs-rtype">${TYPE_LABEL[r.type] || esc(r.type)}</span><b>${esc(r.reason)}</b>${r.sameTarget > 1 ? `<span class="hs-adm-many">${r.sameTarget} reports</span>` : ''}<span class="hs-fine">${esc(r.time)}${r.reporter ? ` · reported by @${esc(r.reporter.id)}` : ''}</span></header>
+      <header><span class="hs-rtype">${TYPE_LABEL[r.type] || esc(r.type)}</span><b>${esc(r.reason)}</b>${r.sameTarget > 1 ? `<span class="hs-adm-many">${r.sameTarget} reports</span>` : ''}${o && o.ageBand ? `<span class="hs-adm-age ${o.ageBand}">${{ adult: 'Adult account', teen: 'Under-18 account', unknown: 'No date of birth' }[o.ageBand] || ''}</span>` : ''}<span class="hs-fine">${esc(r.time)}${r.reporter ? ` · reported by @${esc(r.reporter.id)}` : ''}</span></header>
       ${r.details ? `<blockquote>${esc(r.details)}</blockquote>` : ''}
       <div class="hs-adm-preview">${t && !t.live ? '<span class="hs-adm-gone">Already deleted or closed. This is what was reported.</span>' : ''}${preview}${o ? `<p class="hs-fine">Owner: ${esc(o.name)} (@${esc(o.id)})${o.banned ? ' · banned' : ''}</p>` : ''}</div>
       <footer>${r.status === 'open' ? `${acts}<span style="flex:1"></span><button class="button subtle" data-hs2="adm" data-do="dismiss" data-id="${r.id}">Dismiss</button><button class="button" data-hs2="adm" data-do="resolve" data-id="${r.id}">Mark handled</button>`
@@ -294,7 +297,10 @@
     const id = b.dataset.id, x = b.dataset.do
     const ask = { 'remove-post': 'Remove this post for everyone?', 'close-room': 'Close this room? Everyone inside is sent out.', 'remove-event': 'Remove this event for everyone?', 'clear-images': 'Remove this person\u2019s profile picture and banner?', ban: `Ban @${id}? They are signed out everywhere, can't sign back in, and everything they posted disappears.` }[x]
     if (ask && !confirm(ask)) return
+    let dob = ''
+    if (x === 'dob') { dob = (prompt(`New date of birth for @${id} (YYYY-MM-DD). Use this when a report shows someone lied about their age. They are moved to the right age group straight away.`) || '').trim(); if (!dob) return }
     const calls = {
+      dob: () => api('POST', `/api/admin/users/${encodeURIComponent(id)}/dob`, { dob }),
       dismiss: () => api('POST', '/api/admin/reports/' + id, { status: 'dismissed' }),
       resolve: () => api('POST', '/api/admin/reports/' + id, { status: 'resolved', action: 'handled' }),
       reopen: () => api('POST', '/api/admin/reports/' + id, { status: 'open' }),
@@ -306,7 +312,7 @@
       ban: () => api('POST', `/api/admin/users/${encodeURIComponent(id)}/ban`, { on: true }),
       unban: () => api('POST', `/api/admin/users/${encodeURIComponent(id)}/ban`, { on: false })
     }
-    await calls[x](); toast({ dismiss: 'Dismissed.', resolve: 'Marked as handled.', reopen: 'Reopened.', ban: 'Account banned.', unban: 'Account unbanned.' }[x] || 'Done.')
+    await calls[x](); toast({ dismiss: 'Dismissed.', resolve: 'Marked as handled.', reopen: 'Reopened.', ban: 'Account banned.', unban: 'Account unbanned.', dob: 'Date of birth corrected.' }[x] || 'Done.')
     await loadAdmin()
   }
 
@@ -327,7 +333,7 @@
       else if (a === 'met-hide') { await api('DELETE', '/api/met/' + encodeURIComponent(b.dataset.id)); state.met = (state.met || []).filter(m => m.id !== b.dataset.id); render() }
       else if (a === 'ob-int') { const t = b.dataset.t, hit = [...ob.interests].find(x => x.toLowerCase() === t.toLowerCase()); hit ? ob.interests.delete(hit) : ob.interests.add(t); drawOb() }
       else if (a === 'ob-next') { keepObInputs(); if (ob.step === 1 && ob.share !== 'none' && !ob.country) { $('#obErr').textContent = 'Choose a country, or pick "Don\u2019t share".'; return } if (ob.step < 2) { ob.step++; drawOb() } else await finishOb(false) }
-      else if (a === 'ob-back') { keepObInputs(); stopObCam(); ob.cam = false; ob.step--; drawOb() }
+      else if (a === 'ob-back') { keepObInputs(); stopObCam(); ob.cam = false; ob.step--; ob.back = true; drawOb() }
       else if (a === 'ob-skip') { if (ob.step < 2 && !confirm('Skip setting up your profile? You can do it later in Edit profile.')) return; keepObInputs(); await finishOb(ob.step === 2 ? false : true) }
       else if (a === 'ob-cam') {
         keepObInputs()
@@ -378,6 +384,31 @@
     }
   })
 
+  // ======================= date of birth for older accounts =======================
+  // CLUE: accounts made before age safety have no date of birth, so the server keeps them apart from everyone (ageBand 'unknown').
+  //       This asks once. It can't be skipped (signing out is the only other way out) and can't be changed later except by a moderator.
+  window.hsAgeGate = function () {
+    if ($('#hsAgeGate')) return
+    const el = document.createElement('div'); el.id = 'hsAgeGate'; el.className = 'hs-ob-wrap'
+    el.innerHTML = `<form class="hs-ob hs-agegate" role="dialog" aria-modal="true" aria-labelledby="hsAgeH" data-hs2form="age">
+      <div class="hs-ob-top"><span class="hs-ob-brand">hellosame<em>.</em></span><span></span><button type="button" class="hs-textlink" data-k="logout">Sign out</button></div>
+      <h1 id="hsAgeH">When were you born?</h1>
+      <p class="hs-ob-sub">hellosame keeps under-18s and adults in separate spaces, and one-to-one video with strangers is for adults only. Your date of birth is never shown to anyone, and you can only set it once.</p>
+      <div class="form-field"><label for="hsAgeDob">Date of birth</label><input id="hsAgeDob" name="dob" type="date" class="setting-field" required autocomplete="bday" max="${new Date().toISOString().slice(0, 10)}"></div>
+      <div class="err" id="hsAgeErr" role="alert"></div>
+      <div class="hs-ob-foot"><span></span><button class="button primary hs-btn-xl">Continue</button></div></form>`
+    document.body.appendChild(el); document.body.classList.add('hs-noscroll'); $('#hsAgeDob')?.focus()
+  }
+  document.addEventListener('submit', async e => {
+    if (e.target.dataset?.hs2form !== 'age') return
+    e.preventDefault(); e.stopImmediatePropagation()
+    const err = $('#hsAgeErr'); err.textContent = ''
+    try { await api('POST', '/api/me/dob', { dob: $('#hsAgeDob').value }) } catch (x) { err.textContent = x.message || 'Could not save that.'; return }
+    await K.refresh() // load everyone in your age group BEFORE the screen closes, so nothing flashes empty
+    $('#hsAgeGate')?.remove(); document.body.classList.remove('hs-noscroll')
+    if (state.profile && state.profile.onboarded === false && window.hsOnboard) window.hsOnboard()
+  }, true)
+
   // keep the after-meet card and admin link in step with data refreshes
   const _render = window.render
   window.render = function () {
@@ -389,6 +420,9 @@
         <p style="color:var(--muted)">hellosame learns from what you do here: long calls, who you follow and message, rooms you stay in, posts you like and events you go to. Quick skips count too, but only for the person who skipped. It never reads or records what anyone says. This clears everything it has learned about you; your interests and profile stay.</p>
         <button class="button" data-hs2="rec-reset">Reset my recommendations</button></div>`)
     }
+    // the collapsed (phone) sidebar hides the text labels, so give every icon button its name for screen readers
+    document.querySelectorAll('.nav-link:not([aria-label])').forEach(n => { const t = n.querySelector('span')?.textContent.trim(); if (t) n.setAttribute('aria-label', t) })
+    if (route === 'report') { const sel = document.querySelectorAll('#reportForm select')[1]; if (sel && ![...sel.options].some(o => /age/i.test(o.text))) sel.querySelector('option:last-child')?.insertAdjacentHTML('beforebegin', '<option>May be under 18, or lying about their age</option>') }
     if (me().isAdmin && !document.querySelector('.nav-link[data-go="admin"]')) {
       const s = document.querySelector('.nav-link[data-go="settings"]')
       if (s) s.insertAdjacentHTML('afterend', '<button class="nav-link" data-go="admin"><svg class="ico"><use href="#i-shield"/></svg><span>Moderation</span></button>')

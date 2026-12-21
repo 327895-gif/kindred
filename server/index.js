@@ -595,6 +595,7 @@ app.post('/api/communities/:id/approve', auth((req, res, me) => {
 app.post('/api/communities/:id/messages', auth((req, res, me) => {
   if (!isMember(req.params.id, me.id)) return fail(res, 403, 'Join the community first.')
   if (Age.bandOf(me) === 'unknown') return fail(res, 403, AGE_REQUIRED)
+  const cc = one('SELECT creator FROM communities WHERE id=?', req.params.id); if (cc && !(cc.creator ? cc.creator === me.id || canReach(me, cc.creator) : Age.bandOf(me) === 'adult')) return fail(res, 404, 'Community not found.')
   const text = clip(req.body.text, 1000); if (!text) return fail(res, 400, 'Write a message first.')
   run('INSERT INTO community_messages(community_id,author,text,created_at) VALUES(?,?,?,?)', req.params.id, me.id, text, now())
   changed(q("SELECT user_id u FROM community_members WHERE community_id=? AND status='member'", req.params.id).map(r => r.u)); res.json({ ok: true })
@@ -765,6 +766,8 @@ function randomMatch(me) {
   send(me, { type: 'matched', random: true, shared: sharedOf(me, o), partner: card(o), initiator: false })
   broadcastPresence(); return true
 }
+// people stay in the queue until someone eligible turns up, so look again every few seconds (cool-downs run out, blocks change)
+setInterval(() => { for (const [cid] of [...randomQ].sort((a, b) => a[1].at - b[1].at)) { const c = conns.get(cid); if (!c) randomQ.delete(cid); else if (randomQ.has(cid)) randomMatch(c) } }, Number(process.env.RANDOM_SWEEP_MS) || 3000).unref()
 function leaveRandom(me) { if (randomQ.delete(me.id)) { me.queue = null; send(me, { type: 'random-left' }) } }
 function broadcastPresence() { for (const c of conns.values()) send(c, { type: 'presence', people: listLiveFor(c) }) }
 const sharesInterest = (a, b) => { const A = new Set([...a.interests, ...a.topics].map(lc)); return [...b.interests, ...b.topics].some(x => A.has(lc(x))) }

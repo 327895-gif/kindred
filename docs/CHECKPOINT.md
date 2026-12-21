@@ -55,9 +55,12 @@ Data flow: server `bootstrap()` returns everything in the shapes the prototype r
 - [x] (v13) Rooms are live-only: they close 30 s after the last person leaves (ROOM_EMPTY_MS), 2 min if nobody ever enters (ROOM_UNUSED_MS), and all leftover rooms are cleared on server start
 - [x] (v13) Room covers: camera photo (with 3 s timer), upload, host's profile picture (default), or colour only. YouTube-style cards: cover, live status, spots bar, host avatar + name, opt-in distinct-join count. Report room; admins (KINDRED_ADMINS) can remove a cover (POST /api/admin/rooms/:id/remove-cover) or close a room (DELETE /api/admin/rooms/:id); the host is notified
 - [x] (v12) Profile appearance editor: avatar upload (square crop), banner image/gradient/solid/default, profile accent; uploads downscaled in the browser
-- [x] Interest learning: signals saved to server; ranks live people. Simple heuristic, NOT a recommendation model.
+- [x] (v16) Recommendations (server/recs.js, pure + unit-tested): interest families + synonyms + learned co-occurrence links, learned affinity (people + interests, with half-life decay) from follows, messages, call length, room stays, likes, RSVPs; reciprocity, new-user lift, report penalty; every rec carries a "why" line. Reset in Settings > Discovery. Calls: 3+ min = positive for both, under 30 s = negative only for whoever skipped. Nothing said in a call is ever read or stored.
+- [x] (v17) AGE SAFETY (server/age.js + canReach in server/index.js): date of birth required at sign-up (13+; under-13 refused, nothing stored), never sent to any browser. Adults (18+) and teens (13-17) only ever see/follow/message/request/call/share rooms, communities, posts, events with their OWN group (bootstrap filters + a server check on every write path and WebSocket message). Teens: no Go live, no random chat, no 2-person rooms, no in-person events, no location; teens can only DM teens they mutually follow. Accounts from before v17 have no DOB: they see nobody and can't contact anyone until they enter it once (hsAgeGate); only a moderator can change it later (POST /api/admin/users/:id/dob, "Correct date of birth" on the Moderation page; reports show the age group, never the date). Report reason "May be under 18, or lying about their age". HONEST LIMIT: self-reported, not age verification.
+- [x] (v17) RANDOM ENCOUNTERS ("Talk to someone" on Home, adults only): server queue (randomQ in server/index.js), deliberately NOT the recommender. Anyone / Someone who shares an interest (a filter, not a score). Longest wait first; no rematch for 10 min (RANDOM_COOLDOWN_MS); never people who blocked each other; swept every 3 s. Next = back into the queue with the camera still on; the screen then shows "You just talked to X · Follow". Saved to People you've met (kind 'random'). Rate limit 120 starts/hour.
+- [x] (v17) Phones: Explore/Events no longer overflow sideways at 390 px; collapsed sidebar icons have accessible names. Fixed a refresh race in public/kindred.js (await K.refresh() now always waits for fresh data).
 - [ ] Phase 7 (new vs v10): Collections, Personal library, Collaborative projects, richer profiles, discovery that expands beyond known interests
-- [ ] Phase 8 (launch blockers): email verification + password reset, moderation dashboard/process, age/consent safeguards, rate limits on all write endpoints, pagination, backups, TURN server, SFU for big rooms, HTTPS domain, privacy/terms reviewed by a lawyer
+- [ ] Phase 8 (launch blockers): email verification + password reset, moderation process + appeals, image scanning + CSAM hash matching, rate limits on all write endpoints (messages, follows, reports still unlimited), pagination, backups, TURN server, SFU for big rooms, HTTPS domain, privacy/terms reviewed by a lawyer
 
 ## Known limits (be honest about these)
 - WebRTC uses Google STUN only. Some networks (corporate, some mobile) need a TURN server or calls will not connect.
@@ -80,7 +83,17 @@ Data flow: server `bootstrap()` returns everything in the shapes the prototype r
 ## Moderation (honest state)
 Built (v15): Moderation page (route #admin, sidebar link only for KINDRED_ADMINS) with To review / Handled / Dismissed; each report keeps a snapshot so closed rooms/deleted posts can still be reviewed; actions: remove post, remove profile picture + banner, remove room cover, close room, remove event, ban / unban (ban = signed out everywhere, cannot sign in, hidden from everyone, their rooms closed). Block is on every profile and the after-call card. Upload rate limits: 30 posts/hour, 20 rooms/hour per account. STILL MISSING before a public launch: automatic image scanning on uploads, PhotoDNA-style CSAM hash matching + legal reporting process, appeals.
 
+## Verified (v17, 2026-12-21)
+- `npm test` = 5 suites, all passing: recs 31, safety 69 (NEW: every age rule + the random queue), api 54, live 130, ui 73.
+- `npm run test:video` (real Chromium, fake camera) = 52 checks, passed 4 runs in a row: random match with live video both ways, Next, "moved on" screen + Follow, teen UI, DOB prompt for older accounts.
+- Phone audit (Playwright 390x844, all main pages): 0 sideways overflow, 0 controls without a name.
+- NOT verified: real phones, Safari/Firefox, two real networks (no TURN), the random queue with more than ~4 people at once.
+
+## AI collaboration (.ai-collab/)
+Owner directive: .ai-collab/DIRECTIVE.md (THE HUMAN CONNECTION PROJECT) + .ai-collab/vision.md. Codex (ChatGPT) runs via .ai-collab/codex-turn.mjs (unsandboxed, git credentials stripped, own branch ai-collab/*). Audits: .ai-collab/claude-findings.md, .ai-collab/illusions-findings.md. Honest note: in v17 Codex agreed the plan and reviewed, but made no code changes in 3 turns (it stopped each time without editing); Claude built and tested v17.
+
 ## NEXT
+0. Milestone 2: the Connection Lattice (directive 2B/2C/5): explicit vs inferred interests with provenance + confidence, user can see/correct/remove inferred ones, concept graph beyond hand-made families, candidate retrieval + diversity re-ranking (no "same type of person" streaks), "not for me" feedback, offline evaluation.
 1. Owner runs the app with two browsers/devices, reports anything off, then merge `feature/design-pass` into main.
 2. Remaining design pass on other pages (communities, events, messages, settings) in the new style.
 3. Phase 7 features (start with Collections: new tables + `bootstrap` fields + pages in the same style as Communities).
