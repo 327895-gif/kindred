@@ -1,0 +1,6 @@
+{
+  "name": "kindred",
+  "image": "mcr.microsoft.com/devcontainers/javascript-node:20",
+  "forwardPorts": [5173],
+  "postCreateCommand": "[ -f package.json ] && npm install || true"
+}
