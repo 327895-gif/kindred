@@ -618,7 +618,9 @@
     // CLUE: scores + reasons come from the server (server/recs.js) in K.recs; live topics typed in the studio add a little on top
     const rec = p => (K.recs && K.recs.people[p.userId]) || { s: 0 }
     const score = p => rec(p).s + 0.5 * (p.topics || []).filter(i => mine.has(String(i).toLowerCase())).length
-    return list.sort((a, b) => score(b) - score(a))
+    // CLUE: rank comes from the server's diversity re-ranker (server/lattice.js rerank): varied, not five of the same type in a row
+    const rk = p => Number.isInteger(rec(p).rank) ? rec(p).rank : 1e6
+    return list.filter(p => !rec(p).hidden).sort((a, b) => rk(a) - rk(b) || score(b) - score(a))
   }
   window.liveGrid = function () {
     const note = (h, t) => `<div class="hs-empty"><strong>${h}</strong>${t}</div>`

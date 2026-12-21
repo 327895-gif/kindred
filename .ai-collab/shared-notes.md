@@ -7,3 +7,12 @@ Task: THE HUMAN CONNECTION PROJECT directive (owner, 2026-12-21): audit, then on
 ## Disputed (owner decides)
 
 ## TODO
+
+## Milestone 2 (Connection Lattice): decisions after both designs (claude-m2.md vs illusions-m2.md)
+Agreed: Personalized PageRank (PPR) over a typed concept graph; IDF for rare interests (Illusions' smoothed capped form: min(2.5, ln((N+1)/(df+1))+1)); MMR λ=0.75 on the first 20 + a relevance floor 0.35 (Illusions); provenance + confidence on every edge and inference; inferred confidence capped at 0.75 (Illusions); rec_feedback table; honest eval with ablation vs v16 + exposure-by-account-age (Illusions); no compatibility %.
+Disputed and decided (tie-breaker: owner's vision):
+1. Silent Hill source. Illusions: editor-curated edges with sources first. Claude: there is no editorial team, and the owner is one person, so an editor workflow means nothing ships. DECIDED: user-approved vibe tags (fixed facet list, own interests only, one vote per person) + connections + co-occurrence, with a small curated base. Illusions' "survival horror" example is also out: the owner forbids horror content in anything we write, so no horror-themed facet names.
+2. Restart α. Illusions 0.65 (≈0.5 hops) is too short to reach concept→facet→concept. Claude 0.3. DECIDED: α=0.45, max 3 hops.
+3. Inferred interests as seeds. Illusions: only if the user enables it. DECIDED: they seed only when "Learn from my activity" is on (the existing opt-in), at 0.6×confidence (cap 0.75), never if marked "Not me".
+4. Storage. Illusions: materialized concepts/aliases/lattice_edges tables with expiry/approval. Claude: rebuild in memory every 5 min from the tables that hold real user input (votes, feedback, profiles, connections); it can't go stale and there's no approval workflow to staff. DECIDED: in-memory lattice; persist only user input. Revisit past ~50k users.
+Also adopted from both: a related-through slot (graph path, no direct overlap) AND a something-different slot (no family overlap): the directive asks for both specific and unexpected people.

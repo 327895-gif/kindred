@@ -1,6 +1,6 @@
 {
   "name": "kindred",
-  "image": "mcr.microsoft.com/devcontainers/javascript-node:22",
+  "image": "mcr.microsoft.com/devi containers/javascript-node:22",
   "forwardPorts": [3001],
   "portsAttributes": { "3001": { "label": "Kindred", "onAutoForward": "openBrowser" } },
   "postCreateCommand": "npm install"

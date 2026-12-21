@@ -127,3 +127,8 @@ db.exec('CREATE TABLE IF NOT EXISTS affinity(user_id TEXT NOT NULL REFERENCES us
 // v17: age safety. dob = 'YYYY-MM-DD' typed by the user ('' = not given yet: such accounts can't contact or be contacted).
 //      Never sent to any browser. The age group (adult 18+ / teen 13-17) is worked out from it on every request (server/age.js).
 addCol('users', 'dob', "TEXT NOT NULL DEFAULT ''")
+// v18: Connection Lattice. Provenance for learned weights + the user's own corrections and vibe tags. See server/lattice.js.
+addCol('affinity', 'src', "TEXT NOT NULL DEFAULT '{}'")  // {"like":3,"call":1,...}: what taught it, shown to the user
+db.exec(`CREATE TABLE IF NOT EXISTS interest_feedback(user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, concept TEXT NOT NULL, verdict TEXT NOT NULL, t INTEGER NOT NULL, PRIMARY KEY(user_id, concept))`) // verdict: rejected ("not me")
+db.exec(`CREATE TABLE IF NOT EXISTS concept_facets(user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, concept TEXT NOT NULL, facet TEXT NOT NULL, t INTEGER NOT NULL, PRIMARY KEY(user_id, concept, facet))`) // vibe tags on your OWN interests
+db.exec(`CREATE TABLE IF NOT EXISTS rec_feedback(user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, other_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, verdict TEXT NOT NULL, t INTEGER NOT NULL, PRIMARY KEY(user_id, other_id))`) // less | more

@@ -13,6 +13,7 @@ import { WebSocketServer } from 'ws'
 import { db, DATA_DIR } from './db.js'
 import * as Rec from './recs.js'
 import * as Age from './age.js'
+import * as Lat from './lattice.js'
 
 const PORT = process.env.PORT || 3001
 const ADMINS = (process.env.KINDRED_ADMINS || '').split(',').map(s => s.trim().toLowerCase()).filter(Boolean)
@@ -78,25 +79,28 @@ const blockedSet = id => new Set(q('SELECT blocked x FROM blocks WHERE blocker=?
 //       Nothing is recorded when "Learn from my activity" (learnFromKindred) is off. Tests speed time up with REC_TIME_SCALE.
 const TS = Number(process.env.REC_TIME_SCALE) || 1
 const canLearn = uid => { const u = one('SELECT settings FROM users WHERE id=?', uid); return !!u && settingsOf(u).learnFromKindred }
-function learnKey(uid, key, delta) {
+const rejectedOf = uid => new Set(q("SELECT concept c FROM interest_feedback WHERE user_id=? AND verdict='rejected'", uid).map(r => r.c))
+function learnKey(uid, key, delta, kind = 'other') {
   if (!delta) return
-  const row = one('SELECT w, t FROM affinity WHERE user_id=? AND key=?', uid, key)
+  if (key.startsWith('i:') && one("SELECT 1 x FROM interest_feedback WHERE user_id=? AND concept=? AND verdict='rejected'", uid, key.slice(2))) return // they said "not me"
+  const row = one('SELECT w, t, src FROM affinity WHERE user_id=? AND key=?', uid, key)
   const w = Math.max(-20, Math.min(40, (row ? Rec.decayed(key, row.w, row.t) : 0) + delta))
-  run('INSERT INTO affinity(user_id,key,w,t) VALUES(?,?,?,?) ON CONFLICT(user_id,key) DO UPDATE SET w=excluded.w, t=excluded.t', uid, key, w, now())
+  const src = J(row?.src, {}) || {}; if (delta > 0) src[kind] = (src[kind] || 0) + 1
+  run('INSERT INTO affinity(user_id,key,w,t,src) VALUES(?,?,?,?,?) ON CONFLICT(user_id,key) DO UPDATE SET w=excluded.w, t=excluded.t, src=excluded.src', uid, key, w, now(), JSON.stringify(src))
 }
-function learnInterests(uid, list, delta) {
+function learnInterests(uid, list, delta, kind) {
   const c = [...new Set((list || []).map(Rec.canon).filter(Boolean))]; if (!c.length) return
   const each = delta / Math.sqrt(c.length) // someone with 12 interests doesn't teach 12x as much as someone with 1
-  for (const k of c) learnKey(uid, 'i:' + k, each)
+  for (const k of c) learnKey(uid, 'i:' + k, each, kind)
 }
 const interestsOf = uid => J(one('SELECT interests FROM users WHERE id=?', uid)?.interests, []) || []
 /** uid did something about person `about` (personDelta) and, through them, their interests (interestDelta) */
-function learnAbout(uid, about, personDelta, interestDelta, extraInterests) {
+function learnAbout(uid, about, personDelta, interestDelta, extraInterests, kind) {
   if (!uid || !about || uid === about || !canLearn(uid)) return
-  learnKey(uid, 'p:' + about, personDelta)
-  if (interestDelta) learnInterests(uid, [...interestsOf(about), ...(extraInterests || [])], interestDelta)
+  learnKey(uid, 'p:' + about, personDelta, kind)
+  if (interestDelta) learnInterests(uid, [...interestsOf(about), ...(extraInterests || [])], interestDelta, kind)
 }
-function learnTopics(uid, topics, delta) { if (uid && canLearn(uid)) learnInterests(uid, topics, delta) }
+function learnTopics(uid, topics, delta, kind) { if (uid && canLearn(uid)) learnInterests(uid, topics, delta, kind) }
 function affinityOf(uid) {
   const i = new Map(), p = new Map(), t = now()
   for (const r of q('SELECT key, w, t FROM affinity WHERE user_id=?', uid)) { const w = Rec.decayed(r.key, r.w, r.t, t); if (Math.abs(w) < 0.05) continue; (r.key[0] === 'p' ? p : i).set(r.key.slice(2), w) }
@@ -108,6 +112,42 @@ function affinityOf(uid) {
 // rebuild "people who list X also list Y" links from real profiles every few minutes
 const relearnLinks = () => { try { Rec.learnLinks(q('SELECT interests FROM users WHERE banned=0').map(u => J(u.interests, []) || [])) } catch (e) { console.error('learnLinks', e) } }
 relearnLinks(); setInterval(relearnLinks, 5 * 60e3).unref()
+// ---------- the Connection Lattice (server/lattice.js) ----------
+// CLUE: rebuilt in memory from REAL inputs only (profiles, vibe tags, good connections, event text, room tags). Every 5 min,
+//       and 2 s after someone tags a vibe. Nothing about any one person is exposed: only concept-to-concept strengths.
+let lattice = Lat.build({}), latticeAt = 0, latticeTimer = null
+function rebuildLattice() {
+  try {
+    const live = new Map(q('SELECT id, interests FROM users WHERE banned=0').map(u => [u.id, J(u.interests, []) || []]))
+    const pairs = new Set()
+    for (const r of q('SELECT a.follower x, a.followee y FROM follows a JOIN follows b ON b.follower=a.followee AND b.followee=a.follower WHERE a.follower < a.followee')) pairs.add(r.x + '\u0001' + r.y)
+    for (const r of q("SELECT a.user_id x, substr(a.key,3) y FROM affinity a JOIN affinity b ON b.user_id=substr(a.key,3) AND b.key='p:'||a.user_id WHERE a.key LIKE 'p:%' AND a.w>=1.5 AND b.w>=1.5 AND a.user_id < substr(a.key,3)")) pairs.add(r.x + '\u0001' + r.y)
+    const connections = [...pairs].map(k => k.split('\u0001')).filter(([x, y]) => live.has(x) && live.has(y)).map(([x, y]) => [live.get(x), live.get(y)])
+    const contents = [...q('SELECT title, description FROM events').map(e => Rec.interestsInText(e.title + ' ' + e.description)), ...q('SELECT tags FROM rooms').map(r => J(r.tags, []) || [])].filter(l => l.length > 1)
+    relearnLinks() // keeps co-occurrence links + display spellings in step with the lattice
+    lattice = Lat.build({ profiles: [...live.values()], vibes: q('SELECT user_id user, concept, facet FROM concept_facets'), connections, contents })
+    latticeAt = now(); vecCache.clear(); changed(allUsers())
+  } catch (e) { console.error('lattice', e) }
+}
+setTimeout(rebuildLattice, 0); setInterval(rebuildLattice, 5 * 60e3).unref()
+const latticeSoon = () => { clearTimeout(latticeTimer); latticeTimer = setTimeout(rebuildLattice, 2000) }
+const vecCache = new Map() // `${uid}|${seedsKey}` -> PPR vector, cleared on every rebuild
+function vecOf(seeds) {
+  const k = [...seeds].map(([c, w]) => c + ':' + w.toFixed(2)).sort().join(',')
+  if (!vecCache.has(k)) { if (vecCache.size > 5000) vecCache.clear(); vecCache.set(k, Lat.ppr(lattice, seeds, { bridges: true })) }
+  return vecCache.get(k)
+}
+// what hellosame has inferred about you (shown to you, and only you, in Settings > Your interests)
+const KIND_WORDS = { like: ['post you liked', 'posts you liked'], save: ['post you saved', 'posts you saved'], comment: ['comment', 'comments'], follow: ['person you follow', 'people you follow'], message: ['conversation', 'conversations'], call: ['call', 'calls'], room: ['room you stayed in', 'rooms you stayed in'], event: ['event', 'events'], request: ['request', 'requests'], feedback: ['"more like this"', '"more like this"'], other: ['other activity', 'other activity'] }
+const evidenceText = src => Object.entries(src || {}).filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([k, n]) => `${n} ${(KIND_WORDS[k] || KIND_WORDS.other)[n === 1 ? 0 : 1]}`).join(', ')
+function inferredOf(me) {
+  const explicit = new Set((J(me.interests, []) || []).map(Rec.canon)), rejected = rejectedOf(me.id), t = now()
+  return q("SELECT key, w, t, src FROM affinity WHERE user_id=? AND key LIKE 'i:%'", me.id)
+    .map(r => ({ concept: r.key.slice(2), w: Rec.decayed(r.key, r.w, r.t, t), src: J(r.src, {}) || {} }))
+    .filter(x => x.w >= 1 && !explicit.has(x.concept) && !rejected.has(x.concept))
+    .sort((a, b) => b.w - a.w).slice(0, 12)
+    .map(x => { const confidence = Math.min(0.75, 1 - Math.exp(-x.w / 4)); return { concept: x.concept, label: Rec.label(x.concept), confidence: Math.round(confidence * 100) / 100, level: confidence < 0.35 ? 'maybe' : confidence < 0.6 ? 'likely' : 'clearly', evidence: evidenceText(x.src) } })
+}
 
 // ---------- shaping rows into the prototype's shapes ----------
 // CLUE: location is typed in by the user (no GPS, no IP lookup) and only shared at the level they chose.
@@ -209,6 +249,7 @@ function bootstrap(me) {
   return {
     recs,
     profile: { id: me.id, name: me.name, handle: me.id, bio: me.bio, interests: J(me.interests, []), avatarUrl: me.avatar ? '/uploads/' + me.avatar : '', bannerUrl: me.banner ? '/uploads/' + me.banner : '', bannerStyle: J(me.banner_style, {}) || {}, accent: me.profile_accent || '', city: me.city, country: me.country, locShare: me.loc_share, onboarded: !!me.onboarded, isAdmin: ADMINS.includes(me.id), ageBand: band === 'child' ? 'unknown' : band },
+    interestModel: { explicit: J(me.interests, []), inferred: recs.inferred || [], rejected: [...rejectedOf(me.id)].map(c => ({ concept: c, label: Rec.label(c) })), vibes: vibesOf(me.id), facets: Lat.FACETS },
     settings: settingsOf(me), accent: me.accent, interestSignals: J(me.signals, {}),
     joined, following: q('SELECT followee f FROM follows WHERE follower=?', me.id).map(r => r.f).filter(id => name[id]),
     followers: one('SELECT COUNT(*) n FROM follows WHERE followee=?', me.id).n,
@@ -241,8 +282,17 @@ function computeRecs(me, users, posts, events, rooms, attendees, likeCounts, com
   const ctx = { me: { id: me.id, interests: J(me.interests, []) || [], city: me.city, country: me.country, learn }, aff: learn ? affinityOf(me.id) : { i: new Map(), p: new Map() },
     follows: new Set(followRows.filter(f => f.follower === me.id).map(f => f.followee)), followersOf, people, reports, now: now(),
     affOf: id => { const u = users.find(x => x.id === id); return u && settingsOf(u).learnFromKindred ? affOf(id) : null } }
-  const out = { people: {}, rooms: {}, posts: {}, events: {} }
+  // lattice: my seeds = explicit interests (1) + inferred ones at 0.6 x confidence, only while learning is on; others: explicit only
+  const myInferred = learn ? inferredOf(me) : []
+  const mySeeds = new Map(ctx.me.interests.map(c => [Rec.canon(c), 1])); for (const x of myInferred) if (!mySeeds.has(x.concept)) mySeeds.set(x.concept, 0.6 * x.confidence)
+  const fb = new Map(q('SELECT other_id o, verdict v, t FROM rec_feedback WHERE user_id=?', me.id).map(r => [r.o, r]))
+  ctx.lat = { g: lattice, myVec: vecOf(mySeeds), vecOf: interests => vecOf(new Map((interests || []).map(c => [Rec.canon(c), 1]))), feedback: fb }
+  const out = { people: {}, rooms: {}, posts: {}, events: {}, inferred: myInferred }
   for (const p of people.values()) out.people[p.id] = Rec.scorePerson(ctx, p)
+  // diversity + exploration slots over the top 20 (server/lattice.js rerank); hidden ("not for me") people go last
+  const order = Lat.rerank([...people.values()].filter(p => !out.people[p.id].hidden).map(p => ({ id: p.id, s: out.people[p.id].s, sig: Lat.signature(p.interests), tags: { lattice: !!out.people[p.id].lattice, different: !!out.people[p.id].different } })))
+  order.forEach((o, i) => { const r = out.people[o.id]; r.rank = i; r.slot = o.slot; if (o.slot === 'different' && !r.why.includes('Something different')) r.why = ['Something different', ...r.why].slice(0, 2) })
+  let n = order.length; for (const p of people.values()) if (out.people[p.id].hidden) out.people[p.id].rank = n++
   const inside = {}; for (const [rid2, set] of roomPeers) inside[rid2] = [...set].map(c => conns.get(c)?.user.id).filter(Boolean)
   for (const r of rooms) out.rooms[r.id] = Rec.scoreRoom(ctx, r, inside[r.id] || [])
   const created = new Map(q('SELECT id, created_at FROM posts ORDER BY created_at DESC LIMIT 400').map(p => [p.id, p.created_at]))
@@ -317,7 +367,7 @@ app.post('/api/signup', (req, res) => {
   if (one('SELECT 1 x FROM users WHERE id=?', id)) return fail(res, 409, 'That handle is taken.')
   const salt = crypto.randomBytes(16).toString('hex')
   run('INSERT INTO users(id,name,bio,interests,salt,hash,created_at,onboarded,dob) VALUES(?,?,?,?,?,?,?,0,?)', id, name, clip(req.body.bio, 300), JSON.stringify(cleanInterests(req.body.interests)), salt, hashPw(pw, salt), now(), String(req.body.dob).trim())
-  startSession(req, res, id); changed(allUsers()); res.json({ ok: true })
+  startSession(req, res, id); latticeSoon(); changed(allUsers()); res.json({ ok: true })
 })
 app.post('/api/login', (req, res) => {
   if (limited(req, 'login', 15, 600e3)) return fail(res, 429, 'Too many attempts. Wait a few minutes.')
@@ -335,6 +385,7 @@ app.get('/api/bootstrap', auth((req, res, me) => res.json(bootstrap(me))))
 app.patch('/api/me', auth((req, res, me) => {
   const name = clip(req.body.name, 40); if (!name) return fail(res, 400, 'Display name is required.')
   run('UPDATE users SET name=?, bio=?, interests=? WHERE id=?', name, clip(req.body.bio, 300), JSON.stringify(cleanInterests(req.body.interests)), me.id)
+  latticeSoon()
   changed(allUsers()); res.json({ ok: true })
 }))
 app.patch('/api/me/location', auth((req, res, me) => {
@@ -353,9 +404,41 @@ app.post('/api/me/dob', auth((req, res, me) => {
   if (Age.bandOfDob(req.body.dob) === 'child') return fail(res, 403, 'You need to be 13 or older to use hellosame.')
   run('UPDATE users SET dob=? WHERE id=?', String(req.body.dob).trim(), me.id)
   if (Age.bandOfDob(req.body.dob) !== 'adult') run("UPDATE users SET loc_share='none' WHERE id=?", me.id)
-  changed(allUsers()); res.json({ ok: true, ageBand: Age.bandOfDob(req.body.dob) })
+  latticeSoon(); changed(allUsers()); res.json({ ok: true, ageBand: Age.bandOfDob(req.body.dob) })
 }))
-app.delete('/api/me/recs', auth((req, res, me) => { run('DELETE FROM affinity WHERE user_id=?', me.id); run("UPDATE users SET signals='{}' WHERE id=?", me.id); changed([me.id]); res.json({ ok: true }) }))
+const vibesOf = uid => { const o = {}; for (const r of q('SELECT concept, facet FROM concept_facets WHERE user_id=? ORDER BY concept, facet', uid)) (o[r.concept] ||= []).push(r.facet); return o }
+// "hellosame thinks you're into X": add it to your profile, or say "not me" (stops all learning on it), or undo
+app.post('/api/me/interests/feedback', auth((req, res, me) => {
+  const c = Rec.canon(clip(req.body.concept, 40)); if (!c) return fail(res, 400, 'Which interest?')
+  const v = req.body.verdict
+  if (v === 'reject') { run("INSERT INTO interest_feedback(user_id,concept,verdict,t) VALUES(?,?,'rejected',?) ON CONFLICT(user_id,concept) DO UPDATE SET verdict='rejected', t=excluded.t", me.id, c, now()); run('DELETE FROM affinity WHERE user_id=? AND key=?', me.id, 'i:' + c) }
+  else if (v === 'undo') run('DELETE FROM interest_feedback WHERE user_id=? AND concept=?', me.id, c)
+  else if (v === 'add') {
+    const list = J(me.interests, []) || []; if (list.length >= 12) return fail(res, 400, 'You already have 12 interests. Remove one first.')
+    if (!list.some(x => Rec.canon(x) === c)) run('UPDATE users SET interests=? WHERE id=?', JSON.stringify(cleanInterests([...list, Rec.label(c)])), me.id)
+    run('DELETE FROM interest_feedback WHERE user_id=? AND concept=?', me.id, c); latticeSoon()
+  } else return fail(res, 400, 'Unknown choice.')
+  changed([me.id]); res.json({ ok: true })
+}))
+// vibe tags on your OWN interests (the user-approved associations the lattice learns from). Fixed list only.
+app.put('/api/me/vibes', auth((req, res, me) => {
+  const c = Rec.canon(clip(req.body.concept, 40)); if (!c) return fail(res, 400, 'Which interest?')
+  if (!(J(me.interests, []) || []).some(x => Rec.canon(x) === c)) return fail(res, 400, 'You can only describe interests on your own profile.')
+  const facets = [...new Set((Array.isArray(req.body.facets) ? req.body.facets : []).filter(f => Lat.FACETS.includes(f)))].slice(0, 3)
+  run('DELETE FROM concept_facets WHERE user_id=? AND concept=?', me.id, c)
+  for (const f of facets) run('INSERT INTO concept_facets(user_id,concept,facet,t) VALUES(?,?,?,?)', me.id, c, f, now())
+  latticeSoon(); changed([me.id]); res.json({ ok: true, facets })
+}))
+// "Not for me" / "More like this" on a recommended person
+app.post('/api/recs/feedback', auth((req, res, me) => {
+  const id = lc(clip(req.body.id, 24)); if (id === me.id || !canReach(me, id)) return fail(res, 400, 'Cannot do that.')
+  const v = req.body.verdict
+  if (v === 'less') { run("INSERT INTO rec_feedback VALUES(?,?,'less',?) ON CONFLICT(user_id,other_id) DO UPDATE SET verdict='less', t=excluded.t", me.id, id, now()); learnKey(me.id, 'p:' + id, -3, 'feedback') }
+  else if (v === 'more') { run("INSERT INTO rec_feedback VALUES(?,?,'more',?) ON CONFLICT(user_id,other_id) DO UPDATE SET verdict='more', t=excluded.t", me.id, id, now()); if (canLearn(me.id)) { learnKey(me.id, 'p:' + id, 1.5, 'feedback'); learnInterests(me.id, interestsOf(id), 0.5, 'feedback') } }
+  else run('DELETE FROM rec_feedback WHERE user_id=? AND other_id=?', me.id, id)
+  changed([me.id]); res.json({ ok: true })
+}))
+app.delete('/api/me/recs', auth((req, res, me) => { run('DELETE FROM affinity WHERE user_id=?', me.id); run('DELETE FROM rec_feedback WHERE user_id=?', me.id); run('DELETE FROM interest_feedback WHERE user_id=?', me.id); run("UPDATE users SET signals='{}' WHERE id=?", me.id); changed([me.id]); res.json({ ok: true }) }))
 app.post('/api/me/onboarded', auth((req, res, me) => { run('UPDATE users SET onboarded=1 WHERE id=?', me.id); res.json({ ok: true }) }))
 app.delete('/api/met/:id', auth((req, res, me) => { run('UPDATE met SET hidden=1 WHERE user_id=? AND other_id=?', me.id, lc(req.params.id)); changed([me.id]); res.json({ ok: true }) }))
 app.patch('/api/me/settings', auth((req, res, me) => {
@@ -407,14 +490,14 @@ app.delete('/api/me', auth((req, res, me) => {
 
 app.post('/api/follow', auth((req, res, me) => {
   const id = lc(clip(req.body.id, 24)); if (id === me.id || !canReach(me, id) || blockedSet(me.id).has(id)) return fail(res, 400, 'Cannot follow that account.')
-  if (req.body.on) { const r = run('INSERT OR IGNORE INTO follows VALUES(?,?)', me.id, id); if (r.changes) { notify(id, 'follow', me.name + ' followed you', '', me.id); learnAbout(me.id, id, 1.5, 0.4) } }
-  else if (run('DELETE FROM follows WHERE follower=? AND followee=?', me.id, id).changes) learnAbout(me.id, id, -1, 0)
+  if (req.body.on) { const r = run('INSERT OR IGNORE INTO follows VALUES(?,?)', me.id, id); if (r.changes) { notify(id, 'follow', me.name + ' followed you', '', me.id); learnAbout(me.id, id, 1.5, 0.4, null, 'follow') } }
+  else if (run('DELETE FROM follows WHERE follower=? AND followee=?', me.id, id).changes) learnAbout(me.id, id, -1, 0, null, 'follow')
   res.json({ ok: true })
 }))
 app.post('/api/blocks', auth((req, res, me) => {
   const id = lc(clip(req.body.id, 24)); if (id === me.id || !one('SELECT 1 x FROM users WHERE id=?', id)) return fail(res, 400, 'Cannot block that account.')
   if (req.body.on) {
-    run('INSERT OR IGNORE INTO blocks VALUES(?,?)', me.id, id); learnAbout(me.id, id, -6, -0.3)
+    run('INSERT OR IGNORE INTO blocks VALUES(?,?)', me.id, id); learnAbout(me.id, id, -6, -0.3, null, 'block')
     run('DELETE FROM follows WHERE (follower=? AND followee=?) OR (follower=? AND followee=?)', me.id, id, id, me.id)
     run('DELETE FROM conv_requests WHERE (from_user=? AND to_user=?) OR (from_user=? AND to_user=?)', me.id, id, id, me.id)
     for (const cid of byUser.get(me.id) || []) { const c = conns.get(cid); if (c?.partner && conns.get(c.partner)?.user.id === id) hangup(c, 'blocked') }
@@ -424,7 +507,7 @@ app.post('/api/blocks', auth((req, res, me) => {
 app.post('/api/reports', auth((req, res, me) => {
   const type = clip(req.body.type, 40), reason = clip(req.body.reason, 80); if (!type || !reason) return fail(res, 400, 'Choose what you are reporting and why.')
   const tid = clip(req.body.id, 80)
-  if (type === 'person' || type === 'user') learnAbout(me.id, lc(tid), -4, -0.3)
+  if (type === 'person' || type === 'user') learnAbout(me.id, lc(tid), -4, -0.3, null, 'report')
   run('INSERT INTO reports(reporter,target_type,target_id,reason,details,created_at,snapshot) VALUES(?,?,?,?,?,?,?)', me.id, type, tid, reason, clip(req.body.details, 1500), now(), JSON.stringify(snapshotOf(type, tid)))
   res.json({ ok: true })
 }))
@@ -544,7 +627,7 @@ app.delete('/api/posts/:id', auth((req, res, me) => {
 for (const [route, table] of [['like', 'post_likes'], ['save', 'post_saves']]) app.post(`/api/posts/:id/${route}`, auth((req, res, me) => {
   if (!visiblePost(me, req.params.id)) return fail(res, 404, 'Post not found.')
   const p = visiblePost(me, req.params.id)
-  if (req.body.on) { if (run(`INSERT OR IGNORE INTO ${table} VALUES(?,?)`, req.params.id, me.id).changes && p.author !== me.id) { learnTopics(me.id, J(p.interests, []), route === 'save' ? 1.5 : 1); learnAbout(me.id, p.author, 0.3, 0) } }
+  if (req.body.on) { if (run(`INSERT OR IGNORE INTO ${table} VALUES(?,?)`, req.params.id, me.id).changes && p.author !== me.id) { learnTopics(me.id, J(p.interests, []), route === 'save' ? 1.5 : 1, route); learnAbout(me.id, p.author, 0.3, 0, null, route) } }
   else run(`DELETE FROM ${table} WHERE post_id=? AND user_id=?`, req.params.id, me.id)
   res.json({ ok: true })
 }))
@@ -554,7 +637,7 @@ app.post('/api/posts/:id/comments', auth((req, res, me) => {
   let parent = null; if (req.body.parentId) { parent = one('SELECT * FROM comments WHERE id=? AND post_id=? AND parent_id IS NULL', String(req.body.parentId), p.id); if (!parent) return fail(res, 400, 'That comment is gone.') }
   run('INSERT INTO comments(id,post_id,author,parent_id,text,created_at) VALUES(?,?,?,?,?,?)', rid(7), p.id, me.id, parent ? parent.id : null, text, now())
   const targets = new Set([p.author]); if (parent) targets.add(parent.author); targets.delete(me.id)
-  if (p.author !== me.id) { learnTopics(me.id, J(p.interests, []), 1); learnAbout(me.id, p.author, 0.4, 0) }
+  if (p.author !== me.id) { learnTopics(me.id, J(p.interests, []), 1, 'comment'); learnAbout(me.id, p.author, 0.4, 0, null, 'comment') }
   for (const t of targets) notify(t, 'reply', me.name + (parent ? ' replied to a comment' : ' commented on your post'), text, p.id)
   changed(allUsers()); res.json({ ok: true })
 }))
@@ -626,7 +709,7 @@ app.post('/api/events/:id/rsvp', auth((req, res, me) => {
   const before = one('SELECT status FROM event_rsvps WHERE event_id=? AND user_id=?', e.id, me.id)?.status || ''
   if (!status) run('DELETE FROM event_rsvps WHERE event_id=? AND user_id=?', e.id, me.id)
   else run('INSERT INTO event_rsvps(event_id,user_id,created_at,status) VALUES(?,?,?,?) ON CONFLICT(event_id,user_id) DO UPDATE SET status=excluded.status', e.id, me.id, now(), status)
-  if (status !== before) { const topics = Rec.interestsInText(e.title + ' ' + e.description), wt = { going: 0.8, interested: 0.4, '': 0 }; learnTopics(me.id, topics, wt[status] - wt[before]); if (status === 'going' && before !== 'going') learnAbout(me.id, e.host, 0.3, 0) }
+  if (status !== before) { const topics = Rec.interestsInText(e.title + ' ' + e.description), wt = { going: 0.8, interested: 0.4, '': 0 }; learnTopics(me.id, topics, wt[status] - wt[before], 'event'); if (status === 'going' && before !== 'going') learnAbout(me.id, e.host, 0.3, 0) }
   if (status === 'going' && before !== 'going') notify(e.host, 'event', me.name + ' is going to ' + e.title, '', e.id)
   changed(allUsers()); res.json({ ok: true })
 }))
@@ -646,13 +729,13 @@ app.post('/api/messages', auth((req, res, me) => {
     const ok = one('SELECT 1 x FROM dms WHERE sender=? AND recipient=?', to, me.id) || one('SELECT 1 x FROM follows WHERE follower=? AND followee=?', to, me.id)
     if (!ok) return fail(res, 403, 'This person is not accepting new messages.')
   }
-  if (!one('SELECT 1 x FROM dms WHERE sender=? AND recipient=? AND created_at>?', me.id, to, now() - 3600e3)) learnAbout(me.id, to, 0.4, 0.1) // once an hour, not per message
+  if (!one('SELECT 1 x FROM dms WHERE sender=? AND recipient=? AND created_at>?', me.id, to, now() - 3600e3)) learnAbout(me.id, to, 0.4, 0.1, null, 'message') // once an hour, not per message
   run('INSERT INTO dms(sender,recipient,text,created_at) VALUES(?,?,?,?)', me.id, to, text, now())
   notify(to, 'message', me.name + ' sent you a message', text, me.id); changed([me.id, to]); res.json({ ok: true })
 }))
 app.post('/api/requests', auth((req, res, me) => {
   const to = lc(clip(req.body.to, 24)); if (to === me.id || !canReach(me, to) || blockedSet(me.id).has(to)) return fail(res, 400, 'Cannot send that request.')
-  if (run('INSERT OR IGNORE INTO conv_requests VALUES(?,?,?)', me.id, to, now()).changes) { learnAbout(me.id, to, 0.5, 0.2); notify(to, 'request', me.name + ' would like to start a conversation', '', me.id) }
+  if (run('INSERT OR IGNORE INTO conv_requests VALUES(?,?,?)', me.id, to, now()).changes) { learnAbout(me.id, to, 0.5, 0.2, null, 'request'); notify(to, 'request', me.name + ' would like to start a conversation', '', me.id) }
   changed([me.id]); res.json({ ok: true })
 }))
 // room cover: 'image' (camera photo or upload, stored like an avatar), 'avatar' (host's profile picture), 'theme' (colour only)
@@ -788,7 +871,7 @@ function hangup(me, how = 'leave') {
   if (other) { other.partner = null; send(other, { type: 'ended' }) }
   if (other && me.callStart) {
     const secs = (now() - me.callStart) / 1000 / TS
-    for (const l of Rec.callLessons(secs, me.user.id, me.user.id, other.user.id, how)) learnAbout(l.user, l.about, l.person, l.interests, l.user === me.user.id ? other.topics : me.topics)
+    for (const l of Rec.callLessons(secs, me.user.id, me.user.id, other.user.id, how)) learnAbout(l.user, l.about, l.person, l.interests, l.user === me.user.id ? other.topics : me.topics, 'call')
   }
   me.callStart = 0; me.random = false; if (other) { other.callStart = 0; other.random = false }
 }
@@ -799,8 +882,8 @@ function leaveRoom(me) {
   const stay = (now() - (me.roomAt || now())) / 1000 / TS, row = one('SELECT tags, topic FROM rooms WHERE id=?', roomId)
   if (row && canLearn(me.user.id)) {
     const topics = [...(J(row.tags, []) || []), row.topic].filter(Boolean)
-    if (stay >= 300) { learnInterests(me.user.id, topics, 0.6); for (const pid of set || []) { const o = conns.get(pid); if (o && o.id !== me.id) learnKey(me.user.id, 'p:' + o.user.id, 0.6) } }
-    else if (stay < 30) learnInterests(me.user.id, topics, -0.2)
+    if (stay >= 300) { learnInterests(me.user.id, topics, 0.6, 'room'); for (const pid of set || []) { const o = conns.get(pid); if (o && o.id !== me.id) learnKey(me.user.id, 'p:' + o.user.id, 0.6, 'room') } }
+    else if (stay < 30) learnInterests(me.user.id, topics, -0.2, 'room')
   }
   me.roomAt = 0; roomsChanged()
   if (set) { set.delete(me.id); for (const pid of set) send(conns.get(pid), { type: 'room-peer-left', id: me.id }); if (!set.size) { roomPeers.delete(roomId); roomChat.delete(roomId); roomKicked.delete(roomId); scheduleEmptyClose(roomId, ROOM_EMPTY_MS) } }
@@ -862,18 +945,18 @@ wss.on('connection', (ws, req, user) => {
         else if (t.acceptFrom === 'shared' && !sharesInterest(me, t)) reason = 'shared'
         else if (t.acceptFrom === 'following' && !one('SELECT 1 x FROM follows WHERE follower=? AND followee=?', t.user.id, me.user.id)) reason = 'following'
         if (reason) return send(me, { type: 'unavailable', id: m.to, reason })
-        me.outgoingTo = t.id; learnAbout(me.user.id, t.user.id, 0.3, 0.15, t.topics) // you asked to meet them
+        me.outgoingTo = t.id; learnAbout(me.user.id, t.user.id, 0.3, 0.15, t.topics, 'request') // you asked to meet them
         t.requests.set(me.id, setTimeout(() => { if (t.requests.delete(me.id)) { me.outgoingTo = null; send(me, { type: 'expired', id: t.id }); send(t, { type: 'cancelled', id: me.id }) } }, 45000))
         send(t, { type: 'incoming', from: { id: me.id, userId: me.user.id, name: me.name, headline: me.headline, avatarUrl: me.avatar, interests: me.interests.slice(0, 4) } }); break
       }
       case 'respond': {
         if (!me.requests.has(m.to)) return
         const r = conns.get(m.to); clearTimeout(me.requests.get(m.to)); me.requests.delete(m.to)
-        if (!m.accept) { if (r) { r.outgoingTo = null; send(r, { type: 'declined', id: me.id }); learnAbout(me.user.id, r.user.id, -0.5, 0) } return }
+        if (!m.accept) { if (r) { r.outgoingTo = null; send(r, { type: 'declined', id: me.id }); learnAbout(me.user.id, r.user.id, -0.5, 0, null, 'request') } return }
         if (!r || !r.live || r.partner || r.room || !me.live || me.partner) { if (r) r.outgoingTo = null; return send(me, { type: 'ended' }) }
         r.outgoingTo = null; clearOutgoing(me); declineAll(me, 'unavailable')
         me.partner = r.id; r.partner = me.id; me.callStart = r.callStart = now()
-        learnAbout(me.user.id, r.user.id, 0.5, 0) // accepting someone's request
+        learnAbout(me.user.id, r.user.id, 0.5, 0, null, 'call') // accepting someone's request
         recordMet(me.user.id, r.user.id, 'call', '')
         send(r, { type: 'matched', partner: { id: me.id, userId: me.user.id, name: me.name, avatarUrl: me.avatar, headline: me.headline }, initiator: true })
         send(me, { type: 'matched', partner: { id: r.id, userId: r.user.id, name: r.name, avatarUrl: r.avatar, headline: r.headline }, initiator: false })

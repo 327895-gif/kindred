@@ -72,7 +72,7 @@
   // ---------- pour server data into the prototype's globals ----------
   let signalsTimer = null
   function apply(d) {
-    K.me = d.profile; K.recs = d.recs || { people: {}, rooms: {}, posts: {}, events: {} }; K.commentIds = d.commentIds || {}; K.unread = d.unread || 0
+    K.me = d.profile; state.interestModel = d.interestModel; K.recs = d.recs || { people: {}, rooms: {}, posts: {}, events: {} }; K.commentIds = d.commentIds || {}; K.unread = d.unread || 0
     fill(people, d.people); fill(groups, d.groups); fill(basePosts, d.basePosts); fill(openRooms, d.rooms)
     fill(events, d.events.map(e => ({ ...e, date: e.startsAt ? new Date(e.startsAt).toLocaleString([], { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : e.date })))
     setObj(seededComments, d.comments); setObj(seededReplies, d.replies); setObj(eventAttendeeSeed, d.eventAttendees)

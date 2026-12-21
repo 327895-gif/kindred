@@ -7,13 +7,14 @@
     "doc": "docs"
   },
   "scripts": {
-    "test": "node tests/recs.test.mjs && node tests/safety.test.mjs && node tests/api.test.mjs && node tests/live.test.mjs && node tests/ui.test.mjs",
-    "test:video": "PW_PATH=$(npm root -g)/playwright node tests/video.test.mjs",
+    "test": "node tests/recs.test.mjs && node tests/lattice.test.mjs && node tests/safety.test.mjs && node tests/api.test.mjs && node tests/live.test.mjs && node tests/ui.test.mjs",
+    "test:video": "PW_PATH=$(npm root -g)/playwright node tests/video.test.mjs && PW_PATH=$(npm root -g)/playwright node tests/discovery.browser.test.mjs",
     "shots": "PW_PATH=$(npm root -g)/playwright node scripts/shots.mjs",
     "start": "node server/index.js",
     "dev": "node --watch server/index.js",
     "port": "python3 port.py",
-    "checkpoint": "bash scripts/checkpoint.sh"
+    "checkpoint": "bash scripts/checkpoint.sh",
+    "recs:eval": "node scripts/recs-eval.mjs"
   },
   "keywords": [],
   "author": "",

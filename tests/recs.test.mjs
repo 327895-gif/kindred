@@ -39,7 +39,7 @@ const base = (over = {}) => ({ me: { id: 'me', interests: ['Jazz', 'Cooking'], c
 const S = (ctx, id) => R.scorePerson(ctx, people.get(id), { noJitter: true })
 let c = base()
 ok(S(c, 'jazzfan').s > S(c, 'musico').s && S(c, 'musico').s > S(c, 'chessy').s, 'exact match > same family > unrelated')
-ok(S(c, 'jazzfan').direct && S(c, 'jazzfan').why[0] === 'You both like jazz', 'exact match reason: "You both like jazz"')
+ok(S(c, 'jazzfan').direct && S(c, 'jazzfan').why[0] === 'You both like Jazz', 'exact match reason: "You both like Jazz"')
 ok(S(c, 'musico').related && /close to your/.test(S(c, 'musico').why[0]), 'family match reason: "Into music, close to your jazz"')
 ok(S(c, 'local').s > S(c, 'chessy').s && S(c, 'local').why.includes('Also in Leeds'), 'same town ranks higher, with "Also in Leeds"')
 ok(S(c, 'newbie').s > S(c, 'chessy').s && S(c, 'newbie').why.includes('New to hellosame'), 'new people get a boost so they get seen')

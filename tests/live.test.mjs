@@ -258,7 +258,7 @@ try {
     RU[h] = user(); const su = await RU[h].api('POST', '/api/signup', { dob: '1995-05-05', handle: h, name: h.toUpperCase(), password: 'password123', interests: ints })
   }
   const recs = async (h, kind, id) => (await RU[h].api('GET', '/api/bootstrap')).j.recs[kind][id]
-  ok((await recs('kaa', 'people', 'kdd')).why.includes('You both like jazz') && (await recs('kaa', 'people', 'kbb')).why.some(w => /close to your/.test(w)), 'server sends scores with reasons (exact and close matches)')
+  ok((await recs('kaa', 'people', 'kdd')).why.includes('You both like Jazz') && (await recs('kaa', 'people', 'kbb')).why.some(w => /close to your/.test(w)), 'server sends scores with reasons (exact and close matches)')
   ok((await recs('kaa', 'people', 'kdd')).s > (await recs('kaa', 'people', 'kbb')).s && (await recs('kaa', 'people', 'kbb')).s > (await recs('kaa', 'people', 'kcc')).s, 'ranking: Jazz fan > Music fan > Chess player for a jazz lover')
   const RW = {}; for (const h of Object.keys(RU)) RW[h] = await ws(RU[h]); await wait(150)
   async function call(a, b, ms, enderSide, how) {

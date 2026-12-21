@@ -162,9 +162,11 @@
       posts = posts.slice().sort((a, b) => s(b) - s(a))
     }
     const tab = (id, label) => `<button class="${exploreTab === id ? 'active' : ''}" data-exploretab="${id}">${label}</button>`
+    if (exploreTab === 'people' && window.hsPeopleTab) return `<div class="page active">${pageHead('Explore', 'Things people are making, sharing, collecting and talking about.')}
+      <div class="feed-toolbar"><div class="feed-tabs">${tab('for-you', 'For you')}${tab('people', 'People')}${tab('following', 'Following')}${tab('new', 'Recent')}</div><div class="hs-placebar">${placeChips().replace('<span class="hs-chipsep"></span>', '')}</div></div>${window.hsPeopleTab()}</div>${footer()}`
     return `<div class="page active">${pageHead('Explore', 'Things people are making, sharing, collecting and talking about.')}
       ${composer()}
-      <div class="feed-toolbar"><div class="feed-tabs">${tab('for-you', 'For you')}${tab('following', 'Following')}${tab('new', 'Recent')}</div><div class="hs-placebar">${placeChips().replace('<span class="hs-chipsep"></span>', '')}</div></div>
+      <div class="feed-toolbar"><div class="feed-tabs">${tab('for-you', 'For you')}${tab('people', 'People')}${tab('following', 'Following')}${tab('new', 'Recent')}</div><div class="hs-placebar">${placeChips().replace('<span class="hs-chipsep"></span>', '')}</div></div>
       ${posts.length ? `<div class="hs-masonry">${posts.map(masonryCard).join('')}</div>` : `<div class="hs-empty"><strong>${exploreTab === 'following' ? 'Nothing from people you follow yet' : place !== 'anywhere' ? 'Nothing from ' + esc(placeLabel()) + ' yet' : 'Nothing here yet'}</strong>${exploreTab === 'following' ? 'Follow people from their profile to see their posts here.' : 'Be the first to share something: writing, a photo, a video or a link.'}</div>`}
     </div>${footer()}`
   }
@@ -277,7 +279,8 @@
   }
   function roomForm() {
     const editing = params.edit ? (openRooms.find(r => r.id === params.edit) || roomCache[params.edit]) : null
-    const r = editing || { name: '', description: '', tags: [], theme: THEMES[0], rules: '', visibility: 'public', type: 'small', capacity: 6 }
+    // params.topic: "Start a room about this" from a post or person page pre-fills the name and tags
+    const r = editing || { name: params.topicName || '', description: '', tags: params.topic ? String(params.topic).split(',').map(x => x.trim()).filter(Boolean).slice(0, 6) : [], theme: THEMES[0], rules: '', visibility: 'public', type: 'small', capacity: 6 }
     initCov(editing)
     const sw = THEMES.map(c => `<button type="button" class="hs-swatch ${c === r.theme ? 'on' : ''}" style="background:${c}" data-hs="room-theme" data-c="${c}" aria-label="Theme ${c}"></button>`).join('')
     const typeOpt = (v, t, d) => `<label class="hs-radio"><input type="radio" name="roomType" value="${v}" ${r.type === v ? 'checked' : ''} ${editing ? 'disabled' : ''}><b>${t}</b><small>${d}</small></label>`

@@ -163,7 +163,7 @@ assert '--sidebar:256px' in css, 'sidebar/top vars not found'
 # ---------- 4. write outputs ----------
 header = '// KINDRED: port of reference/kindred_full_prototype_v10.html with seeded data emptied. Search KINDRED-PATCH and see docs/CHECKPOINT.md.\n'
 html = ref.replace(m_style.group(0), '<link rel="stylesheet" href="/styles.css">\n<link rel="stylesheet" href="/hs.css">')
-html = html.replace(m_script.group(0), '<script src="/app.js"></script>\n<script src="/kindred.js"></script>\n<script src="/live.js"></script>\n<script src="/hs.js"></script>\n<script src="/hs2.js"></script>')
+html = html.replace(m_script.group(0), '<script src="/app.js"></script>\n<script src="/kindred.js"></script>\n<script src="/live.js"></script>\n<script src="/hs.js"></script>\n<script src="/hs2.js"></script>\n<script src="/hs3.js"></script>')
 html = html.replace('<body>', '<body class="booting">', 1)
 html = html.replace('Kindred prototype', 'Kindred').replace('Kindred · demo content', 'Kindred')
 html = BRAND.sub('hellosame', html)

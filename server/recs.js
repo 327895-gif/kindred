@@ -1,3 +1,4 @@
+import * as LAT from './lattice.js'
 // hellosame recommendations: interest understanding + one scorer for people, rooms, posts and events.
 // PURE module: no database, no network. server/index.js gathers the data and calls score*(); tests import this directly.
 // CLUE: three ideas make it work
@@ -68,7 +69,9 @@ export function familiesOf(c) {
 /** learned links from the site's own users: co-occurrence of interests on profiles. Rebuilt by the server every few minutes. */
 let learnedLinks = new Map() // "a|b" -> 0..1
 export function learnLinks(interestLists) {
-  const n = new Map(), co = new Map()
+  const n = new Map(), co = new Map(), spell = new Map()
+  for (const list of interestLists) for (const raw of list) { const c = canon(raw), t = String(raw || '').trim(); if (!c || !t || t === t.toLowerCase() && c === t) continue; const m = spell.get(c) || spell.set(c, new Map()).get(c); m.set(t, (m.get(t) || 0) + 1) }
+  displayOf = new Map([...spell].map(([c, m]) => [c, [...m].sort((a, b) => b[1] - a[1])[0][0]]))
   for (const list of interestLists) {
     const u = [...new Set(list.map(canon).filter(Boolean))]
     for (const a of u) n.set(a, (n.get(a) || 0) + 1)
@@ -97,6 +100,10 @@ export function interestsInText(text) {
   return [...out]
 }
 export const pretty = t => String(t || '').trim()
+/** canonical concept -> display label: 'film photography' -> 'Film photography', 'dj' -> 'DJ' */
+// how people actually write each concept ("Silent Hill 3", not "silent hill 3"): most common spelling on profiles, set by learnLinks()
+let displayOf = new Map()
+export const label = c => { const d = displayOf.get(c); if (d) return d; const t = String(c || '').replace(/\b(ai|dj|edm|tv|vr|mma|bbq|diy|r&b|f1)\b/g, m => m.toUpperCase()); return t.charAt(0).toUpperCase() + t.slice(1) }
 
 // ---------- 2. affinity (learned weights) ----------
 export const HALF_LIFE = { i: 45 * 86400e3, p: 21 * 86400e3 } // interest weights fade over ~6 weeks, person weights over 3
@@ -144,13 +151,34 @@ function hash(s) { let h = 2166136261; for (let i = 0; i < s.length; i++) h = Ma
 export function scorePerson(ctx, u, opts = {}) {
   const { me, aff } = ctx
   const m = interestMatch(me.interests, u.interests)
-  const why = []
-  let s = m.total
+  const why = [], L = ctx.lat && ctx.lat.g && ctx.lat.g.N ? ctx.lat : null
+  let s = m.total, flags = {}
+  // ---- v18: the Connection Lattice replaces flat overlap when it's available (server/lattice.js) ----
+  // direct = rarity-weighted share of MY interests they have; lattice = cosine of our PPR vectors with the shared ones removed;
+  // complement = learning X <-> does X, and pairs that need each other. Weights picked so one rare shared interest ~ three common ones.
+  let latWhy = null
+  if (L && !opts.flat) {
+    const d = LAT.direct(L.g, me.interests, u.interests)
+    const theirVec = L.vecOf(u.interests), lat = LAT.cosine(L.myVec, theirVec, new Set(d.shared))
+    const comp = LAT.complement(me.interests, u.interests)
+    // + v16's family closeness at half weight (jazz ~ music), so the lattice is never worse than the old scorer on obvious matches
+    const close = m.close.reduce((a, c) => a + c[2], 0)
+    s = 3 * d.v + 0.5 * Math.min(2, d.rare.length) + (d.rare.length >= 2 ? 0.5 : 0) + 2.2 * lat + 0.5 * Math.min(2, close) + 0.6 * Math.min(2, comp.length)
+    const path = !d.shared.length || lat > 0.1 ? LAT.bestPath(L.g, me.interests, u.interests) : null
+    if (d.rare.length) latWhy = 'You both like ' + listWords(d.rare.slice(0, 2).map(label))
+    else if (path) latWhy = path.via ? `${label(path.to)} and your ${label(path.from)}: both ${path.via}` : path.src.includes('connections') ? `Into ${label(path.to)}: people into ${label(path.from)} get on with them` : `Into ${label(path.to)}, often liked with ${label(path.from)}`
+    else if (comp.length) latWhy = comp[0].kind === 'learn' ? `You're learning ${label(comp[0].mine)}; they're into it` : comp[0].kind === 'teach' ? `They're learning ${label(comp[0].mine)}, which you're into` : `Your ${label(comp[0].mine)} + their ${label(comp[0].theirs)}`
+    else if (d.shared.length) latWhy = 'You both like ' + listWords(d.shared.slice(0, 2).map(label))
+    const mySig = LAT.signature(me.interests), theirSig = LAT.signature(u.interests)
+    let fam = false; for (const x of theirSig) if (x.startsWith('fam:') && mySig.has(x)) { fam = true; break }
+    flags = { direct: d.shared.length > 0, related: !d.shared.length && (lat > 0.12 || !!path), lattice: !d.shared.length && !!path, different: !fam && !d.shared.length && (u.interests || []).length > 0, lat: Math.round(lat * 100) / 100 }
+  }
   const a = me.learn ? 1.5 * tanh(affinityFor(aff, u.interests) / 4) : 0; s += a
   const pw = me.learn ? (aff.p.get(u.id) || 0) : 0; s += 2 * tanh(pw / 3)
   if (pw >= 1.5) why.push('You had a good chat before')
-  if (m.exact.length) why.push('You both like ' + listWords(m.exact.slice(0, 2).map(nice)))
-  else if (m.close.length) why.push(`Into ${nice(m.close[0][0])}, close to your ${nice(m.close[0][1])}`)
+  if (latWhy) why.push(latWhy)
+  else if (m.exact.length) why.push('You both like ' + listWords(m.exact.slice(0, 2).map(label)))
+  else if (m.close.length) why.push(`Into ${label(m.close[0][0])}, close to your ${label(m.close[0][1])}`)
   if (ctx.follows.has(u.id)) s += 0.6
   const mutual = [...(ctx.followersOf.get(u.id) || [])].filter(x => ctx.follows.has(x) && x !== me.id)
   if (mutual.length) { s += 0.3 * Math.min(3, mutual.length); const n = ctx.people.get(mutual[0])?.name; if (n) why.push(`Followed by ${n}${mutual.length > 1 ? ` and ${mutual.length - 1} more you follow` : ''}`) }
@@ -163,7 +191,10 @@ export function scorePerson(ctx, u, opts = {}) {
   if (ctx.now - (u.created || 0) < 7 * 86400e3) { s += 0.4; if (!opts.quiet && why.length < 2) why.push('New to hellosame') }
   s -= Math.min(1.2, 0.4 * (ctx.reports.get(u.id) || 0))
   if (!opts.noJitter) s += 0.3 * hash(me.id + '|' + u.id + '|' + Math.floor(ctx.now / 86400e3)) // rotates near-ties daily so the same faces aren't always first
-  return { s: Math.round(s * 100) / 100, why: why.slice(0, 2), direct: m.exact.length > 0, related: !m.exact.length && m.close.length > 0 }
+  // "not for me" hides them from recommendations for 14 days; "more like this" is learned through affinity (server/index.js)
+  const fbk = ctx.lat && ctx.lat.feedback && ctx.lat.feedback.get(u.id), hidden = !!fbk && fbk.v === 'less' && ctx.now - fbk.t < 14 * 86400e3
+  const base = { s: Math.round(s * 100) / 100, why: why.slice(0, 2), direct: m.exact.length > 0, related: !m.exact.length && m.close.length > 0 }
+  return ctx.lat && !opts.flat ? { ...base, ...flags, hidden, feedback: fbk ? fbk.v : '' } : base
 }
 export function scoreRoom(ctx, r, insiders) {
   const { me, aff } = ctx
@@ -214,3 +245,6 @@ export function scoreEvent(ctx, e, goingIds) {
   if (e.startsAt && e.startsAt - ctx.now < 7 * 86400e3) s += 0.3
   return { s: Math.round(s * 100) / 100, why: why.slice(0, 2) }
 }
+// for server/lattice.js (the Connection Lattice builds its curated backbone from these)
+export const FAMILY_NAMES = Object.keys(FAMILIES)
+export const RELATED_PAIRS = REL

@@ -1,0 +1,106 @@
+// hellosame v18 page layer: the Connection Lattice, made visible. Loaded after hs2.js.
+//   1. Explore > People: everyone in your age group, in the server's diversity-ranked order (server/lattice.js rerank), with
+//      the reason, Follow, and "Not for me".
+//   2. Posts lead to people: "People into this" + "Start a room about this" on every post.
+//   3. Settings > Discovery > Your interests: what you said, what hellosame inferred (confidence + evidence, Add / Not me),
+//      what you said isn't you (Undo), and vibe tags on your own interests (the user-approved links the lattice learns from).
+// CLUE: nothing here computes scores. The server sends K.recs.people[id] = { s, rank, slot, why, hidden, feedback } and
+//       state.interestModel. This file only shows them and sends the person's corrections back.
+;(function () {
+  'use strict'
+  const U = window.HSU
+  const { me, img, personById, plural, tags, placeLine, whyLine, recOf } = U
+  const $ = s => document.querySelector(s)
+  const api = (m, p, b) => K.api(m, p, b)
+  const lc = s => String(s || '').toLowerCase().trim()
+  const lcSet = a => new Set((a || []).map(lc))
+  const model = () => state.interestModel || { explicit: [], inferred: [], rejected: [], vibes: {}, facets: [] }
+  const ranked = () => people.filter(p => p.id !== me().id).map(p => ({ p, r: recOf('people', p.id) || {} }))
+    .filter(x => !x.r.hidden).sort((a, b) => (a.r.rank ?? 1e6) - (b.r.rank ?? 1e6))
+
+  // ---------- 1. Explore > People ----------
+  function personCard(p, r) {
+    const mine = lcSet(me().interests), following = state.following.includes(p.id)
+    return `<article class="hs-pc" style="--pa:${esc(p.accent || 'var(--accent)')}">
+      <button class="hs-pc-top" data-person="${esc(p.id)}" aria-label="View ${esc(p.name)}'s profile"><img class="hs-pc-av" src="${img('avatar:' + p.id, p.name)}" alt=""><span><b>${esc(p.name)}</b><small>@${esc(p.id)}</small></span></button>
+      ${placeLine(p)}${whyLine(r)}
+      ${p.about ? `<p class="hs-pc-about">${esc(p.about)}</p>` : ''}
+      <div class="hs-tags">${tags((p.interests || []).slice(0, 6), mine)}</div>
+      <div class="hs-pc-act"><button class="button small ${following ? '' : 'primary'}" data-action="follow-person" data-id="${esc(p.id)}">${following ? 'Following' : 'Follow'}</button><button class="button small" data-action="message-person" data-id="${esc(p.id)}">Message</button>
+        <button class="hs-textlink" data-hs3="less" data-id="${esc(p.id)}" title="Show them less: they move to the end for 14 days">Not for me</button></div></article>`
+  }
+  window.hsPeopleTab = function () {
+    let list = ranked()
+    if (window.hsPlaceOk) list = list.filter(x => window.hsPlaceOk(x.p.id))
+    const hiddenN = people.filter(p => (recOf('people', p.id) || {}).hidden).length
+    const note = hiddenN ? `<p class="hs-fine">${plural(hiddenN, 'person', 'people')} you marked "Not for me" ${hiddenN === 1 ? 'is' : 'are'} left out for 14 days. <button class="hs-textlink" data-hs3="unhide-all">Show them again</button></p>` : ''
+    if (!list.length) return `<div class="hs-empty"><strong>Nobody to show yet</strong>${people.length <= 1 ? 'You\u2019re one of the first people here. Invite a friend, or start a room and see who turns up.' : 'Try a wider area.'}</div>${note}`
+    return `<p class="hs-fine hs-pc-lead">In an order that mixes close matches with people you wouldn't have searched for. <button class="hs-textlink" data-go="settings-discovery">Why these people?</button></p>
+      <div class="hs-pcgrid">${list.slice(0, 60).map(x => personCard(x.p, x.r)).join('')}</div>${note}`
+  }
+
+  // ---------- 2. posts lead to people ----------
+  function postPeople() {
+    const p = basePosts.find(x => x.id === params.id), panel = $('#view .info-panel'); if (!p || !panel || $('#hsPostPeople')) return
+    const topics = lcSet(p.interests)
+    const into = ranked().filter(x => x.p.id !== p.author && (x.p.interests || []).some(i => topics.has(lc(i)))).slice(0, 6)
+    const room = (p.interests || []).slice(0, 3)
+    panel.insertAdjacentHTML('beforeend', `<div id="hsPostPeople" class="hs-postpeople"><h3>People into this</h3>
+      ${into.length ? into.map(x => `<button class="hs-pp" data-person="${esc(x.p.id)}"><img src="${img('avatar:' + x.p.id, x.p.name)}" alt=""><span><b>${esc(x.p.name)}</b><small>${esc((x.p.interests || []).filter(i => topics.has(lc(i))).slice(0, 2).join(' · '))}</small></span></button>`).join('')
+        : `<p class="hs-fine">Nobody else lists ${esc(room.join(' or ') || 'this')} yet.</p>`}
+      ${room.length ? `<button class="button small" data-hs3="room-about" data-topic="${esc(room.join(', '))}" data-name="${esc('Talking about ' + (p.title || room[0]).slice(0, 60))}">Start a room about this</button>` : ''}</div>`)
+  }
+
+  // ---------- 3. Settings > Discovery > Your interests ----------
+  let openVibe = null
+  function interestsPanel() {
+    const host = $('#hsRecReset'); if (!host || $('#hsInterests')) return
+    const M = model(), vib = M.vibes || {}, learn = state.settings.learnFromKindred !== false
+    const canonOf = s => lc(s)
+    const vibeRow = i => {
+      const c = canonOf(i), on = new Set(vib[c] || [])
+      return `<div class="hs-int-row"><button class="hs-tag ${on.size ? 'shared' : ''}" data-hs3="vibe-open" data-c="${esc(i)}" aria-expanded="${openVibe === c}">${esc(i)}${on.size ? ` <small>${esc([...on].join(', '))}</small>` : ''}</button>
+        ${openVibe === c ? `<div class="hs-vibes" role="group" aria-label="What is ${esc(i)} like?">${M.facets.map(f => `<button class="chip ${on.has(f) ? 'active' : ''}" data-hs3="vibe" data-c="${esc(i)}" data-f="${esc(f)}" aria-pressed="${on.has(f)}">${esc(f)}</button>`).join('')}<small class="hs-fine">Up to 3.</small></div>` : ''}</div>`
+    }
+    host.insertAdjacentHTML('beforebegin', `<div class="setting-block" id="hsInterests"><h3>Your interests</h3>
+      <p style="color:var(--muted)">What you've told hellosame, and what it has worked out. Only you can see this page.</p>
+      <h4 class="hs-int-h">On your profile</h4>
+      <p class="hs-fine">Tap one to say what it's like. These vibe tags help people with different interests find each other: if you and others call Silent Hill 3 and ambient music both "atmospheric", their fans get suggested to each other.</p>
+      <div class="hs-int-list">${(M.explicit || []).map(vibeRow).join('') || '<p class="hs-fine">No interests yet. <button class="hs-textlink" data-go="edit-profile">Add some</button></p>'}</div>
+      <h4 class="hs-int-h">hellosame thinks you're into</h4>
+      ${!learn ? '<p class="hs-fine">"Learn from my activity" is off, so nothing is being inferred.</p>' : (M.inferred || []).length ? `<ul class="hs-inf">${M.inferred.map(x => `<li><div><b>${esc(x.label)}</b> <span class="hs-inf-lvl ${esc(x.level)}">${esc(x.level)}</span><small>From ${esc(x.evidence || 'your activity')}</small></div>
+          <div class="hs-inf-act"><button class="button small" data-hs3="int-add" data-c="${esc(x.concept)}">Add to profile</button><button class="button small subtle" data-hs3="int-reject" data-c="${esc(x.concept)}">Not me</button></div></li>`).join('')}</ul>` : '<p class="hs-fine">Nothing yet. It needs a few likes, follows or good conversations first, and it never guesses from one click.</p>'}
+      ${(M.rejected || []).length ? `<h4 class="hs-int-h">You said these aren't you</h4><div class="hs-int-list">${M.rejected.map(x => `<span class="hs-tag">${esc(x.label)} <button class="hs-textlink" data-hs3="int-undo" data-c="${esc(x.concept)}">Undo</button></span>`).join('')}</div><p class="hs-fine">hellosame won't learn these from your activity again.</p>` : ''}
+    </div>`)
+  }
+
+  // ---------- clicks ----------
+  document.addEventListener('click', async e => {
+    const b = e.target.closest('[data-hs3]'); if (!b) return
+    e.preventDefault(); e.stopImmediatePropagation()
+    const a = b.dataset.hs3
+    try {
+      if (a === 'less') { b.disabled = true; await api('POST', '/api/recs/feedback', { id: b.dataset.id, verdict: 'less' }); await K.refresh(); toast('Got it. You\u2019ll see them less.') }
+      else if (a === 'unhide-all') { for (const p of people) if ((recOf('people', p.id) || {}).hidden) await api('POST', '/api/recs/feedback', { id: p.id, verdict: '' }); await K.refresh() }
+      else if (a === 'room-about') go('create-room', { topic: b.dataset.topic, topicName: b.dataset.name })
+      else if (a === 'vibe-open') { const c = lc(b.dataset.c); openVibe = openVibe === c ? null : c; rerenderPanel() }
+      else if (a === 'vibe') {
+        const c = lc(b.dataset.c), cur = new Set((model().vibes || {})[c] || []), f = b.dataset.f
+        if (cur.has(f)) cur.delete(f); else { if (cur.size >= 3) return toast('Up to 3 per interest.'); cur.add(f) }
+        const r = await api('PUT', '/api/me/vibes', { concept: b.dataset.c, facets: [...cur] })
+        state.interestModel.vibes = { ...(state.interestModel.vibes || {}), [c]: r.facets }; rerenderPanel()
+      }
+      else if (a === 'int-add') { await api('POST', '/api/me/interests/feedback', { concept: b.dataset.c, verdict: 'add' }); await K.refresh(); toast('Added to your profile.') }
+      else if (a === 'int-reject') { await api('POST', '/api/me/interests/feedback', { concept: b.dataset.c, verdict: 'reject' }); await K.refresh(); toast('Removed. hellosame won\u2019t learn that again.') }
+      else if (a === 'int-undo') { await api('POST', '/api/me/interests/feedback', { concept: b.dataset.c, verdict: 'undo' }); await K.refresh() }
+    } catch (x) { toast(x.message || 'Something went wrong.'); b.disabled = false }
+  }, true)
+  function rerenderPanel() { $('#hsInterests')?.remove(); interestsPanel() }
+
+  const _render = window.render
+  window.render = function () {
+    _render()
+    try { if (route === 'post-detail') postPeople(); if (route === 'settings-discovery') interestsPanel() } catch (e) { console.error('hs3', e) }
+  }
+  if (K.ready) render()
+})()

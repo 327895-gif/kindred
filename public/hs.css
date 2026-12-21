@@ -521,3 +521,30 @@ body.hs-noscroll{overflow:hidden}
   .hs-placebar{justify-content:flex-start;min-width:0;max-width:100%}
   .hs-placebar .chip,.hs-wrapbar .chip{max-width:100%;white-space:normal;text-align:left;line-height:1.3}
 }
+
+/* ---------- v18: the Connection Lattice, visible ---------- */
+.hs-pc-lead{margin:4px 0 18px}
+.hs-pcgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:18px}
+.hs-pc{display:flex;flex-direction:column;gap:8px;padding:18px;border:1px solid var(--line);border-radius:18px;background:var(--panel,#151517)}
+.hs-pc-top{display:flex;align-items:center;gap:12px;background:none;border:0;padding:0;color:inherit;text-align:left;cursor:pointer}
+.hs-pc-top b{display:block;font-size:18px}.hs-pc-top small{color:var(--muted)}
+.hs-pc-av{width:56px;height:56px;border-radius:50%;object-fit:cover;box-shadow:0 0 0 2px var(--pa,var(--accent))}
+.hs-pc-about{margin:0;color:var(--muted);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.hs-pc-act{display:flex;align-items:center;gap:8px;margin-top:auto;padding-top:6px}
+.hs-pc-act .hs-textlink{margin-left:auto;color:var(--muted);font-size:14px}
+.hs-postpeople{margin-top:22px;display:flex;flex-direction:column;gap:8px}
+.hs-postpeople h3{margin:0 0 4px}
+.hs-pp{display:flex;align-items:center;gap:10px;background:none;border:0;padding:6px 0;color:inherit;text-align:left;cursor:pointer}
+.hs-pp img{width:38px;height:38px;border-radius:50%;object-fit:cover}.hs-pp b{display:block}.hs-pp small{color:var(--muted)}
+.hs-int-h{margin:22px 0 8px;font-size:16px}
+.hs-int-list{display:flex;flex-wrap:wrap;gap:8px}
+.hs-int-row{display:contents}
+.hs-int-row .hs-tag{cursor:pointer}.hs-int-row .hs-tag small{opacity:.75;margin-left:4px}
+.hs-vibes{flex-basis:100%;display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:10px 0 6px}
+.hs-vibes .chip{padding:6px 12px;font-size:14px}
+.hs-inf{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:10px}
+.hs-inf li{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 14px;border:1px solid var(--line);border-radius:14px;flex-wrap:wrap}
+.hs-inf small{display:block;color:var(--muted);margin-top:2px}
+.hs-inf-lvl{font-size:12px;text-transform:uppercase;letter-spacing:.06em;padding:2px 8px;border-radius:999px;border:1px solid var(--line);color:var(--muted)}
+.hs-inf-lvl.clearly{color:#fff;border-color:color-mix(in srgb,var(--accent) 60%,transparent)}
+.hs-inf-act{display:flex;gap:8px}
