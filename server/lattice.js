@@ -208,7 +208,8 @@ export function rerank(items, { lambda = 0.75, top = 20, floor = 0.35, relatedSl
   if (!items.length) return []
   const lo = Math.min(...items.map(x => x.s)), hi = Math.max(...items.map(x => x.s)), rel = x => hi > lo ? (x.s - lo) / (hi - lo) : 1
   const jac = (a, b) => { if (!a.size || !b.size) return 0; let n = 0; for (const x of a) if (b.has(x)) n++; return n / (a.size + b.size - n) }
-  const pool = items.slice().sort((a, b) => b.s - a.s), out = []
+  const byS = (a, b) => b.s - a.s || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0) // ties broken by id, not by input order (Illusions' review)
+  const pool = items.slice().sort(byS), out = []
   const take = (x, slot) => { out.push({ id: x.id, slot }); pool.splice(pool.indexOf(x), 1) }
   while (pool.length && out.length < top) {
     const i = out.length
@@ -222,12 +223,12 @@ export function rerank(items, { lambda = 0.75, top = 20, floor = 0.35, relatedSl
       const r = rel(x); if (r < floor && out.length) continue
       const red = out.length ? Math.max(...out.map(o => jac(x.sig, items.find(y => y.id === o.id).sig))) : 0
       const v = lambda * r - (1 - lambda) * red
-      if (v > bv) { bv = v; best = x }
+      if (v > bv + 1e-12) { bv = v; best = x }
     }
     if (!best) break
     take(best, 'mmr')
   }
-  for (const x of pool.sort((a, b) => b.s - a.s)) out.push({ id: x.id, slot: 'rest' })
+  for (const x of pool.sort(byS)) out.push({ id: x.id, slot: 'rest' })
   return out
 }
 /** average pairwise Jaccard of the first k (lower = more varied). Used by tests and scripts/recs-eval.mjs */

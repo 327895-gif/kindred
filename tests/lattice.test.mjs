@@ -29,6 +29,16 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) failed+
   const w = L.ppr(g, new Map([['silent hill 3', 1], ['football', 1]])); const tot = [...w.values()].reduce((a, b) => a + b, 0)
   ok(tot <= 1.0001 && tot > 0 && JSON.stringify([...L.ppr(g, new Map([['silent hill 3', 1]]))]) === JSON.stringify([...v]), 'PageRank mass is bounded and the result is deterministic')
   ok(L.ppr(g, new Map()).size === 0, 'no interests = empty vector (no made-up taste)')
+  // Illusions questioned whether ppr() is real Personalized PageRank. It is the series form r = a * sum_h (1-a)^h (P^T)^h s0,
+  // truncated at PARAMS.hops. Check against the classic recurrence r <- a*s0 + (1-a)*P^T r with the same truncation.
+  {
+    const seeds = new Map([['silent hill 3', 1]]), a = L.PARAMS.restart, H = L.PARAMS.hops
+    let r = new Map([['silent hill 3', a]]), walk = new Map([['silent hill 3', 1]])
+    for (let h = 1; h <= H; h++) { const nx = new Map(); for (const [n, m] of walk) { const nb = g.adj.get(n); if (!nb) continue; let sw = 0; for (const e of nb.values()) sw += e.w; for (const [x, e] of nb) nx.set(x, (nx.get(x) || 0) + (1 - a) * m * e.w / sw) } for (const [x, m] of nx) r.set(x, (r.get(x) || 0) + a * m); walk = nx }
+    let power = new Map(); for (let it = 0; it < H + 1; it++) { const nx = new Map([['silent hill 3', a]]); for (const [n, m] of power) { const nb = g.adj.get(n); if (!nb) continue; let sw = 0; for (const e of nb.values()) sw += e.w; for (const [x, e] of nb) nx.set(x, (nx.get(x) || 0) + (1 - a) * m * e.w / sw) } power = nx }
+    const mine = L.ppr(g, seeds, { bridges: true, keep: 1e9 }), maxDiff = Math.max(...[...power].filter(([k]) => mine.has(k)).map(([k, v]) => Math.abs(v - mine.get(k))))
+    ok(maxDiff < 1e-12 && [...power.keys()].every(k => mine.has(k) || power.get(k) < 1e-15), 'ppr() equals classic power-iteration PageRank with restart (same truncation), max difference ' + maxDiff.toExponential(1))
+  }
 }
 
 // ---------------- 2. rarity ----------------
@@ -54,6 +64,7 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) failed+
   ok(mmr[0] === 'a1', 'the single best match still comes first')
   ok(mmr.indexOf('d1') > 4, 'a weak match is not promoted just for being different (relevance floor)')
   ok(new Set(mmr).size === people.length, 'nobody is dropped by re-ranking')
+  ok(JSON.stringify(L.rerank(items.slice().reverse())) === JSON.stringify(L.rerank(items)), 'the order does not depend on the order the server happened to list people in')
   const slots = L.rerank(items); ok(slots[3].slot === 'related' && slots[3].id === 'c1', 'position 4 is reserved for someone linked through the lattice, even if their plain score would have left them out')
 }
 

@@ -16,3 +16,9 @@ Disputed and decided (tie-breaker: owner's vision):
 3. Inferred interests as seeds. Illusions: only if the user enables it. DECIDED: they seed only when "Learn from my activity" is on (the existing opt-in), at 0.6×confidence (cap 0.75), never if marked "Not me".
 4. Storage. Illusions: materialized concepts/aliases/lattice_edges tables with expiry/approval. Claude: rebuild in memory every 5 min from the tables that hold real user input (votes, feedback, profiles, connections); it can't go stale and there's no approval workflow to staff. DECIDED: in-memory lattice; persist only user input. Revisit past ~50k users.
 Also adopted from both: a related-through slot (graph path, no direct overlap) AND a something-different slot (no family overlap): the directive asks for both specific and unexpected people.
+
+## Milestone 2 review (illusions-review-m2.md) resolved
+- PPR "not standard" (Illusions, MED): DISPROVED with a test. ppr() is the series form a*sum_h (1-a)^h (P^T)^h s0, which equals the power-iteration recurrence r <- a*s0 + (1-a)P^T r; tests/lattice.test.mjs checks them equal (max diff 4e-19).
+- Eval NDCG per pair (Illusions, MED): ACCEPTED. Now per person, relevant = all of that person's real connections, DCG/IDCG. (Claude also found the old version left a person's other connections competing.)
+- Rerank ties depend on input order (Illusions, LOW): ACCEPTED. Ties broken by id; test reverses the input.
+- Privacy / abuse: Illusions found them clean.

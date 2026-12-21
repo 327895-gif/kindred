@@ -89,11 +89,18 @@ Built (v15): Moderation page (route #admin, sidebar link only for KINDRED_ADMINS
 - Phone audit (Playwright 390x844, all main pages): 0 sideways overflow, 0 controls without a name.
 - NOT verified: real phones, Safari/Firefox, two real networks (no TURN), the random queue with more than ~4 people at once.
 
+## Verified (v18, 2026-12-21): the Connection Lattice
+- `npm test` = 6 suites, all passing: recs 31, lattice 51 (NEW), safety 69, api 54, live 130, ui 73.
+- `npm run test:video` = video 52 + discovery 18 (NEW, real Chromium): People tab, Not for me, posts -> people, Start a room about this, vibe tags, inferred interests (Add / Not me / Undo), phone overflow. Passed 3+ runs in a row.
+- `npm run recs:eval` on a copy of the real DB: honestly reports "not enough real data" (0 real connections). On a throwaway 40-person population it computes per-person NDCG@10: v18 0.679 vs v16 0.682 (equal, as expected with unlinked clusters).
+- ChatGPT reviewed M2 (.ai-collab/illusions-review-m2.md): 2 points accepted + fixed (per-person NDCG, tie-breaking), 1 disproved with a test (PPR equals power iteration).
+- Directive docs: docs/PROJECT_VISION, CURRENT_ARCHITECTURE, PRODUCT_GAPS, RECOMMENDATION_ENGINE, DESIGN_SYSTEM, DEVELOPMENT_ROADMAP, ARCHITECTURE_DECISIONS, QA_REPORT.
+
 ## AI collaboration (.ai-collab/)
 Owner directive: .ai-collab/DIRECTIVE.md (THE HUMAN CONNECTION PROJECT) + .ai-collab/vision.md. Codex (ChatGPT) runs via .ai-collab/codex-turn.mjs (unsandboxed, git credentials stripped, own branch ai-collab/*). Audits: .ai-collab/claude-findings.md, .ai-collab/illusions-findings.md. Honest note: in v17 Codex agreed the plan and reviewed, but made no code changes in 3 turns (it stopped each time without editing); Claude built and tested v17.
 
 ## NEXT
-0. Milestone 2: the Connection Lattice (directive 2B/2C/5): explicit vs inferred interests with provenance + confidence, user can see/correct/remove inferred ones, concept graph beyond hand-made families, candidate retrieval + diversity re-ranking (no "same type of person" streaks), "not for me" feedback, offline evaluation.
+0. Milestone 3 (proposed, see docs/DEVELOPMENT_ROADMAP.md): launch safety: TURN, image scanning + CSAM hash matching, rate limits on messages/follows/reports, CSP, email verification + password reset.
 1. Owner runs the app with two browsers/devices, reports anything off, then merge `feature/design-pass` into main.
 2. Remaining design pass on other pages (communities, events, messages, settings) in the new style.
 3. Phase 7 features (start with Collections: new tables + `bootstrap` fields + pages in the same style as Communities).

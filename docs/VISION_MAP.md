@@ -10,8 +10,8 @@ Status: DONE = built and tested. PART = exists but thin. TODO = not built.
 | 2 | Larger group rooms, capacity set by host | DONE (v12) | Themed rooms, rules, unlisted + invite link, lobby, host lock/mute-request/remove/end, room chat. SFU needed past ~8 people (CP10) |
 | 3 | Explore: photos, video, writing, music, artwork, external sites, discussions, projects in ONE flexible feed | PART | Masonry feed + inline composer (text/photo/video/link) DONE (v12). Still: audio, multi-attachment, real link previews, reactions (CP3) |
 | 4 | Universal comments, replies, reactions, sharing | PART | Reactions; reply depth; edit/delete comments |
-| 5 | Recommendations quietly learn from voluntary activity | PART | Heuristic only. Needs interest graph, "related subject" links, exploration quota (CP7) |
-| 6 | Never trap people in what they already like; keep introducing unfamiliar corners | TODO | Exploration slots in feed/people/communities; "why this" on demand (CP7) |
+| 5 | Recommendations quietly learn from voluntary activity | DONE (v16+v18) | Connection Lattice (server/lattice.js): PageRank over concepts + vibe tags + good connections, rarity weighting, provenance + confidence; people can see/correct inferred interests. Quality NOT yet measurable: needs 30+ real connections (npm run recs:eval) |
+| 6 | Never trap people in what they already like; keep introducing unfamiliar corners | PART (v17+v18) | People: MMR diversity + "related through" and "something different" slots; random video chat. Still TODO for the Explore feed and communities |
 | 7 | Communities: gather, publish, converse, collaborate, own social environment | PART | Real channels (currently one), roles/mods, rules, banner/theme, community events (CP6) |
 | 8 | Events: online, real-world, meetups, exhibitions via people/communities | PART | Community-hosted events, cover image, calendar export, email reminders (CP8) |
 | 9 | Shared collections (photos, video, music, sites, articles, art), collaborative | TODO | New feature (CP4) |

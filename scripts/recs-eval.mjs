@@ -59,14 +59,21 @@ const metrics = {}
 for (const variant of ['v16', 'v18']) {
   let hits = 0, ndcg = 0, ils = 0, n = 0, lists = 0, newSlots = 0, slots = 0
   const sigOf = id => Lat.signature(byId.get(id).interests)
-  for (const [x, y] of positives) { const r = rankFor(byId.get(x), variant), i = r.indexOf(y); n++; if (i >= 0 && i < 10) { hits++; ndcg += 1 / Math.log2(i + 2) } }
+  // per person (Illusions' review): rank everyone for u once; relevant = ALL of u's real connections; NDCG@10 = DCG/IDCG; averaged over people
+  const posOf = new Map(); for (const [x, y] of positives) (posOf.get(x) || posOf.set(x, new Set()).get(x)).add(y)
+  for (const [x, rel] of posOf) {
+    const r = rankFor(byId.get(x), variant).slice(0, 10); n++
+    let dcg = 0; r.forEach((id, i) => { if (rel.has(id)) dcg += 1 / Math.log2(i + 2) })
+    let idcg = 0; for (let i = 0; i < Math.min(10, rel.size); i++) idcg += 1 / Math.log2(i + 2)
+    if (r.some(id => rel.has(id))) hits++; ndcg += idcg ? dcg / idcg : 0
+  }
   for (const u of users.filter(u => u.interests.length && u.band !== 'unknown')) {
     const r = rankFor(u, variant).slice(0, 10); if (r.length < 2) continue
     ils += Lat.intraListSimilarity(r, sigOf, 10); lists++
     for (const id of r) { slots++; if (NOW - byId.get(id).created < 14 * 86400e3) newSlots++ }
   }
   const newShare = users.filter(u => NOW - u.created < 14 * 86400e3).length / Math.max(1, users.length)
-  metrics[variant] = { 'HitRate@10': n ? hits / n : null, 'NDCG@10': n ? ndcg / n : null, 'intra-list similarity (lower = more varied)': lists ? ils / lists : null, 'new accounts: share of top-10 slots / share of accounts': slots ? `${(newSlots / slots).toFixed(2)} / ${newShare.toFixed(2)}` : null, 'lists measured': lists, 'positives tested': n }
+  metrics[variant] = { 'HitRate@10 (any real connection in top 10)': n ? hits / n : null, 'NDCG@10': n ? ndcg / n : null, 'intra-list similarity (lower = more varied)': lists ? ils / lists : null, 'new accounts: share of top-10 slots / share of accounts': slots ? `${(newSlots / slots).toFixed(2)} / ${newShare.toFixed(2)}` : null, 'lists measured': lists, 'people evaluated': n }
 }
 const fmt = v => v === null ? 'n/a' : typeof v === 'number' ? v.toFixed(3) : v
 console.log('\n' + ['metric', 'v16 flat', 'v18 lattice'].map((h, i) => h.padEnd(i ? 14 : 58)).join(''))
