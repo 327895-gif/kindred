@@ -16,6 +16,35 @@
   const tags = (list, shared) => (list || []).map(t => `<span class="hs-tag ${shared && shared.has(String(t).toLowerCase()) ? 'shared' : ''}">${esc(t)}</span>`).join('')
   const ICON = n => `<svg class="ico"><use href="#i-${n}"/></svg>`
 
+  // ======================= NEARBY (town/city + country) =======================
+  // CLUE: location is typed by the user in Edit profile (no GPS, no IP lookup). The server only sends other people's
+  //       city/country at the level they chose to share. Filters compare normalised text: "Leeds" == "leeds " == "Léeds".
+  const COUNTRY_CODES = 'AF AX AL DZ AS AD AO AI AG AR AM AW AU AT AZ BS BH BD BB BY BE BZ BJ BM BT BO BA BW BR BN BG BF BI CV KH CM CA KY CF TD CL CN CO KM CG CD CK CR CI HR CU CW CY CZ DK DJ DM DO EC EG SV GQ ER EE SZ ET FO FJ FI FR GF PF GA GM GE DE GH GI GR GL GD GP GU GT GG GN GW GY HT HN HK HU IS IN ID IR IQ IE IM IL IT JM JP JE JO KZ KE KI XK KW KG LA LV LB LS LR LY LI LT LU MO MG MW MY MV ML MT MH MQ MR MU YT MX FM MD MC MN ME MS MA MZ MM NA NR NP NL NC NZ NI NE NG NU MK MP NO OM PK PW PS PA PG PY PE PH PL PT PR QA RE RO RU RW BL KN LC MF PM VC WS SM ST SA SN RS SC SL SG SX SK SI SB SO ZA KR SS ES LK SD SR SE CH SY TW TJ TZ TH TL TG TO TT TN TR TM TC TV UG UA AE GB US UY UZ VU VA VE VN VG VI WF EH YE ZM ZW'.split(' ')
+  let regionNames = null; try { regionNames = new Intl.DisplayNames(['en'], { type: 'region' }) } catch {}
+  const countryName = c => { try { return (regionNames && regionNames.of(c)) || c } catch { return c } }
+  const COUNTRIES = COUNTRY_CODES.map(c => [c, countryName(c)]).sort((a, b) => a[1].localeCompare(b[1]))
+  const flag = c => /^[A-Z]{2}$/.test(c || '') ? String.fromCodePoint(...[...c].map(ch => 127397 + ch.charCodeAt(0))) : ''
+  const norm = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
+  let place = 'anywhere' // anywhere | country | city   (session only)
+  const myPlace = () => ({ city: me().city || '', country: me().country || '' })
+  const placeOf = uid => { const p = uid === me().id ? myPlace() : (personById(uid) || {}); return { city: p.city || '', country: p.country || '' } }
+  window.hsPlaceOk = uid => {
+    if (place === 'anywhere') return true
+    const m = myPlace(), o = placeOf(uid)
+    if (!m.country || o.country !== m.country) return false
+    return place === 'country' || (!!o.city && norm(o.city) === norm(m.city))
+  }
+  const placeLabel = () => place === 'city' ? myPlace().city : place === 'country' ? countryName(myPlace().country) : 'anywhere'
+  window.hsPlaceLabel = () => place === 'anywhere' ? '' : placeLabel()
+  const placeText = p => [p.city, p.country ? countryName(p.country) : ''].filter(Boolean).join(', ')
+  const placeLine = p => { const t = placeText(p); return t ? `<span class="hs-place">${flag(p.country)} ${esc(t)}</span>` : '' }
+  function placeChips() {
+    const m = myPlace()
+    if (!m.country) return `<span class="hs-chipsep"></span><button class="chip" data-hs="place-setup">📍 Set your location to see who's nearby</button>`
+    const c = (id, label) => `<button class="chip ${place === id ? 'active' : ''}" data-hs="place" data-p="${id}">${label}</button>`
+    return `<span class="hs-chipsep"></span>${c('anywhere', '🌍 Anywhere')}${c('country', `${flag(m.country)} ${esc(countryName(m.country))}`)}${m.city ? c('city', `📍 ${esc(m.city)}`) : '<button class="chip" data-hs="place-setup">📍 Add your town</button>'}`
+  }
+
   // ======================= HOME =======================
   const ACCEPT_NOTE = { shared: 'Taking requests from people with shared interests', following: 'Taking requests from people they follow' }
   function liveCard(p) {
@@ -28,6 +57,7 @@
       <div class="hs-person-body">
         <img class="hs-person-av" src="${p.avatarUrl || img('avatar:' + p.userId, p.name)}" alt="">
         <h3>${esc(p.name)}<small>@${esc(p.userId)}</small></h3>
+        ${placeLine(prof)}
         ${p.headline ? `<p class="hs-headline">${esc(p.headline)}</p>` : ''}
         ${p.about ? `<p class="hs-about">${esc(p.about)}</p>` : ''}
         <div class="hs-tags">${tags(topics, mine)}</div>
@@ -37,6 +67,7 @@
   }
   const roomOcc = r => typeof r.occupancy === 'string' ? Number((r.occupancy.match(/^\s*(\d+)/) || [])[1] || 0) : Number(r.occupancy || 0)
   const TYPE_LABEL = { one: 'One-to-one', small: 'Small group', large: 'Large room' }
+  const PEOPLE_ICO = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3"/><path d="M3 20c0-4 3-6 6-6s6 2 6 6M16 5a3 3 0 0 1 0 6M18 14c2 1 3 3 3 6"/></svg>'
   const joinsText = n => !n ? '' : `${n} ${n === 1 ? 'person has' : 'people have'} joined`
   function roomCoverSrc(r) {
     if (r.coverKind === 'image' && r.coverUrl) return r.coverUrl
@@ -57,7 +88,7 @@
       </button>
       <div class="hs-rmeta"><button class="hs-rhost" data-person="${esc(r.hostId || '')}" aria-label="${esc(r.host || '')}"><img src="${img('avatar:' + r.hostId, r.host)}" alt=""></button>
         <div><h3 data-room="${esc(r.id)}">${esc(r.name)}</h3><p>${esc(r.host || '')}${r.hostId ? ` <span>@${esc(r.hostId)}</span>` : ''}</p>
-        ${r.joins != null || (r.tags || []).length ? `<p class="hs-rsub">${[joinsText(r.joins), ...(r.tags || []).slice(0, 3).map(t => '#' + esc(t))].filter(Boolean).join(' · ')}</p>` : ''}</div></div></article>`
+        ${r.joins || (r.tags || []).length ? `<div class="hs-rsub">${r.joins ? `<span class="hs-joins" title="${esc(joinsText(r.joins))}">${PEOPLE_ICO}${r.joins} joined</span>` : ''}${(r.tags || []).slice(0, 3).map(t => `<span class="hs-rtag">#${esc(t)}</span>`).join('')}</div>` : ''}</div></div></article>`
   }
   window.roomCard = themedRoomCard
   function heroFaces(list) {
@@ -69,22 +100,18 @@
   window.homePage = function () {
     const S = L(), live = S.people || [], rooms = openRooms.slice()
     const fb = (id, label) => `<button class="chip ${homeFilter === id ? 'active' : ''}" data-homefilter="${id}">${label}</button>`
-    const filterBar = `<div class="top-chipbar">${fb('for-you', 'For you')}${fb('similar', 'Similar interests')}${fb('related', 'Related interests')}${fb('new', 'New people')}<button class="chip" data-action="open-filters">${ICON('filter').replace('class="ico"', 'class="ico" style="width:15px;height:15px;vertical-align:middle;margin-right:6px"')}Filters</button></div>`
+    const filterBar = `<div class="top-chipbar">${fb('for-you', 'For you')}${fb('similar', 'Similar interests')}${fb('related', 'Related interests')}${fb('new', 'New people')}<button class="chip" data-action="open-filters">${ICON('filter').replace('class="ico"', 'class="ico" style="width:15px;height:15px;vertical-align:middle;margin-right:6px"')}Filters</button>${placeChips()}</div>`
     const goLive = S.live
-      ? `<button class="button primary hs-btn-xl" data-live="dock">You're live${S.queue.length ? ` · ${plural(S.queue.length, 'request', 'requests')}` : ''}</button><button class="button hs-btn-xl" data-live="stop">Stop being live</button>`
-      : `<button class="button primary hs-btn-xl" data-live="studio">Go live</button>`
-    const hero = `<section class="hs-hero"><div><span class="hs-kicker ${S.live ? 'on' : ''}"><i></i>${S.live ? 'You are live' : S.connected ? plural(live.length, 'person', 'people') + ' around right now' : 'Connecting'}</span>
-      <h1>Who's around<br>right now</h1>
-      <p>Meet someone one-on-one, or drop into a room. Nobody can see or hear you until you go live, and you choose who can send you requests.</p>
-      <div class="hs-hero-cta">${goLive}<button class="button hs-btn-xl" data-go="create-room">Start a room</button></div></div>
-      <div class="hs-faces">${heroFaces(live)}</div></section>`
+      ? `<button class="button primary" data-live="dock">● You're live${S.queue.length ? ` · ${plural(S.queue.length, 'request', 'requests')}` : ''}</button><button class="button" data-live="stop">Stop</button>`
+      : `<button class="button primary" data-live="studio">Go live</button>`
+    const bar = `<div class="hs-homebar"><span class="hs-kicker ${S.live ? 'on' : ''}"><i></i>${S.live ? 'You are live' : S.connected ? plural(live.length, 'person', 'people') + ' live' : 'Connecting'}</span><div class="hs-homebar-r">${goLive}<button class="button" data-go="create-room">Start a room</button></div></div>`
     let peopleHtml = window.liveGrid ? window.liveGrid() : ''
     const sizeFilter = homeRoomFilter === 'small' ? r => r.capacity >= 3 && r.capacity <= 6 : homeRoomFilter === 'large' ? r => r.capacity >= 7 : () => true
-    const roomList = rooms.filter(sizeFilter).sort((a, b) => roomOcc(b) - roomOcc(a))
-    const peopleSec = homeRoomFilter === 'one' ? `<section class="hs-section"><div class="hs-section-head"><div><h2>Live now</h2><p>One-to-one video. Two people, nobody watching.</p></div></div>${peopleHtml}</section>` : ''
-    const roomSec = `<section class="hs-section"><div class="hs-section-head"><div><h2>${homeRoomFilter === 'one' ? 'Open rooms' : homeRoomFilter === 'small' ? 'Small group rooms' : 'Large rooms'}</h2><p>Hosts set the theme, the rules and how many people fit. Counts are people inside, not viewers.</p></div><button class="button small" data-go="create-room">＋ Create a room</button></div>
-      ${roomList.length ? `<div class="hs-rgrid">${roomList.map(themedRoomCard).join('')}</div>` : '<div class="hs-empty"><strong>No rooms open</strong>Start one and invite people in. You join it as the host straight away.</div>'}</section>`
-    return `<section class="page active">${hero}${filterBar}${peopleSec}${roomSec}</section>${footer()}`
+    const roomList = rooms.filter(sizeFilter).filter(r => window.hsPlaceOk(r.hostId)).sort((a, b) => roomOcc(b) - roomOcc(a))
+    const peopleSec = homeRoomFilter === 'one' ? `<section class="hs-section"><div class="hs-section-head"><div><h2>Live now${place !== 'anywhere' ? ` <small class="hs-in">in ${esc(placeLabel())}</small>` : ''}</h2></div></div>${peopleHtml}</section>` : ''
+    const roomSec = `<section class="hs-section"><div class="hs-section-head"><div><h2>${homeRoomFilter === 'one' ? 'Open rooms' : homeRoomFilter === 'small' ? 'Small group rooms' : 'Large rooms'}${place !== 'anywhere' ? ` <small class="hs-in">in ${esc(placeLabel())}</small>` : ''}</h2></div></div>
+      ${roomList.length ? `<div class="hs-rgrid">${roomList.map(themedRoomCard).join('')}</div>` : `<div class="hs-empty"><strong>No rooms open${place !== 'anywhere' ? ' in ' + esc(placeLabel()) : ''}</strong>Start one and invite people in. You join it as the host straight away.</div>`}</section>`
+    return `<section class="page active">${bar}${filterBar}${peopleSec}${roomSec}</section>${footer()}`
   }
   // live.js calls this for the grid; it supplies ranking + empty states, we supply the card
   window.hsLiveCard = liveCard
@@ -119,6 +146,7 @@
   window.explorePage = function () {
     let posts = basePosts.slice()
     if (exploreTab === 'following') posts = posts.filter(p => state.following.includes(p.author) || p.own)
+    posts = posts.filter(p => window.hsPlaceOk(p.author))
     if (exploreTab === 'new') posts.sort((a, b) => 0) // server already sends newest first
     if (exploreTab === 'for-you' && state.settings.learnFromKindred) {
       // CLUE: "for you" = gentle boost from things you chose to engage with; never filters anything out.
@@ -128,8 +156,8 @@
     const tab = (id, label) => `<button class="${exploreTab === id ? 'active' : ''}" data-exploretab="${id}">${label}</button>`
     return `<div class="page active">${pageHead('Explore', 'Things people are making, sharing, collecting and talking about.')}
       ${composer()}
-      <div class="feed-toolbar"><div class="feed-tabs">${tab('for-you', 'For you')}${tab('following', 'Following')}${tab('new', 'Recent')}</div><span style="font-size:14px;color:var(--muted)">${plural(posts.length, 'post', 'posts')}</span></div>
-      ${posts.length ? `<div class="hs-masonry">${posts.map(masonryCard).join('')}</div>` : `<div class="hs-empty"><strong>${exploreTab === 'following' ? 'Nothing from people you follow yet' : 'Nothing here yet'}</strong>${exploreTab === 'following' ? 'Follow people from their profile to see their posts here.' : 'Be the first to share something: writing, a photo, a video or a link.'}</div>`}
+      <div class="feed-toolbar"><div class="feed-tabs">${tab('for-you', 'For you')}${tab('following', 'Following')}${tab('new', 'Recent')}</div><div class="hs-placebar">${placeChips().replace('<span class="hs-chipsep"></span>', '')}</div></div>
+      ${posts.length ? `<div class="hs-masonry">${posts.map(masonryCard).join('')}</div>` : `<div class="hs-empty"><strong>${exploreTab === 'following' ? 'Nothing from people you follow yet' : place !== 'anywhere' ? 'Nothing from ' + esc(placeLabel()) + ' yet' : 'Nothing here yet'}</strong>${exploreTab === 'following' ? 'Follow people from their profile to see their posts here.' : 'Be the first to share something: writing, a photo, a video or a link.'}</div>`}
     </div>${footer()}`
   }
   window.savedPage = function () {
@@ -156,7 +184,7 @@
   function profileShell({ p, accent, actions, stats, aside, main, live }) {
     return `<div class="page active hs-profile" style="--pa:${esc(accent || 'var(--accent)')}">
       <div class="hs-cover"><img src="${img('banner:' + p.id)}" alt=""></div>
-      <div class="hs-phead"><img src="${img('avatar:' + p.id, p.name)}" alt=""><div class="hs-phead-main">${live ? '<span class="hs-live-badge"><i></i>Live now</span>' : ''}<h1>${esc(p.name)}</h1><p class="handle">@${esc(String(p.handle || p.id).replace('@', ''))}</p></div>${actions}</div>
+      <div class="hs-phead"><img src="${img('avatar:' + p.id, p.name)}" alt=""><div class="hs-phead-main">${live ? '<span class="hs-live-badge"><i></i>Live now</span>' : ''}<h1>${esc(p.name)}</h1><p class="handle">@${esc(String(p.handle || p.id).replace('@', ''))}${placeText(p) ? ` · ${placeLine(p)}` : ''}</p></div>${actions}</div>
       <div class="hs-pstats">${stats}</div>
       <div class="hs-pgrid"><aside>${aside}</aside><div>${main}</div></div></div>${footer()}`
   }
@@ -172,7 +200,7 @@
       ${comms.length ? `<div class="hs-pcard"><h3>Communities</h3>${comms.map(c => `<button class="side-community" data-community="${esc(c.id)}"><img src="${img(c.img)}" alt=""><span>${esc(c.name)}</span></button>`).join('')}</div>` : ''}
       <button class="button small" data-go="settings-connections">Connected accounts</button>`
     const stats = `<span><b>${state.followers || 0}</b>followers</span><span><b>${state.following.length}</b>following</span><span><b>${state.joined.length}</b>${state.joined.length === 1 ? 'community' : 'communities'}</span><span><b>${mine.length}</b>${mine.length === 1 ? 'post' : 'posts'}</span>`
-    return profileShell({ p, accent: p.accent, live: L().live, actions: '<div class="hs-pactions"><button class="button primary" data-go="edit-profile">Edit profile</button></div>', stats, aside, main })
+    return profileShell({ p, accent: p.accent, live: L().live, actions: '<div class="hs-pactions"><button class="button primary" data-go="edit-profile">Edit profile</button><button class="button" data-go="settings">Settings</button><button class="button k-danger" data-k="logout">Log out</button></div>', stats, aside, main })
   }
   window.personPage = function () {
     const p = personById(params.id) || { id: params.id || '', name: 'Unknown person', handle: '', about: 'This account is not available.', interests: [], communityIds: [] }
@@ -278,12 +306,13 @@
     currentRoom = r
     const occ = roomOcc(r), isHost = r.hostId === me().id, full = occ >= r.capacity
     const cover = roomCoverSrc(r), pct = Math.min(100, Math.round(occ / r.capacity * 100))
-    const seats = `<div class="hs-rcap hs-rcap-lg"><span class="hs-rcap-text"><b>${occ}</b> / ${r.capacity} spots taken${r.joins != null ? ' · ' + joinsText(r.joins) : ''}</span><span class="hs-rcap-bar"><i style="width:${pct}%"></i></span></div>`
+    const seats = `<div class="hs-rcap hs-rcap-lg"><span class="hs-rcap-text"><b>${occ}</b> / ${r.capacity} spots taken</span><span class="hs-rcap-bar"><i style="width:${pct}%"></i></span></div>`
     return `<div class="page active"><div class="breadcrumb" style="margin-top:14px"><button data-go="home">Home</button> / <span>${esc(r.name)}</span></div>
       <section class="hs-room-hero" style="--t:${esc(r.theme)}"><div>
         <span class="hs-kicker"><i></i>${r.type === 'one' ? 'One-to-one room' : r.type === 'small' ? 'Small group room' : 'Large room'}${r.visibility === 'unlisted' ? ' · Unlisted' : ''}${r.locked ? ' · Locked' : ''}</span>
         <h1>${esc(r.name)}</h1>${r.description ? `<p>${esc(r.description)}</p>` : ''}
         ${(r.tags || []).length ? `<div class="hs-tags">${tags(r.tags)}</div>` : ''}${seats}
+        ${r.joins ? `<div class="hs-joins hs-joins-lg">${PEOPLE_ICO}${esc(joinsText(r.joins))}</div>` : ''}
         <button class="hs-room-host" data-person="${esc(r.hostId)}"><img src="${img('avatar:' + r.hostId, r.host)}" alt=""><span>Hosted by <b>${esc(r.host)}</b>${isHost ? ' (you)' : ''}</span></button>
       </div><div class="hs-room-actions">${cover ? `<img class="hs-room-cover" src="${esc(cover)}" alt="Room cover">` : ''}
         <button class="button primary hs-btn-xl" data-action="join-room" data-id="${esc(r.id)}" ${full || (r.locked && !isHost) ? 'disabled' : ''}>${full ? 'Room is full' : r.locked && !isHost ? 'Locked by the host' : isHost ? 'Join as host' : 'Join room'}</button>
@@ -332,11 +361,26 @@
             : ed.mode === 'gradient' ? `<div class="hs-swatches"><label class="hs-fine" style="margin:0">From <input type="color" data-hs-in="a" value="${ed.a}"></label><label class="hs-fine" style="margin:0">To <input type="color" data-hs-in="b" value="${ed.b}"></label><label class="hs-fine" style="margin:0;display:flex;gap:8px;align-items:center">Angle <input type="range" min="0" max="360" step="5" data-hs-in="angle" value="${ed.angle}"></label></div>`
             : ed.mode === 'color' ? `<div class="hs-swatches"><label class="hs-fine" style="margin:0">Colour <input type="color" data-hs-in="a" value="${ed.a}"></label></div>` : '<p class="form-help">A soft gradient generated from your handle.</p>'}</div></div>
         <div class="form-field"><label>Profile accent colour</label><div class="hs-swatches">${acc}<input type="color" data-hs-in="accent" value="${ed.accent || '#b8a0f2'}" title="Pick any colour"><button type="button" class="button small subtle" data-hs="accent" data-c="">Use site accent</button></div><div class="form-help">Used for your avatar ring, buttons and tags on your profile.</div></div>
+        <div class="form-field" id="hsLocation"><label>Location <span class="hs-fine">(optional, for the nearby filters)</span></label>
+          <div class="hs-locrow"><select id="editCountry" class="setting-field"><option value="">No country</option>${COUNTRIES.map(([c, n]) => `<option value="${c}" ${me().country === c ? 'selected' : ''}>${flag(c)} ${esc(n)}</option>`).join('')}</select>
+          <input id="editCity" class="setting-field" maxlength="60" list="hsCityList" placeholder="Town or city" value="${esc(me().city || '')}" autocomplete="address-level2"><datalist id="hsCityList">${cityOptions(me().country)}</datalist></div>
+          <div class="hs-studio-right" style="gap:8px;margin-top:6px">${[['city', 'Town or city and country', 'People can find you with the town/city and country filters'], ['country', 'Country only', 'Your town stays private; you appear only in the country filter'], ['none', "Don't share", 'Nobody sees your location. You can still filter by it yourself']].map(([v, t, d]) => `<label class="hs-radio"><input type="radio" name="editLocShare" value="${v}" ${(me().locShare || 'none') === v ? 'checked' : ''}><b>${t}</b><small>${d}</small></label>`).join('')}</div>
+          <div class="form-help">Typed by you. hellosame never uses GPS or your IP address for this.</div></div>
         <div class="form-field"><label for="editName">Display name</label><input id="editName" value="${esc(p.name)}" required maxlength="40"></div>
         <div class="form-field"><label for="editBio">About</label><textarea id="editBio" maxlength="600">${esc(p.bio)}</textarea></div>
         <div class="form-field"><label for="editInterests">Interests, separated by commas</label><input id="editInterests" class="setting-field" value="${esc((p.interests || []).join(', '))}"></div>
         <button class="button primary hs-btn-xl">Save profile</button> <button type="button" class="button" data-go="profile">Cancel</button>
       </form><aside class="hs-preview-sticky"><p class="hs-fine" style="margin:0 0 10px">Preview</p><div class="hs-preview-card" id="hsProfilePreview"></div></aside></div></div>${footer()}`
+  }
+  // towns other people already use in that country, so "Leeds" doesn't become "leeds" and "Leeds UK"
+  const cityOptions = c => [...new Set(people.filter(p => p.country === c && p.city).map(p => p.city.trim()))].sort().map(x => `<option value="${esc(x)}">`).join('')
+  window.hsLocation = function () {
+    const el = document.getElementById('editCountry'); if (!el) return null
+    const country = el.value, city = (document.getElementById('editCity')?.value || '').trim(), share = document.querySelector('input[name=editLocShare]:checked')?.value || 'none'
+    if (country === (me().country || '') && city === (me().city || '') && share === (me().locShare || 'none')) return null
+    if (share !== 'none' && !country) throw new Error('Choose a country, or pick "Don\u2019t share".')
+    if (share === 'city' && !city) throw new Error('Type your town or city, or share only your country.')
+    return { country, city, share }
   }
   window.hsAppearance = async function () {
     if (!ed || !ed.changed) return null
@@ -348,7 +392,13 @@
     ed = null
     return out
   }
-  const reEditor = () => { const keep = { n: document.getElementById('editName')?.value, b: document.getElementById('editBio')?.value, i: document.getElementById('editInterests')?.value }; render(); if (keep.n !== undefined) { document.getElementById('editName').value = keep.n; document.getElementById('editBio').value = keep.b; document.getElementById('editInterests').value = keep.i } }
+  const reEditor = () => {
+    const ids = ['editName', 'editBio', 'editInterests', 'editCountry', 'editCity'], keep = Object.fromEntries(ids.map(id => [id, document.getElementById(id)?.value]))
+    const share = document.querySelector('input[name=editLocShare]:checked')?.value
+    render()
+    for (const id of ids) { const el = document.getElementById(id); if (el && keep[id] !== undefined) el.value = keep[id] }
+    if (share) { const r = document.querySelector(`input[name=editLocShare][value=${share}]`); if (r) r.checked = true }
+  }
 
   // ======================= clicks / forms for data-hs =======================
   document.addEventListener('click', e => {
@@ -356,6 +406,8 @@
     const a = b.dataset.hs
     if (a === 'ptab') { e.preventDefault(); go('profile', { tab: b.dataset.tab }) }
     else if (a === 'room-theme') { e.preventDefault(); document.getElementById('roomTheme').value = b.dataset.c; document.getElementById('roomThemePick').value = b.dataset.c; document.querySelectorAll('[data-hs="room-theme"]').forEach(x => x.classList.toggle('on', x === b)); drawRoomPreview() }
+    else if (a === 'place') { e.preventDefault(); place = b.dataset.p; render() }
+    else if (a === 'place-setup') { e.preventDefault(); go('edit-profile', { focus: 'location' }) }
     else if (a === 'cover-mode') { e.preventDefault(); cov.mode = b.dataset.m; drawCoverBox() }
     else if (a === 'cover-retake') { e.preventDefault(); cov.data = null; cov.existing = ''; drawCoverBox() }
     else if (a === 'cover-snap') {
@@ -378,6 +430,7 @@
   })
   document.addEventListener('change', async e => {
     const t = e.target
+    if (t.id === 'editCountry') { const dl = document.getElementById('hsCityList'); if (dl) dl.innerHTML = cityOptions(t.value) }
     if (t.closest && t.closest('#newRoomForm')) drawRoomPreview()
     if (t.dataset && t.dataset.hsFile === 'cover' && cov) {
       const f = t.files[0]; if (!f) return
@@ -419,7 +472,7 @@
 
   // after every render: fill live previews on the editor pages
   const _render = window.render
-  window.render = function () { _render(); try { if (route === 'create-room') drawCoverBox(); else { stopCoverCam(); if (cov) cov = null } if (route === 'edit-profile') drawProfilePreview() } catch (e) { console.error('hs afterRender', e) } }
+  window.render = function () { _render(); try { if (route === 'create-room') drawCoverBox(); else { stopCoverCam(); if (cov) cov = null } if (route === 'edit-profile') { drawProfilePreview(); if (params.focus === 'location') document.getElementById('hsLocation')?.scrollIntoView({ block: 'center' }) } } catch (e) { console.error('hs afterRender', e) } }
 
   if (K.ready) render()
 })()

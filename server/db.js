@@ -99,3 +99,7 @@ addCol('rooms', 'cover', "TEXT NOT NULL DEFAULT ''")
 addCol('rooms', 'cover_kind', "TEXT NOT NULL DEFAULT 'theme'")
 addCol('rooms', 'show_joins', 'INTEGER NOT NULL DEFAULT 1')
 db.exec('CREATE TABLE IF NOT EXISTS room_joins(room_id TEXT NOT NULL, user_id TEXT NOT NULL, PRIMARY KEY(room_id, user_id))')
+// v14: optional, user-entered location for the "nearby" filters (town/city + country). loc_share: city | country | none
+addCol('users', 'city', "TEXT NOT NULL DEFAULT ''")
+addCol('users', 'country', "TEXT NOT NULL DEFAULT ''")
+addCol('users', 'loc_share', "TEXT NOT NULL DEFAULT 'none'")

@@ -540,6 +540,7 @@
     if (homeFilter === 'similar') list = list.filter(p => overlap(p) > 0)
     else if (homeFilter === 'related') list = list.filter(p => overlap(p) === 0 && related(p))
     else if (homeFilter === 'new') list = list.filter(p => Date.now() - p.created < 14 * DAY)
+    if (window.hsPlaceOk) list = list.filter(p => window.hsPlaceOk(p.userId))
     if (homeInterestFilter.length) list = list.filter(p => homeInterestFilter.some(t => tagsOf(p).some(i => String(i).toLowerCase() === t.toLowerCase())))
     const learn = state.settings.learnFromKindred
     const score = p => overlap(p) * 2 + (learn ? tagsOf(p).reduce((s, i) => s + (state.interestSignals?.[i] || 0), 0) / 5 : 0)
@@ -551,7 +552,7 @@
     if (!S.wsOpen) return note('Connecting…', 'Connecting to hellosame\u2026')
     if (!S.livePeople.length) return note('Nobody is live right now', `People appear here when they turn on their camera and go live.${S.live ? ' You are live, so others can find you.' : ' Go live and you could be the first person someone meets today.'}`)
     const list = rankedPeople()
-    if (!list.length) return note('No matches', 'Nobody live matches these filters right now.')
+    if (!list.length) { const pl = window.hsPlaceLabel ? window.hsPlaceLabel() : ''; return note(pl ? `Nobody live in ${esc(pl)} right now` : 'No matches', pl ? 'Try a wider area, or go live and be the first person here.' : 'Nobody live matches these filters right now.') }
     return `<div class="hs-people">${list.map(p => window.hsLiveCard ? window.hsLiveCard(p) : `<article class="person-card"><h3>${esc(p.name)}</h3><span>Live now</span><button data-live="meet" data-id="${esc(p.id)}">Meet</button></article>`).join('')}</div>`
   }
 })()

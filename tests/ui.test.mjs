@@ -129,6 +129,18 @@ try {
   ok(G('state').settings.allowMessages === false, 'settings toggle changes local state')
   await goto('edit-profile'); setv('#editName', 'Ana B'); setv('#editInterests', 'Music, Film, Gardening'); submit($('#editProfileForm'))
   ok(await until(() => G('route') === 'profile' && /Ana B/.test(text()) && /Gardening/.test(text())), 'profile edit persists and shows')
+  // nearby: Ana sets her town; Ben is in another country
+  await ben('PATCH', '/api/me/location', { country: 'FR', city: 'Lyon', share: 'city' })
+  await goto('edit-profile'); setv('#editCountry', 'GB'); $('#editCountry').dispatchEvent(new w.Event('change', { bubbles: true })); setv('#editCity', 'Leeds')
+  $('input[name=editLocShare][value=city]').checked = true; submit($('#editProfileForm'))
+  ok(await until(() => G('route') === 'profile' && /Leeds/.test(text()) && /United Kingdom/.test(text())), 'location saved from Edit profile and shown on the profile')
+  ok(!!$('[data-k="logout"]') && /Log out/.test(text()), 'the profile page has a Log out button')
+  await goto('explore')
+  ok(await until(() => /Four track experiments/.test(text()) && !!$('[data-hs="place"][data-p="city"]')), 'Explore shows Anywhere / country / town chips once a location is set')
+  click($('[data-hs="place"][data-p="city"]'))
+  ok(await until(() => !/Four track experiments/.test(text()) && /My first post/.test(text())), 'filtering to Leeds hides Ben\u2019s post (Lyon) and keeps Ana\u2019s own')
+  click($('[data-hs="place"][data-p="anywhere"]'))
+  ok(await until(() => /Four track experiments/.test(text())), 'Anywhere shows everything again')
   await goto('settings-appearance'); setv('#accentColor', '#84c7df'); $('#accentColor').dispatchEvent(new w.Event('change', { bubbles: true })); await wait(250)
 
   // block flow

@@ -290,8 +290,10 @@
       await refresh(false); go('event-detail', { id: r.id })
     },
     async editProfileForm() {
+      const loc = window.hsLocation ? window.hsLocation() : null // validates before anything is saved
       await mut('PATCH', '/api/me', { name: val('#editName'), bio: $('#editBio').value, interests: $('#editInterests').value.split(',').map(x => x.trim()).filter(Boolean) })
       // CLUE: avatar/banner/accent come from the editor in public/hs.js (null when nothing changed)
+      if (loc) await mut('PATCH', '/api/me/location', loc)
       const look = window.hsAppearance ? await window.hsAppearance() : null
       if (look) await mut('PATCH', '/api/me/appearance', look)
       await refresh(false); go('profile')

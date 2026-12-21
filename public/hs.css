@@ -354,3 +354,23 @@ body.hs-noscroll{overflow:hidden}
 .hs-room-host img{width:46px;height:46px;border-radius:50%;object-fit:cover;box-shadow:0 0 0 2px var(--t)}
 .hs-room-hero{grid-template-columns:minmax(0,1fr) 340px}
 .form-field label.option{display:flex;margin:0}
+
+/* ---------- v14: slim Home bar, nearby chips, location, join pill ---------- */
+.hs-homebar{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;padding:20px 0 4px}
+.hs-homebar .hs-kicker{font-size:15px}
+.hs-homebar-r{display:flex;gap:10px;flex-wrap:wrap}
+.hs-chipsep{width:1px;align-self:stretch;background:#ffffff22;margin:4px 6px;flex:none}
+.hs-in{font:400 18px var(--sans);color:var(--muted);margin-left:6px}
+.hs-place{font-size:14px;color:#cfcac4;white-space:nowrap}
+.hs-person .hs-place{margin-top:-4px}
+.hs-placebar{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+.hs-placebar .chip{padding:7px 13px;font-size:14px}
+.hs-locrow{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px}
+.hs-locrow .setting-field{margin:0;max-width:none}
+@media(max-width:700px){.hs-locrow{grid-template-columns:1fr}}
+.hs-rmeta .hs-rsub{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:8px}
+.hs-joins{display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:600;color:#fff;background:color-mix(in srgb,var(--t,var(--accent)) 28%,#1c1c1f);border:1px solid color-mix(in srgb,var(--t,var(--accent)) 45%,transparent);border-radius:999px;padding:4px 10px 4px 8px;white-space:nowrap}
+.hs-joins svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}
+.hs-joins-lg{font-size:15px;padding:7px 14px 7px 11px;margin-top:16px}
+.hs-joins-lg svg{width:18px;height:18px}
+.hs-rtag{font-size:13px;color:var(--muted);background:#ffffff0d;border-radius:999px;padding:4px 9px}

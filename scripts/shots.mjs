@@ -30,6 +30,9 @@ try {
   await A.evaluate(async ([av, bn]) => { await K.api('PATCH', '/api/me', { name: 'Mira Okafor', bio: 'I shoot 35mm on long walks and cook too much on Sundays.', interests: ['Film photography', 'Jazz', 'Cooking'] }); await K.api('PATCH', '/api/me/appearance', { avatar: av, banner: bn, profileAccent: '#e0a458' }) }, [await art(A, 400, 400, '#e0a458', '#4b2a58'), await art(A, 1600, 500, '#2b4a6f', '#e0a458')])
   await B.evaluate(async av => { await K.api('PATCH', '/api/me/appearance', { avatar: av, bannerStyle: { type: 'gradient', a: '#4fb3a9', b: '#1d2b53', angle: 120 }, profileAccent: '#4fb3a9' }) }, await art(B, 400, 400, '#4fb3a9', '#1d2b53'))
   await C.evaluate(async () => { await K.api('PATCH', '/api/me/appearance', { bannerStyle: { type: 'color', a: '#7a3b4f' } }) })
+  await A.evaluate(() => K.api('PATCH', '/api/me/location', { country: 'GB', city: 'Leeds', share: 'city' }))
+  await B.evaluate(() => K.api('PATCH', '/api/me/location', { country: 'GB', city: 'Leeds', share: 'city' }))
+  await C.evaluate(() => K.api('PATCH', '/api/me/location', { country: 'GB', city: 'Manchester', share: 'city' }))
   const photo = await art(B, 1200, 1500, '#1d2b53', '#c46a4a')
   await B.evaluate(async ph => { await K.api('POST', '/api/posts', { title: 'Night shift at the bouldering gym', body: 'Empty walls, one playlist on loop.', media: ph }); await K.api('POST', '/api/posts', { title: 'Patch notes for a broken synth', body: 'Replaced two capacitors and now it only plays in D minor. I think I prefer it.' }) }, photo)
   await C.evaluate(async () => { await K.api('POST', '/api/posts', { body: 'Planted garlic in November like the old man next door said. We will see who was right.' }); await K.api('POST', '/api/posts', { title: 'A poem a day archive', body: 'Where I keep these.', link: 'https://example.org/poems' }) })
@@ -70,6 +73,9 @@ try {
   }
   if (await A.$('[data-live="room-leave"]')) { await A.click('[data-live="room-leave"]'); await wait(400) }
   await A.evaluate(() => go('home')); await wait(600); await A.screenshot({ path: path.join(OUT, '16-home-rooms.png'), fullPage: true }); console.log('shot 16-home-rooms (full page)')
+  await A.evaluate(() => K.refresh()); await wait(300); await A.click('[data-hs="place"][data-p="city"]'); await wait(500)
+  await A.screenshot({ path: path.join(OUT, '17-home-leeds.png'), fullPage: true }); console.log('shot 17-home-leeds')
+  await A.evaluate(() => go('profile')); await shot(A, '18-profile-logout')
   await A.evaluate(() => go('edit-profile')); await wait(400); await shot(A, '15-edit-profile')
 } catch (e) { console.error('SHOTS CRASH', e) }
 console.log(errs.length ? 'PAGE ERRORS:\n' + errs.join('\n') : 'no page errors')

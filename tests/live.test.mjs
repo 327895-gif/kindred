@@ -155,6 +155,21 @@ try {
   const doomed = (await U.host.api('POST', '/api/rooms', { name: 'Doomed', type: 'small', capacity: 4 })).j
   ok((await U.fan.api('DELETE', '/api/admin/rooms/' + doomed.id)).s === 200 && (await U.host.api('GET', '/api/rooms/' + doomed.id)).s === 404, 'an admin can close any room')
 
+  // ---------------- location (nearby filters) ----------------
+  ok((await U.rr1.api('PATCH', '/api/me/location', { country: 'United Kingdom', share: 'country' })).s === 400, 'country must be a 2-letter code from the list')
+  ok((await U.rr1.api('PATCH', '/api/me/location', { country: 'GB', city: '', share: 'city' })).s === 400, 'sharing a town needs a town')
+  ok((await U.rr1.api('PATCH', '/api/me/location', { country: 'gb', city: '  Leeds   West ', share: 'city' })).s === 200, 'save town + country')
+  let L1 = (await U.rr2.api('GET', '/api/bootstrap')).j.people.find(p => p.id === 'rr1')
+  ok(L1.city === 'Leeds West' && L1.country === 'GB', 'others see the town and country when shared at town level (cleaned up)')
+  await U.rr1.api('PATCH', '/api/me/location', { country: 'GB', city: 'Leeds', share: 'country' })
+  L1 = (await U.rr2.api('GET', '/api/bootstrap')).j.people.find(p => p.id === 'rr1')
+  ok(L1.city === '' && L1.country === 'GB', '"country only" never sends the town to anyone else')
+  await U.rr1.api('PATCH', '/api/me/location', { country: 'GB', city: 'Leeds', share: 'none' })
+  L1 = (await U.rr2.api('GET', '/api/bootstrap')).j.people.find(p => p.id === 'rr1')
+  ok(L1.city === '' && L1.country === '', '"don\u2019t share" sends nothing')
+  const own = (await U.rr1.api('GET', '/api/bootstrap')).j.profile
+  ok(own.city === 'Leeds' && own.country === 'GB' && own.locShare === 'none', 'you still see your own saved location (for your own filters)')
+
   // ---------------- appearance ----------------
   ok((await U.rr1.api('PATCH', '/api/me/appearance', { avatar: 'data:text/html;base64,PGgxPg==' })).s === 400, 'avatar must be a real image type')
   ok((await U.rr1.api('PATCH', '/api/me/appearance', { avatar: PNG, banner: PNG, profileAccent: '#e0a458' })).s === 200, 'avatar + banner upload')

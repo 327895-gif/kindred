@@ -20,6 +20,7 @@ Status: DONE = built and tested. PART = exists but thin. TODO = not built.
 | 12 | Richer profiles: interests, creations, discoveries, not a tag list | PART | Avatar, banner (image/gradient/colour), accent DONE (v12). Still: creations showcase, collections, "now exploring" |
 | 13 | Every section is a real destination with its own interface | PART | Type scale + Home/Explore/profile/rooms DONE (v12). Still: communities, events, messages, settings in the new style |
 | 14 | Visual identity: distinctive, expressive, image-driven, many aesthetics | PART | Profile + room theming DONE (v12). Still: community theming |
+| 18 | Find people nearby (town/city/country) | DONE (v14) | Events are not filtered by place yet (their location is free text) |
 | 15 | User control: profile, connected accounts, recommendations, privacy, shared info | PART | Connected accounts (YouTube/Spotify), manage inferred interests, working privacy radios (CP9) |
 | 16 | Internet feels interconnected: pull in things from other sites | TODO | Link embeds, connected accounts, import (CP3/CP9) |
 | 17 | Safe enough for the public | TODO | Moderation dashboard, email verify/reset, age safeguards, TURN/SFU, backups, rate limits, lawyer-reviewed legal (CP10) |

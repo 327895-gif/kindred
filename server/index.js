@@ -68,11 +68,14 @@ function notify(userId, kind, title, text, ref) {
 const blockedSet = id => new Set(q('SELECT blocked x FROM blocks WHERE blocker=? UNION SELECT blocker FROM blocks WHERE blocked=?', id, id).map(r => r.x))
 
 // ---------- shaping rows into the prototype's shapes ----------
+// CLUE: location is typed in by the user (no GPS, no IP lookup) and only shared at the level they chose.
+//       Others never receive a city unless loc_share='city', nor a country unless loc_share is 'city' or 'country'.
+const placeOf = u => ({ city: u.loc_share === 'city' ? u.city : '', country: u.loc_share === 'city' || u.loc_share === 'country' ? u.country : '' })
 function personShape(u, myInterests) {
   const interests = J(u.interests, [])
   const shared = interests.filter(i => myInterests.has(lc(i))).map(lc)
   return { id: u.id, name: u.name, handle: '@' + u.id, img: 'banner:' + u.id, avatar: 'avatar:' + u.id, about: u.bio, interests, overlap: shared.slice(0, 3).join(' · '), created: u.created_at,
-    avatarUrl: u.avatar ? '/uploads/' + u.avatar : '', bannerUrl: u.banner ? '/uploads/' + u.banner : '', bannerStyle: J(u.banner_style, {}) || {}, accent: u.profile_accent || '' }
+    ...placeOf(u), avatarUrl: u.avatar ? '/uploads/' + u.avatar : '', bannerUrl: u.banner ? '/uploads/' + u.banner : '', bannerStyle: J(u.banner_style, {}) || {}, accent: u.profile_accent || '' }
 }
 function bootstrap(me) {
   const myInterests = new Set(J(me.interests, []).map(lc))
@@ -156,7 +159,7 @@ function bootstrap(me) {
     .map(n => ({ id: n.id, kind: n.kind, title: n.title, text: n.text, ref: n.ref, time: rel(n.created_at), read: !!n.read }))
 
   return {
-    profile: { id: me.id, name: me.name, handle: me.id, bio: me.bio, interests: J(me.interests, []), avatarUrl: me.avatar ? '/uploads/' + me.avatar : '', bannerUrl: me.banner ? '/uploads/' + me.banner : '', bannerStyle: J(me.banner_style, {}) || {}, accent: me.profile_accent || '' },
+    profile: { id: me.id, name: me.name, handle: me.id, bio: me.bio, interests: J(me.interests, []), avatarUrl: me.avatar ? '/uploads/' + me.avatar : '', bannerUrl: me.banner ? '/uploads/' + me.banner : '', bannerStyle: J(me.banner_style, {}) || {}, accent: me.profile_accent || '', city: me.city, country: me.country, locShare: me.loc_share },
     settings: settingsOf(me), accent: me.accent, interestSignals: J(me.signals, {}),
     joined, following: q('SELECT followee f FROM follows WHERE follower=?', me.id).map(r => r.f).filter(id => name[id]),
     followers: one('SELECT COUNT(*) n FROM follows WHERE followee=?', me.id).n,
@@ -249,6 +252,15 @@ app.get('/api/bootstrap', auth((req, res, me) => res.json(bootstrap(me))))
 app.patch('/api/me', auth((req, res, me) => {
   const name = clip(req.body.name, 40); if (!name) return fail(res, 400, 'Display name is required.')
   run('UPDATE users SET name=?, bio=?, interests=? WHERE id=?', name, clip(req.body.bio, 300), JSON.stringify(cleanInterests(req.body.interests)), me.id)
+  changed(allUsers()); res.json({ ok: true })
+}))
+app.patch('/api/me/location', auth((req, res, me) => {
+  const country = String(req.body.country || '').toUpperCase(); if (country && !/^[A-Z]{2}$/.test(country)) return fail(res, 400, 'Pick a country from the list.')
+  const city = clip(String(req.body.city || '').replace(/\s+/g, ' '), 60)
+  const share = ['city', 'country', 'none'].includes(req.body.share) ? req.body.share : 'none'
+  if (share !== 'none' && !country) return fail(res, 400, 'Choose a country to share your location.')
+  if (share === 'city' && !city) return fail(res, 400, 'Type your town or city, or share only your country.')
+  run('UPDATE users SET city=?, country=?, loc_share=? WHERE id=?', city, country, share, me.id)
   changed(allUsers()); res.json({ ok: true })
 }))
 app.patch('/api/me/settings', auth((req, res, me) => {
