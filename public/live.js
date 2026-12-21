@@ -323,11 +323,11 @@
       } else if (d.candidate) { if (pc.remoteDescription) await pc.addIceCandidate(d.candidate); else S.call.pending.push(d.candidate) }
     } catch (e) { console.error('signal error', e) }
   }
-  function closeCall(notify) {
+  function closeCall(notify, how) {
     if (!S.call) return
     // CLUE: after a call that actually connected, public/hs2.js shows the "follow / message / meet again" card
     const was = S.call; if (was.started && window.hsAfterMeet) setTimeout(() => window.hsAfterMeet({ kind: 'call', secs: Math.round((Date.now() - was.started) / 1000), people: [{ userId: was.partner.userId, name: was.partner.name }] }), 0)
-    if (notify) tx({ type: 'hangup' })
+    if (notify) tx({ type: 'hangup', reason: how || 'leave' })
     try { S.call.pc?.close() } catch {}
     S.call = null; $id('liveOverlay')?.remove(); document.body.classList.remove('hs-noscroll')
     if (S.live) announce() // CLUE: the server hides you from the live list during a call; re-announce afterwards
@@ -488,7 +488,7 @@
     else if (a === 'mic') { if (S.call || S.room) { toggleMic(); S.call ? drawCallCtrls() : drawRoomCtrls() } else toggleMic() }
     else if (a === 'cam') { if (S.call || S.room) { toggleCam(); S.call ? drawCallCtrls() : drawRoomCtrls() } else toggleCam() }
     else if (a === 'hangup') { closeCall(true); stopLive(true); toast('Call ended.') }
-    else if (a === 'next') { closeCall(true); toast('You are still live. The next request will show in your dock.') }
+    else if (a === 'next') { closeCall(true, 'next'); toast('You are still live. The next request will show in your dock.') }
     else if (a === 'call-panel') { if (!S.call) return; S.call.panel = b.dataset.panel && S.call.panel !== b.dataset.panel ? b.dataset.panel : (b.closest('.hs-side-tabs') && b.dataset.panel ? b.dataset.panel : null); drawCallSide(); drawCallCtrls() }
     else if (a === 'call-report') { if (!S.call) return; const p = S.call.partner; if (!confirm(`End the call and report ${p.name}?`)) return; window.__report = { type: 'person', id: p.userId }; closeCall(true); stopLive(true); go('report') }
     else if (a === 'room-leave') leaveRoom(true)
@@ -542,13 +542,15 @@
     const overlap = p => tagsOf(p).filter(i => mine.has(String(i).toLowerCase())).length
     const related = p => tagsOf(p).some(i => topics.has(String(i).toLowerCase()))
     let list = S.livePeople.slice()
-    if (homeFilter === 'similar') list = list.filter(p => overlap(p) > 0)
-    else if (homeFilter === 'related') list = list.filter(p => overlap(p) === 0 && related(p))
+    const R = p => (K.recs && K.recs.people[p.userId]) || {}
+    if (homeFilter === 'similar') list = list.filter(p => R(p).direct || overlap(p) > 0)
+    else if (homeFilter === 'related') list = list.filter(p => !R(p).direct && overlap(p) === 0 && (R(p).related || related(p)))
     else if (homeFilter === 'new') list = list.filter(p => Date.now() - p.created < 14 * DAY)
     if (window.hsPlaceOk) list = list.filter(p => window.hsPlaceOk(p.userId))
     if (homeInterestFilter.length) list = list.filter(p => homeInterestFilter.some(t => tagsOf(p).some(i => String(i).toLowerCase() === t.toLowerCase())))
-    const learn = state.settings.learnFromKindred
-    const score = p => overlap(p) * 2 + (learn ? tagsOf(p).reduce((s, i) => s + (state.interestSignals?.[i] || 0), 0) / 5 : 0)
+    // CLUE: scores + reasons come from the server (server/recs.js) in K.recs; live topics typed in the studio add a little on top
+    const rec = p => (K.recs && K.recs.people[p.userId]) || { s: 0 }
+    const score = p => rec(p).s + 0.5 * (p.topics || []).filter(i => mine.has(String(i).toLowerCase())).length
     return list.sort((a, b) => score(b) - score(a))
   }
   window.liveGrid = function () {

@@ -44,7 +44,7 @@
       <button class="hs-x" data-hs2="af-close" aria-label="Close">×</button>
       <span class="hs-kicker"><i></i>${one ? 'Call ended' : 'You left the room'}</span>
       <h2>${one ? `You talked for ${durText(after.secs || 0)}` : `People you met in ${esc(after.label || 'the room')}`}</h2>
-      <p class="hs-fine">${one ? 'Clicked? Follow or message them so you don\u2019t lose each other.' : 'Follow anyone you\u2019d like to see again.'} They\u2019re saved under <button class="hs-link" data-hs2="af-met">People you\u2019ve met</button> on your profile, which only you can see.</p>
+      <p class="hs-fine">${one ? 'Clicked? Follow or message them so you don\u2019t lose each other.' : 'Follow anyone you\u2019d like to see again.'} They\u2019re saved under <button class="hs-textlink" data-hs2="af-met">People you\u2019ve met</button> on your profile, which only you can see.</p>
       <div class="hs-af-list">${after.people.map(p => afterPerson(p, one)).join('')}</div>
       <div class="hs-af-foot">${one && L().live ? '<span class="hs-fine">You\u2019re still live. The next request will show in your dock.</span>' : '<span></span>'}<button class="button" data-hs2="af-close">Done</button></div>
     </div>`
@@ -118,7 +118,7 @@
     }
     const last = ob.step === 2
     el.innerHTML = `<div class="hs-ob" role="dialog" aria-label="Set up your profile">
-      <div class="hs-ob-top"><span class="hs-ob-brand">hellosame<em>.</em></span><div class="hs-ob-dots">${dots}</div><button class="hs-link" data-hs2="ob-skip">Skip for now</button></div>
+      <div class="hs-ob-top"><span class="hs-ob-brand">hellosame<em>.</em></span><div class="hs-ob-dots">${dots}</div><button class="hs-textlink" data-hs2="ob-skip">Skip for now</button></div>
       <h1>${steps[ob.step]}</h1>${body}
       <div class="hs-ob-foot">${ob.step ? '<button class="button" data-hs2="ob-back">Back</button>' : '<span></span>'}
         <button class="button primary hs-btn-xl" data-hs2="ob-next" ${ob.step === 0 && !ob.interests.size ? 'disabled' : ''}>${last ? 'Finish' : 'Continue'}</button></div>
@@ -145,7 +145,7 @@
   }
 
   // ======================= 3. EVENTS =======================
-  let evWhen = 'upcoming', evType = 'all'
+  let evWhen = 'foryou', evType = 'all'
   const eventPlaceOk = e => {
     const p = U.getPlace(); if (p === 'anywhere') return true
     const m = U.myPlace(); if (e.mode !== 'in-person' || !m.country || e.country !== m.country) return false
@@ -166,6 +166,7 @@
       <div class="hs-ebody"><span class="hs-etime">${esc(d.time)}</span>
         <h3><button data-event="${esc(e.id)}">${esc(e.title)}</button></h3>
         <p class="hs-eplace">${e.mode === 'in-person' ? `${flag(e.country)} ${esc(evPlaceText(e))}` : '💻 Online'}</p>
+        ${U.whyLine(U.recOf('events', e.id))}
         <div class="hs-ehost"><button data-person="${esc(e.hostId)}"><img src="${avatarOf(e.hostId, e.host)}" alt=""></button><span>Hosted by <button data-person="${esc(e.hostId)}">${esc(e.host)}</button></span><span class="hs-ecount">${counts(e)}</span></div>
       </div>
       <div class="hs-eside">${rsvpBtns(e)}</div></article>`
@@ -174,13 +175,14 @@
     const week = Date.now() + 7 * 86400e3
     let list = events.slice()
       .filter(e => evType === 'all' || e.mode === evType)
-      .filter(e => evWhen === 'upcoming' || (evWhen === 'week' ? e.startsAt && e.startsAt < week : e.myStatus))
+      .filter(e => evWhen === 'upcoming' || evWhen === 'foryou' || (evWhen === 'week' ? e.startsAt && e.startsAt < week : e.myStatus))
       .filter(eventPlaceOk)
+    if (evWhen === 'foryou') { const s = e => (U.recOf('events', e.id) || { s: 0 }).s; list.sort((a, b) => s(b) - s(a)) }
     const chip = (v, cur, k, label) => `<button class="chip ${cur === v ? 'active' : ''}" data-hs2="${k}" data-v="${v}">${label}</button>`
     const pl = U.getPlace() !== 'anywhere' ? (window.hsPlaceLabel() || '') : ''
     return `<section class="page active">
       <div class="hs-homebar"><div><h1 class="hs-h1">Events</h1></div><div class="hs-homebar-r"><button class="button primary" data-go="create-event">＋ Create event</button></div></div>
-      <div class="top-chipbar hs-wrapbar">${chip('upcoming', evWhen, 'ev-when', 'Upcoming')}${chip('week', evWhen, 'ev-when', 'This week')}${chip('mine', evWhen, 'ev-when', 'Going or interested')}<span class="hs-chipsep"></span>${chip('all', evType, 'ev-type', 'All')}${chip('in-person', evType, 'ev-type', 'In person')}${chip('online', evType, 'ev-type', 'Online')}${U.placeChips()}</div>
+      <div class="top-chipbar hs-wrapbar">${chip('foryou', evWhen, 'ev-when', 'For you')}${chip('upcoming', evWhen, 'ev-when', 'Soonest')}${chip('week', evWhen, 'ev-when', 'This week')}${chip('mine', evWhen, 'ev-when', 'Going or interested')}<span class="hs-chipsep"></span>${chip('all', evType, 'ev-type', 'All')}${chip('in-person', evType, 'ev-type', 'In person')}${chip('online', evType, 'ev-type', 'Online')}${U.placeChips()}</div>
       ${pl ? `<p class="hs-fine" style="margin:6px 0 0">In-person events in ${esc(pl)}. Online events show under Anywhere.</p>` : ''}
       <div class="hs-elist">${list.map(eventCard).join('') || `<div class="hs-empty"><strong>${pl ? 'Nothing planned in ' + esc(pl) + ' yet' : evWhen === 'mine' ? 'You haven\u2019t picked any events yet' : 'No events yet'}</strong>${pl ? 'Start something: a walk, a meetup, a game night. People nearby will see it here.' : 'Create one and people can say they\u2019re going.'}<br><button class="button primary" data-go="create-event" style="margin-top:14px">Create an event</button></div>`}</div>
     </section>${footer()}`
@@ -349,6 +351,7 @@
       else if (a === 'ev-when') { evWhen = b.dataset.v; render() }
       else if (a === 'ev-type') { evType = b.dataset.v; render() }
       else if (a === 'report-event') { window.__report = { type: 'event', id: b.dataset.id }; go('report') }
+      else if (a === 'rec-reset') { if (!confirm('Clear everything hellosame has learned about what you like? Your interests and profile stay.')) return; await api('DELETE', '/api/me/recs'); await K.refresh(); toast('Your recommendations start fresh from your interests.') }
       else if (a === 'adm-tab') { adm.status = b.dataset.s; adm.data = null; render() }
       else if (a === 'adm-reload') { adm.data = null; render() }
       else if (a === 'adm') await admDo(b)
@@ -380,6 +383,12 @@
   window.render = function () {
     _render()
     if (after) drawAfter()
+    if (route === 'settings-discovery' && !document.getElementById('hsRecReset')) {
+      const host = document.querySelector('#view .setting-block:last-of-type') || document.querySelector('#view .page')
+      host?.insertAdjacentHTML('afterend', `<div class="setting-block" id="hsRecReset"><h3>Start your recommendations over</h3>
+        <p style="color:var(--muted)">hellosame learns from what you do here: long calls, who you follow and message, rooms you stay in, posts you like and events you go to. Quick skips count too, but only for the person who skipped. It never reads or records what anyone says. This clears everything it has learned about you; your interests and profile stay.</p>
+        <button class="button" data-hs2="rec-reset">Reset my recommendations</button></div>`)
+    }
     if (me().isAdmin && !document.querySelector('.nav-link[data-go="admin"]')) {
       const s = document.querySelector('.nav-link[data-go="settings"]')
       if (s) s.insertAdjacentHTML('afterend', '<button class="nav-link" data-go="admin"><svg class="ico"><use href="#i-shield"/></svg><span>Moderation</span></button>')

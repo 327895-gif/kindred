@@ -6,7 +6,7 @@ import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'
 
 const PORT = 3204, BASE = 'http://localhost:' + PORT
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hs-live-'))
-const srv = spawn('node', ['server/index.js'], { env: { ...process.env, PORT, KINDRED_DATA: dir, ROOM_EMPTY_MS: '900', ROOM_UNUSED_MS: '2500', KINDRED_ADMINS: 'fan' }, stdio: 'ignore' })
+const srv = spawn('node', ['server/index.js'], { env: { ...process.env, PORT, KINDRED_DATA: dir, ROOM_EMPTY_MS: '900', ROOM_UNUSED_MS: '2500', KINDRED_ADMINS: 'fan', REC_TIME_SCALE: '0.01', SIGNUP_LIMIT: '100' }, stdio: 'ignore' })
 const wait = ms => new Promise(r => setTimeout(r, ms))
 let failed = 0
 const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) failed++ }
@@ -252,7 +252,58 @@ try {
   if (rid0) { await U.fan.api('POST', '/api/admin/reports/' + rid0, { status: 'dismissed' }); ok((await U.fan.api('GET', '/api/admin/reports?status=dismissed')).j.reports.some(r => r.id === rid0), 'a report can be dismissed') }
   ok((await U.fan.api('GET', '/api/bootstrap')).j.profile.isAdmin === true && (await U.rr2.api('GET', '/api/bootstrap')).j.profile.isAdmin === false, 'only admins get isAdmin (shows the Moderation link)')
 
-  for (const x of Object.values(W)) x.w.close()
+  // ---------------- v16: recommendations learn from what people do ----------------
+  const RU = {}
+  for (const [h, ints] of Object.entries({ kaa: ['Jazz', 'Cooking'], kbb: ['Music', 'Baking'], kcc: ['Chess'], kdd: ['Jazz'], kee: ['Chess'] })) {
+    RU[h] = user(); const su = await RU[h].api('POST', '/api/signup', { handle: h, name: h.toUpperCase(), password: 'password123', interests: ints })
+  }
+  const recs = async (h, kind, id) => (await RU[h].api('GET', '/api/bootstrap')).j.recs[kind][id]
+  ok((await recs('kaa', 'people', 'kdd')).why.includes('You both like jazz') && (await recs('kaa', 'people', 'kbb')).why.some(w => /close to your/.test(w)), 'server sends scores with reasons (exact and close matches)')
+  ok((await recs('kaa', 'people', 'kdd')).s > (await recs('kaa', 'people', 'kbb')).s && (await recs('kaa', 'people', 'kbb')).s > (await recs('kaa', 'people', 'kcc')).s, 'ranking: Jazz fan > Music fan > Chess player for a jazz lover')
+  const RW = {}; for (const h of Object.keys(RU)) RW[h] = await ws(RU[h]); await wait(150)
+  async function call(a, b, ms, enderSide, how) {
+    RW[a].send({ type: 'available' }); RW[b].send({ type: 'available' }); await wait(150)
+    const target = last(RW[a], 'presence').people.find(p => p.userId === b)
+    RW[a].send({ type: 'request', to: target.id }); await wait(120)
+    const inc = [...RW[b].log].reverse().find(m => m.type === 'incoming' && m.from.userId === a)
+    RW[b].send({ type: 'respond', to: inc.from.id, accept: true }); await wait(ms)
+    RW[enderSide === 'a' ? a : b].send({ type: 'hangup', reason: how }); await wait(120)
+    for (const h of [a, b]) RW[h].send({ type: 'unavailable' }); await wait(80)
+  }
+  const kcBefore = await recs('kaa', 'people', 'kcc')
+  await call('kaa', 'kcc', 2000, 'a', 'leave') // ~200 "seconds"
+  const kcAfter = await recs('kaa', 'people', 'kcc')
+  ok(kcAfter.s > kcBefore.s + 1 && kcAfter.why[0] === 'You had a good chat before', 'a long call lifts that person for you ("You had a good chat before")')
+  ok((await recs('kcc', 'people', 'kaa')).why[0] === 'You had a good chat before', '... and lifts you for them')
+  ok((await recs('kaa', 'people', 'kee')).s > (await recs('kbb', 'people', 'kee')).s + 0.5, 'enjoying a chat with a chess player lifts OTHER chess players for you (learned taste)')
+  const kaForKd = await recs('kdd', 'people', 'kaa'), kdForKa = await recs('kaa', 'people', 'kdd')
+  await call('kaa', 'kdd', 100, 'b', 'next') // kdd skips kaa after ~10 "seconds"
+  ok((await recs('kdd', 'people', 'kaa')).s < kaForKd.s - 1, 'quickly pressing Next sinks that person for the one who skipped')
+  const kdDrop = kdForKa.s - (await recs('kaa', 'people', 'kdd')).s
+  ok(kdDrop < 1, 'the person who was skipped is barely affected (only "they may not be keen": ' + kdDrop.toFixed(2) + ')')
+  await call('kbb', 'kee', 120, 'a', 'leave'); const kbKe = await recs('kbb', 'people', 'kee')
+  RW.kee.w.close(); await wait(100) // a dropped connection mid-call
+  ok(Math.abs((await recs('kbb', 'people', 'kee')).s - kbKe.s) < 0.01, 'disconnects teach nothing')
+  // learning off
+  await RU.kbb.api('PATCH', '/api/me/settings', { learnFromKindred: false })
+  await call('kbb', 'kcc', 2000, 'a', 'leave')
+  ok(!(await recs('kbb', 'people', 'kcc')).why.includes('You had a good chat before') && (await recs('kcc', 'people', 'kbb')).why.includes('You had a good chat before'), '"Learn from my activity" off: nothing learned for you, while the other person (on) still learns')
+  // follows, rooms, events
+  await RU.kaa.api('POST', '/api/follow', { id: 'kdd', on: true })
+  const kr = (await RU.kdd.api('POST', '/api/rooms', { name: 'Jazz corner', type: 'small', capacity: 4, tags: 'Jazz' })).j
+  RW.kdd.send({ type: 'room-join', roomId: kr.id }); await wait(2300)
+  ok((await recs('kaa', 'rooms', kr.id)).why[0] === 'KDD is inside', 'rooms say who you know is inside ("KDD is inside")')
+  RW.kdd.send({ type: 'room-leave' }); await wait(80)
+  await RU.kaa.api('PATCH', '/api/me/location', { country: 'GB', city: 'Leeds', share: 'city' })
+  const kev = (await RU.kbb.api('POST', '/api/events', { title: 'Jazz night', description: 'Records and talk', mode: 'in-person', country: 'GB', city: 'Leeds', venue: 'Pub' })).j
+  const far = (await RU.kbb.api('POST', '/api/events', { title: 'Jazz night', description: 'Records and talk', mode: 'in-person', country: 'FR', city: 'Paris', venue: 'Bar' })).j
+  const evR = await recs('kaa', 'events', kev.id)
+  ok(evR.why.includes('In Leeds') && evR.why.some(w => /About jazz/.test(w)) && evR.s > (await recs('kaa', 'events', far.id)).s + 1, 'events in your town about your interests beat the same event abroad')
+  // reset
+  await RU.kaa.api('DELETE', '/api/me/recs')
+  ok(!(await recs('kaa', 'people', 'kcc')).why.includes('You had a good chat before'), 'Reset my recommendations clears what was learned')
+
+  for (const x of [...Object.values(W), ...Object.values(RW)]) try { x.w.close() } catch {}
 } catch (e) { console.error('TEST CRASH', e); failed++ }
 srv.kill(); fs.rmSync(dir, { recursive: true, force: true })
 console.log(failed ? `\n${failed} FAILED` : '\nALL PASSED'); process.exit(failed ? 1 : 0)

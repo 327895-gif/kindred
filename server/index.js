@@ -11,6 +11,7 @@ import crypto from 'node:crypto'
 import express from 'express'
 import { WebSocketServer } from 'ws'
 import { db, DATA_DIR } from './db.js'
+import * as Rec from './recs.js'
 
 const PORT = process.env.PORT || 3001
 const ADMINS = (process.env.KINDRED_ADMINS || '').split(',').map(s => s.trim().toLowerCase()).filter(Boolean)
@@ -66,6 +67,42 @@ function notify(userId, kind, title, text, ref) {
   changed([userId])
 }
 const blockedSet = id => new Set(q('SELECT blocked x FROM blocks WHERE blocker=? UNION SELECT blocker FROM blocks WHERE blocked=?', id, id).map(r => r.x))
+
+// ---------- recommendations: learning ----------
+// CLUE: everything people DO nudges weights in the affinity table (see server/recs.js for the scoring side).
+//       Nothing is recorded when "Learn from my activity" (learnFromKindred) is off. Tests speed time up with REC_TIME_SCALE.
+const TS = Number(process.env.REC_TIME_SCALE) || 1
+const canLearn = uid => { const u = one('SELECT settings FROM users WHERE id=?', uid); return !!u && settingsOf(u).learnFromKindred }
+function learnKey(uid, key, delta) {
+  if (!delta) return
+  const row = one('SELECT w, t FROM affinity WHERE user_id=? AND key=?', uid, key)
+  const w = Math.max(-20, Math.min(40, (row ? Rec.decayed(key, row.w, row.t) : 0) + delta))
+  run('INSERT INTO affinity(user_id,key,w,t) VALUES(?,?,?,?) ON CONFLICT(user_id,key) DO UPDATE SET w=excluded.w, t=excluded.t', uid, key, w, now())
+}
+function learnInterests(uid, list, delta) {
+  const c = [...new Set((list || []).map(Rec.canon).filter(Boolean))]; if (!c.length) return
+  const each = delta / Math.sqrt(c.length) // someone with 12 interests doesn't teach 12x as much as someone with 1
+  for (const k of c) learnKey(uid, 'i:' + k, each)
+}
+const interestsOf = uid => J(one('SELECT interests FROM users WHERE id=?', uid)?.interests, []) || []
+/** uid did something about person `about` (personDelta) and, through them, their interests (interestDelta) */
+function learnAbout(uid, about, personDelta, interestDelta, extraInterests) {
+  if (!uid || !about || uid === about || !canLearn(uid)) return
+  learnKey(uid, 'p:' + about, personDelta)
+  if (interestDelta) learnInterests(uid, [...interestsOf(about), ...(extraInterests || [])], interestDelta)
+}
+function learnTopics(uid, topics, delta) { if (uid && canLearn(uid)) learnInterests(uid, topics, delta) }
+function affinityOf(uid) {
+  const i = new Map(), p = new Map(), t = now()
+  for (const r of q('SELECT key, w, t FROM affinity WHERE user_id=?', uid)) { const w = Rec.decayed(r.key, r.w, r.t, t); if (Math.abs(w) < 0.05) continue; (r.key[0] === 'p' ? p : i).set(r.key.slice(2), w) }
+  // views/likes tracked in the browser (users.signals) count a little, on a log scale
+  const sig = J(one('SELECT signals FROM users WHERE id=?', uid)?.signals, {}) || {}
+  for (const [k, v] of Object.entries(sig)) { const c = Rec.canon(k); if (c) i.set(c, (i.get(c) || 0) + 0.3 * Math.log1p(Math.max(0, v))) }
+  return { i, p }
+}
+// rebuild "people who list X also list Y" links from real profiles every few minutes
+const relearnLinks = () => { try { Rec.learnLinks(q('SELECT interests FROM users WHERE banned=0').map(u => J(u.interests, []) || [])) } catch (e) { console.error('learnLinks', e) } }
+relearnLinks(); setInterval(relearnLinks, 5 * 60e3).unref()
 
 // ---------- shaping rows into the prototype's shapes ----------
 // CLUE: location is typed in by the user (no GPS, no IP lookup) and only shared at the level they chose.
@@ -161,7 +198,9 @@ function bootstrap(me) {
   const notifications = q('SELECT * FROM notifications WHERE user_id=? ORDER BY id DESC LIMIT 50', me.id)
     .map(n => ({ id: n.id, kind: n.kind, title: n.title, text: n.text, ref: n.ref, time: rel(n.created_at), read: !!n.read }))
 
+  const recs = computeRecs(me, users, basePosts, events, rooms, eventAttendees, likeCounts, commentCounts)
   return {
+    recs,
     profile: { id: me.id, name: me.name, handle: me.id, bio: me.bio, interests: J(me.interests, []), avatarUrl: me.avatar ? '/uploads/' + me.avatar : '', bannerUrl: me.banner ? '/uploads/' + me.banner : '', bannerStyle: J(me.banner_style, {}) || {}, accent: me.profile_accent || '', city: me.city, country: me.country, locShare: me.loc_share, onboarded: !!me.onboarded, isAdmin: ADMINS.includes(me.id) },
     settings: settingsOf(me), accent: me.accent, interestSignals: J(me.signals, {}),
     joined, following: q('SELECT followee f FROM follows WHERE follower=?', me.id).map(r => r.f).filter(id => name[id]),
@@ -182,6 +221,26 @@ function recordMet(a, b, kind, label) {
   if (a === b) return
   for (const [x, y] of [[a, b], [b, a]]) run(`INSERT INTO met(user_id,other_id,kind,label,first_at,last_at,times,hidden) VALUES(?,?,?,?,?,?,1,0)
     ON CONFLICT(user_id,other_id) DO UPDATE SET kind=excluded.kind, label=excluded.label, last_at=excluded.last_at, times=times+1, hidden=0`, x, y, kind, clip(label, 80), now(), now())
+}
+// CLUE: scores are computed per viewer on every bootstrap. Fine for thousands of users; past that, cache per user.
+function computeRecs(me, users, posts, events, rooms, attendees, likeCounts, commentCounts) {
+  const learn = settingsOf(me).learnFromKindred
+  const people = new Map(users.filter(u => u.id !== me.id).map(u => [u.id, { id: u.id, name: u.name, interests: J(u.interests, []) || [], created: u.created_at, ...placeOf(u) }]))
+  const followRows = q('SELECT follower, followee FROM follows'), followersOf = new Map()
+  for (const f of followRows) (followersOf.get(f.followee) || followersOf.set(f.followee, new Set()).get(f.followee)).add(f.follower)
+  const reports = new Map(q("SELECT target_id t, COUNT(DISTINCT reporter) n FROM reports WHERE target_type IN ('person','user') AND created_at > ? GROUP BY target_id", now() - 30 * 86400e3).map(r => [r.t, r.n]))
+  const affCache = new Map(), affOf = id => affCache.get(id) || affCache.set(id, affinityOf(id)).get(id)
+  const ctx = { me: { id: me.id, interests: J(me.interests, []) || [], city: me.city, country: me.country, learn }, aff: learn ? affinityOf(me.id) : { i: new Map(), p: new Map() },
+    follows: new Set(followRows.filter(f => f.follower === me.id).map(f => f.followee)), followersOf, people, reports, now: now(),
+    affOf: id => { const u = users.find(x => x.id === id); return u && settingsOf(u).learnFromKindred ? affOf(id) : null } }
+  const out = { people: {}, rooms: {}, posts: {}, events: {} }
+  for (const p of people.values()) out.people[p.id] = Rec.scorePerson(ctx, p)
+  const inside = {}; for (const [rid2, set] of roomPeers) inside[rid2] = [...set].map(c => conns.get(c)?.user.id).filter(Boolean)
+  for (const r of rooms) out.rooms[r.id] = Rec.scoreRoom(ctx, r, inside[r.id] || [])
+  const created = new Map(q('SELECT id, created_at FROM posts ORDER BY created_at DESC LIMIT 400').map(p => [p.id, p.created_at]))
+  for (const p of posts) if (!p.own) out.posts[p.id] = Rec.scorePost(ctx, { ...p, likes: likeCounts[p.id] || 0, comments: commentCounts[p.id] || 0, createdAt: created.get(p.id) || 0 })
+  for (const e of events) out.events[e.id] = Rec.scoreEvent(ctx, e, attendees[e.id] || [])
+  return out
 }
 function roomShape(r, occ, hostName) {
   const tags = J(r.tags, [])
@@ -240,7 +299,7 @@ function startSession(req, res, userId) {
   res.setHeader('Set-Cookie', `kid=${tok}; HttpOnly; Path=/; SameSite=Lax; Max-Age=${30 * 86400}${secure}`)
 }
 app.post('/api/signup', (req, res) => {
-  if (limited(req, 'signup', 10, 3600e3)) return fail(res, 429, 'Too many sign-up attempts. Try again later.')
+  if (limited(req, 'signup', Number(process.env.SIGNUP_LIMIT) || 10, 3600e3)) return fail(res, 429, 'Too many sign-up attempts. Try again later.')
   const id = lc(clip(req.body.handle, 24)), name = clip(req.body.name, 40) || id, pw = String(req.body.password || '')
   if (!/^[a-z0-9][a-z0-9._-]{2,23}$/.test(id)) return fail(res, 400, 'Handle must be 3-24 characters: letters, numbers, dot, dash or underscore.')
   if (pw.length < 8 || pw.length > 72) return fail(res, 400, 'Password must be 8-72 characters.')
@@ -276,6 +335,7 @@ app.patch('/api/me/location', auth((req, res, me) => {
   run('UPDATE users SET city=?, country=?, loc_share=? WHERE id=?', city, country, share, me.id)
   changed(allUsers()); res.json({ ok: true })
 }))
+app.delete('/api/me/recs', auth((req, res, me) => { run('DELETE FROM affinity WHERE user_id=?', me.id); run("UPDATE users SET signals='{}' WHERE id=?", me.id); changed([me.id]); res.json({ ok: true }) }))
 app.post('/api/me/onboarded', auth((req, res, me) => { run('UPDATE users SET onboarded=1 WHERE id=?', me.id); res.json({ ok: true }) }))
 app.delete('/api/met/:id', auth((req, res, me) => { run('UPDATE met SET hidden=1 WHERE user_id=? AND other_id=?', me.id, lc(req.params.id)); changed([me.id]); res.json({ ok: true }) }))
 app.patch('/api/me/settings', auth((req, res, me) => {
@@ -327,22 +387,24 @@ app.delete('/api/me', auth((req, res, me) => {
 
 app.post('/api/follow', auth((req, res, me) => {
   const id = lc(clip(req.body.id, 24)); if (id === me.id || !one('SELECT 1 x FROM users WHERE id=?', id) || blockedSet(me.id).has(id)) return fail(res, 400, 'Cannot follow that account.')
-  if (req.body.on) { const r = run('INSERT OR IGNORE INTO follows VALUES(?,?)', me.id, id); if (r.changes) notify(id, 'follow', me.name + ' followed you', '', me.id) } else run('DELETE FROM follows WHERE follower=? AND followee=?', me.id, id)
+  if (req.body.on) { const r = run('INSERT OR IGNORE INTO follows VALUES(?,?)', me.id, id); if (r.changes) { notify(id, 'follow', me.name + ' followed you', '', me.id); learnAbout(me.id, id, 1.5, 0.4) } }
+  else if (run('DELETE FROM follows WHERE follower=? AND followee=?', me.id, id).changes) learnAbout(me.id, id, -1, 0)
   res.json({ ok: true })
 }))
 app.post('/api/blocks', auth((req, res, me) => {
   const id = lc(clip(req.body.id, 24)); if (id === me.id || !one('SELECT 1 x FROM users WHERE id=?', id)) return fail(res, 400, 'Cannot block that account.')
   if (req.body.on) {
-    run('INSERT OR IGNORE INTO blocks VALUES(?,?)', me.id, id)
+    run('INSERT OR IGNORE INTO blocks VALUES(?,?)', me.id, id); learnAbout(me.id, id, -6, -0.3)
     run('DELETE FROM follows WHERE (follower=? AND followee=?) OR (follower=? AND followee=?)', me.id, id, id, me.id)
     run('DELETE FROM conv_requests WHERE (from_user=? AND to_user=?) OR (from_user=? AND to_user=?)', me.id, id, id, me.id)
-    for (const cid of byUser.get(me.id) || []) { const c = conns.get(cid); if (c?.partner && conns.get(c.partner)?.user.id === id) hangup(c) }
+    for (const cid of byUser.get(me.id) || []) { const c = conns.get(cid); if (c?.partner && conns.get(c.partner)?.user.id === id) hangup(c, 'blocked') }
   } else run('DELETE FROM blocks WHERE blocker=? AND blocked=?', me.id, id)
   broadcastPresence(); changed([me.id, id]); res.json({ ok: true })
 }))
 app.post('/api/reports', auth((req, res, me) => {
   const type = clip(req.body.type, 40), reason = clip(req.body.reason, 80); if (!type || !reason) return fail(res, 400, 'Choose what you are reporting and why.')
   const tid = clip(req.body.id, 80)
+  if (type === 'person' || type === 'user') learnAbout(me.id, lc(tid), -4, -0.3)
   run('INSERT INTO reports(reporter,target_type,target_id,reason,details,created_at,snapshot) VALUES(?,?,?,?,?,?,?)', me.id, type, tid, reason, clip(req.body.details, 1500), now(), JSON.stringify(snapshotOf(type, tid)))
   res.json({ ok: true })
 }))
@@ -453,7 +515,9 @@ app.delete('/api/posts/:id', auth((req, res, me) => {
 }))
 for (const [route, table] of [['like', 'post_likes'], ['save', 'post_saves']]) app.post(`/api/posts/:id/${route}`, auth((req, res, me) => {
   if (!visiblePost(me, req.params.id)) return fail(res, 404, 'Post not found.')
-  if (req.body.on) run(`INSERT OR IGNORE INTO ${table} VALUES(?,?)`, req.params.id, me.id); else run(`DELETE FROM ${table} WHERE post_id=? AND user_id=?`, req.params.id, me.id)
+  const p = visiblePost(me, req.params.id)
+  if (req.body.on) { if (run(`INSERT OR IGNORE INTO ${table} VALUES(?,?)`, req.params.id, me.id).changes && p.author !== me.id) { learnTopics(me.id, J(p.interests, []), route === 'save' ? 1.5 : 1); learnAbout(me.id, p.author, 0.3, 0) } }
+  else run(`DELETE FROM ${table} WHERE post_id=? AND user_id=?`, req.params.id, me.id)
   res.json({ ok: true })
 }))
 app.post('/api/posts/:id/comments', auth((req, res, me) => {
@@ -462,6 +526,7 @@ app.post('/api/posts/:id/comments', auth((req, res, me) => {
   let parent = null; if (req.body.parentId) { parent = one('SELECT * FROM comments WHERE id=? AND post_id=? AND parent_id IS NULL', String(req.body.parentId), p.id); if (!parent) return fail(res, 400, 'That comment is gone.') }
   run('INSERT INTO comments(id,post_id,author,parent_id,text,created_at) VALUES(?,?,?,?,?,?)', rid(7), p.id, me.id, parent ? parent.id : null, text, now())
   const targets = new Set([p.author]); if (parent) targets.add(parent.author); targets.delete(me.id)
+  if (p.author !== me.id) { learnTopics(me.id, J(p.interests, []), 1); learnAbout(me.id, p.author, 0.4, 0) }
   for (const t of targets) notify(t, 'reply', me.name + (parent ? ' replied to a comment' : ' commented on your post'), text, p.id)
   changed(allUsers()); res.json({ ok: true })
 }))
@@ -528,6 +593,7 @@ app.post('/api/events/:id/rsvp', auth((req, res, me) => {
   const before = one('SELECT status FROM event_rsvps WHERE event_id=? AND user_id=?', e.id, me.id)?.status || ''
   if (!status) run('DELETE FROM event_rsvps WHERE event_id=? AND user_id=?', e.id, me.id)
   else run('INSERT INTO event_rsvps(event_id,user_id,created_at,status) VALUES(?,?,?,?) ON CONFLICT(event_id,user_id) DO UPDATE SET status=excluded.status', e.id, me.id, now(), status)
+  if (status !== before) { const topics = Rec.interestsInText(e.title + ' ' + e.description), wt = { going: 0.8, interested: 0.4, '': 0 }; learnTopics(me.id, topics, wt[status] - wt[before]); if (status === 'going' && before !== 'going') learnAbout(me.id, e.host, 0.3, 0) }
   if (status === 'going' && before !== 'going') notify(e.host, 'event', me.name + ' is going to ' + e.title, '', e.id)
   changed(allUsers()); res.json({ ok: true })
 }))
@@ -545,12 +611,13 @@ app.post('/api/messages', auth((req, res, me) => {
     const ok = one('SELECT 1 x FROM dms WHERE sender=? AND recipient=?', to, me.id) || one('SELECT 1 x FROM follows WHERE follower=? AND followee=?', to, me.id)
     if (!ok) return fail(res, 403, 'This person is not accepting new messages.')
   }
+  if (!one('SELECT 1 x FROM dms WHERE sender=? AND recipient=? AND created_at>?', me.id, to, now() - 3600e3)) learnAbout(me.id, to, 0.4, 0.1) // once an hour, not per message
   run('INSERT INTO dms(sender,recipient,text,created_at) VALUES(?,?,?,?)', me.id, to, text, now())
   notify(to, 'message', me.name + ' sent you a message', text, me.id); changed([me.id, to]); res.json({ ok: true })
 }))
 app.post('/api/requests', auth((req, res, me) => {
   const to = lc(clip(req.body.to, 24)); if (to === me.id || !one('SELECT 1 x FROM users WHERE id=?', to) || blockedSet(me.id).has(to)) return fail(res, 400, 'Cannot send that request.')
-  if (run('INSERT OR IGNORE INTO conv_requests VALUES(?,?,?)', me.id, to, now()).changes) notify(to, 'request', me.name + ' would like to start a conversation', '', me.id)
+  if (run('INSERT OR IGNORE INTO conv_requests VALUES(?,?,?)', me.id, to, now()).changes) { learnAbout(me.id, to, 0.5, 0.2); notify(to, 'request', me.name + ' would like to start a conversation', '', me.id) }
   changed([me.id]); res.json({ ok: true })
 }))
 // room cover: 'image' (camera photo or upload, stored like an avatar), 'avatar' (host's profile picture), 'theme' (colour only)
@@ -620,6 +687,9 @@ function closeRoom(roomId) {
 // nobody is inside any room after a restart, so every leftover room is empty: close them
 for (const r of q('SELECT id, cover FROM rooms')) { rmFile(r.cover); run('DELETE FROM rooms WHERE id=?', r.id) }
 run('DELETE FROM room_joins')
+// who is inside rooms changes the room recommendations ("Theo is inside"): refresh everyone, at most every 2 s
+let roomsTimer = null
+const roomsChanged = () => { if (!roomsTimer) roomsTimer = setTimeout(() => { roomsTimer = null; changed(allUsers()) }, 2000) }
 function occupancy() { const o = {}; for (const [id, s] of roomPeers) o[id] = s.size; return o }
 function broadcastOccupancy() { const msg = { type: 'rooms', occupancy: occupancy() }; for (const c of conns.values()) send(c, msg) }
 function listLiveFor(viewer) {
@@ -639,10 +709,28 @@ function clearOutgoing(r) {
   if (t && t.requests.has(r.id)) { clearTimeout(t.requests.get(r.id)); t.requests.delete(r.id); send(t, { type: 'cancelled', id: r.id }) }
   r.outgoingTo = null
 }
-function hangup(me) { if (!me.partner) return; const other = conns.get(me.partner); me.partner = null; if (other) { other.partner = null; send(other, { type: 'ended' }) } }
+// how: 'leave' | 'next' | 'disconnect' | 'blocked'. me is the person who ended the call.
+function hangup(me, how = 'leave') {
+  if (!me.partner) return
+  const other = conns.get(me.partner); me.partner = null
+  if (other) { other.partner = null; send(other, { type: 'ended' }) }
+  if (other && me.callStart) {
+    const secs = (now() - me.callStart) / 1000 / TS
+    for (const l of Rec.callLessons(secs, me.user.id, me.user.id, other.user.id, how)) learnAbout(l.user, l.about, l.person, l.interests, l.user === me.user.id ? other.topics : me.topics)
+  }
+  me.callStart = 0; if (other) other.callStart = 0
+}
 function leaveRoom(me) {
   if (!me.room) return
   const set = roomPeers.get(me.room); const roomId = me.room; me.room = null
+  // what a room visit teaches: 5+ minutes = you liked the topic and the people; under 30 s = not for you
+  const stay = (now() - (me.roomAt || now())) / 1000 / TS, row = one('SELECT tags, topic FROM rooms WHERE id=?', roomId)
+  if (row && canLearn(me.user.id)) {
+    const topics = [...(J(row.tags, []) || []), row.topic].filter(Boolean)
+    if (stay >= 300) { learnInterests(me.user.id, topics, 0.6); for (const pid of set || []) { const o = conns.get(pid); if (o && o.id !== me.id) learnKey(me.user.id, 'p:' + o.user.id, 0.6) } }
+    else if (stay < 30) learnInterests(me.user.id, topics, -0.2)
+  }
+  me.roomAt = 0; roomsChanged()
   if (set) { set.delete(me.id); for (const pid of set) send(conns.get(pid), { type: 'room-peer-left', id: me.id }); if (!set.size) { roomPeers.delete(roomId); roomChat.delete(roomId); roomKicked.delete(roomId); scheduleEmptyClose(roomId, ROOM_EMPTY_MS) } }
   broadcastOccupancy(); broadcastPresence()
 }
@@ -687,17 +775,18 @@ wss.on('connection', (ws, req, user) => {
         else if (t.acceptFrom === 'shared' && !sharesInterest(me, t)) reason = 'shared'
         else if (t.acceptFrom === 'following' && !one('SELECT 1 x FROM follows WHERE follower=? AND followee=?', t.user.id, me.user.id)) reason = 'following'
         if (reason) return send(me, { type: 'unavailable', id: m.to, reason })
-        me.outgoingTo = t.id
+        me.outgoingTo = t.id; learnAbout(me.user.id, t.user.id, 0.3, 0.15, t.topics) // you asked to meet them
         t.requests.set(me.id, setTimeout(() => { if (t.requests.delete(me.id)) { me.outgoingTo = null; send(me, { type: 'expired', id: t.id }); send(t, { type: 'cancelled', id: me.id }) } }, 45000))
         send(t, { type: 'incoming', from: { id: me.id, userId: me.user.id, name: me.name, headline: me.headline, avatarUrl: me.avatar, interests: me.interests.slice(0, 4) } }); break
       }
       case 'respond': {
         if (!me.requests.has(m.to)) return
         const r = conns.get(m.to); clearTimeout(me.requests.get(m.to)); me.requests.delete(m.to)
-        if (!m.accept) { if (r) { r.outgoingTo = null; send(r, { type: 'declined', id: me.id }) } return }
+        if (!m.accept) { if (r) { r.outgoingTo = null; send(r, { type: 'declined', id: me.id }); learnAbout(me.user.id, r.user.id, -0.5, 0) } return }
         if (!r || !r.live || r.partner || r.room || !me.live || me.partner) { if (r) r.outgoingTo = null; return send(me, { type: 'ended' }) }
         r.outgoingTo = null; clearOutgoing(me); declineAll(me, 'unavailable')
-        me.partner = r.id; r.partner = me.id
+        me.partner = r.id; r.partner = me.id; me.callStart = r.callStart = now()
+        learnAbout(me.user.id, r.user.id, 0.5, 0) // accepting someone's request
         recordMet(me.user.id, r.user.id, 'call', '')
         send(r, { type: 'matched', partner: { id: me.id, userId: me.user.id, name: me.name, avatarUrl: me.avatar, headline: me.headline }, initiator: true })
         send(me, { type: 'matched', partner: { id: r.id, userId: r.user.id, name: r.name, avatarUrl: r.avatar, headline: r.headline }, initiator: false })
@@ -705,7 +794,7 @@ wss.on('connection', (ws, req, user) => {
       }
       case 'signal': if (me.partner && m.to === me.partner) send(conns.get(m.to), { type: 'signal', from: me.id, data: m.data }); break
       case 'call-chat': { const text = clip(m.text, 500); if (me.partner && text) send(conns.get(me.partner), { type: 'call-chat', name: me.name, text }); break }
-      case 'hangup': hangup(me); broadcastPresence(); break
+      case 'hangup': hangup(me, m.reason === 'next' ? 'next' : 'leave'); broadcastPresence(); break
       case 'room-join': {
         const room = one('SELECT * FROM rooms WHERE id=?', String(m.roomId || '')); if (!room || me.room || me.partner) return
         const set = roomPeers.get(room.id) || new Set(), isHost = room.host === me.user.id
@@ -716,7 +805,7 @@ wss.on('connection', (ws, req, user) => {
         if ([...set].some(pid => bl.has(conns.get(pid).user.id))) return send(me, { type: 'room-denied', roomId: room.id, reason: 'blocked' })
         me.live = false; clearOutgoing(me); declineAll(me, 'declined'); me.name = u.name
         const peers = [...set].map(pid => ({ id: pid, userId: conns.get(pid).user.id, name: conns.get(pid).name, isHost: conns.get(pid).user.id === room.host }))
-        set.add(me.id); roomPeers.set(room.id, set); me.room = room.id
+        set.add(me.id); roomPeers.set(room.id, set); me.room = room.id; me.roomAt = now(); roomsChanged()
         for (const p of peers) recordMet(me.user.id, p.userId, 'room', room.name)
         clearTimeout(emptyTimers.get(room.id)); emptyTimers.delete(room.id)
         if (run('INSERT OR IGNORE INTO room_joins VALUES(?,?)', room.id, me.user.id).changes) changed(allUsers())
@@ -744,7 +833,7 @@ wss.on('connection', (ws, req, user) => {
     }
   })
   ws.on('close', () => {
-    clearInterval(rate); leaveRoom(me); hangup(me); clearOutgoing(me); declineAll(me, 'declined')
+    clearInterval(rate); leaveRoom(me); hangup(me, 'disconnect'); clearOutgoing(me); declineAll(me, 'declined')
     conns.delete(me.id); const s = byUser.get(user.id); s?.delete(me.id); if (s && !s.size) byUser.delete(user.id)
     broadcastPresence()
   })

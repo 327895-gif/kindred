@@ -377,7 +377,7 @@ body.hs-noscroll{overflow:hidden}
 
 /* ---------- v15: shared bits ---------- */
 .hs-h1{font:400 44px/1.05 var(--display);letter-spacing:-.8px;margin:0}
-.hs-link{background:none;border:0;padding:0;color:var(--accent);font:inherit;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+.hs-textlink{background:none;border:0;padding:0;color:var(--accent);font:inherit;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
 .hs-upload-btn{cursor:pointer}
 .hs-tabs button small{font-size:12px;background:#ffffff1a;border-radius:999px;padding:2px 7px;margin-left:4px;vertical-align:2px}
 
@@ -487,10 +487,18 @@ body.hs-noscroll{overflow:hidden}
 .hs-adm-banned{display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-top:1px solid #ffffff10}
 /* v15 fixes */
 .hs-wrapbar{flex-wrap:wrap;overflow:visible}
-.hs-after .hs-link,.hs-fine .hs-link{display:inline;width:auto;min-height:0;font-size:inherit;vertical-align:baseline}
+.hs-after .hs-textlink,.hs-fine .hs-textlink{display:inline;width:auto;min-height:0;font-size:inherit;vertical-align:baseline}
 .hs-easide .hs-room-host{margin-top:6px}
 .hs-easide .hs-room-host span{display:flex;flex-direction:column;gap:2px}
 .hs-easide .hs-room-host small{color:var(--muted);font-size:14px}
 #evModeSeg{border:0;padding:0;background:none;border-radius:0}
 #newEventForm{max-width:780px}
 #newEventForm .setting-field,#newEventForm textarea{max-width:none;width:100%;box-sizing:border-box}
+
+/* ---------- v16: recommendation reasons ---------- */
+.hs-why{display:flex;align-items:flex-start;gap:6px;margin:4px 0 8px;font-size:14px;line-height:1.35;color:color-mix(in srgb,var(--pa,var(--accent)) 75%,#fff)}
+.hs-why::before{content:'✦';flex:none;font-size:12px;line-height:1.6}
+.hs-rmeta .hs-why{margin:6px 0 0}
+.hs-post-body .hs-why{margin:0 0 8px;font-size:13px}
+.hs-whycard{border-color:color-mix(in srgb,var(--accent) 40%,transparent)!important}
+.hs-whycard ul{margin:0;padding-left:20px;display:grid;gap:6px;font-size:16px}

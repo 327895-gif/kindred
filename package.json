@@ -7,7 +7,7 @@
     "doc": "docs"
   },
   "scripts": {
-    "test": "node tests/api.test.mjs && node tests/live.test.mjs && node tests/ui.test.mjs",
+    "test": "node tests/recs.test.mjs && node tests/api.test.mjs && node tests/live.test.mjs && node tests/ui.test.mjs",
     "test:video": "PW_PATH=$(npm root -g)/playwright node tests/video.test.mjs",
     "shots": "PW_PATH=$(npm root -g)/playwright node scripts/shots.mjs",
     "start": "node server/index.js",

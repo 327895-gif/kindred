@@ -13,6 +13,9 @@
   const personById = id => people.find(p => p.id === id)
   const plural = (n, a, b) => `${n} ${n === 1 ? a : b}`
   const hueOf = s => K.hue(String(s))
+  // "why this was recommended" line; respects Settings > Discovery > "Show why..."
+  const whyLine = r => r && r.why && r.why.length && state.settings.showMatchReasons !== false ? `<p class="hs-why">${r.why.map(esc).join(' · ')}</p>` : ''
+  const recOf = (kind, id) => (K.recs && K.recs[kind] && K.recs[kind][id]) || null
   const tags = (list, shared) => (list || []).map(t => `<span class="hs-tag ${shared && shared.has(String(t).toLowerCase()) ? 'shared' : ''}">${esc(t)}</span>`).join('')
   const ICON = n => `<svg class="ico"><use href="#i-${n}"/></svg>`
 
@@ -58,6 +61,7 @@
         <img class="hs-person-av" src="${p.avatarUrl || img('avatar:' + p.userId, p.name)}" alt="">
         <h3>${esc(p.name)}<small>@${esc(p.userId)}</small></h3>
         ${placeLine(prof)}
+        ${whyLine(recOf('people', p.userId))}
         ${p.headline ? `<p class="hs-headline">${esc(p.headline)}</p>` : ''}
         ${p.about ? `<p class="hs-about">${esc(p.about)}</p>` : ''}
         <div class="hs-tags">${tags(topics, mine)}</div>
@@ -88,6 +92,7 @@
       </button>
       <div class="hs-rmeta"><button class="hs-rhost" data-person="${esc(r.hostId || '')}" aria-label="${esc(r.host || '')}"><img src="${img('avatar:' + r.hostId, r.host)}" alt=""></button>
         <div><h3 data-room="${esc(r.id)}">${esc(r.name)}</h3><p>${esc(r.host || '')}${r.hostId ? ` <span>@${esc(r.hostId)}</span>` : ''}</p>
+        ${whyLine(recOf('rooms', r.id))}
         ${r.joins || (r.tags || []).length ? `<div class="hs-rsub">${r.joins ? `<span class="hs-joins" title="${esc(joinsText(r.joins))}">${PEOPLE_ICO}${r.joins} joined</span>` : ''}${(r.tags || []).slice(0, 3).map(t => `<span class="hs-rtag">#${esc(t)}</span>`).join('')}</div>` : ''}</div></div></article>`
   }
   window.roomCard = themedRoomCard
@@ -107,7 +112,8 @@
     const bar = `<div class="hs-homebar"><span class="hs-kicker ${S.live ? 'on' : ''}"><i></i>${S.live ? 'You are live' : S.connected ? plural(live.length, 'person', 'people') + ' live' : 'Connecting'}</span><div class="hs-homebar-r">${goLive}<button class="button" data-go="create-room">Start a room</button></div></div>`
     let peopleHtml = window.liveGrid ? window.liveGrid() : ''
     const sizeFilter = homeRoomFilter === 'small' ? r => r.capacity >= 3 && r.capacity <= 6 : homeRoomFilter === 'large' ? r => r.capacity >= 7 : () => true
-    const roomList = rooms.filter(sizeFilter).filter(r => window.hsPlaceOk(r.hostId)).sort((a, b) => roomOcc(b) - roomOcc(a))
+    const rs = r => (recOf('rooms', r.id) || { s: 0 }).s
+    const roomList = rooms.filter(sizeFilter).filter(r => window.hsPlaceOk(r.hostId)).sort((a, b) => rs(b) - rs(a) || roomOcc(b) - roomOcc(a))
     const peopleSec = homeRoomFilter === 'one' ? `<section class="hs-section"><div class="hs-section-head"><div><h2>Live now${place !== 'anywhere' ? ` <small class="hs-in">in ${esc(placeLabel())}</small>` : ''}</h2></div></div>${peopleHtml}</section>` : ''
     const roomSec = `<section class="hs-section"><div class="hs-section-head"><div><h2>${homeRoomFilter === 'one' ? 'Open rooms' : homeRoomFilter === 'small' ? 'Small group rooms' : 'Large rooms'}${place !== 'anywhere' ? ` <small class="hs-in">in ${esc(placeLabel())}</small>` : ''}</h2></div></div>
       ${roomList.length ? `<div class="hs-rgrid">${roomList.map(themedRoomCard).join('')}</div>` : `<div class="hs-empty"><strong>No rooms open${place !== 'anywhere' ? ' in ' + esc(placeLabel()) : ''}</strong>Start one and invite people in. You join it as the host straight away.</div>`}</section>`
@@ -129,7 +135,7 @@
     const link = p.link ? `<a class="hs-link" href="${esc(p.link)}" target="_blank" rel="noopener noreferrer">${ICON('arrow')}<div style="min-width:0"><b>${esc(host(p.link))}</b><span>${esc(p.link)}</span></div></a>` : ''
     const kind = p.link && !p.mediaData ? 'Link' : p.kind === 'video' ? 'Video' : p.kind === 'photo' ? 'Photo' : 'Writing'
     const comm = p.community ? groups.find(g => g.id === p.community) : null
-    return `<article class="post-card hs-post">${media}<div class="hs-post-body">
+    return `<article class="post-card hs-post">${media}<div class="hs-post-body">${exploreTab === 'for-you' && route === 'explore' ? whyLine(recOf('posts', p.id)) : ''}
       <button class="hs-post-author" data-person="${esc(p.author)}"><img src="${img('avatar:' + p.author, who)}" alt=""><span><strong>${esc(who)}</strong><small>${esc(p.time)}${comm ? ' · in ' + esc(comm.name) : ''}</small></span></button>
       ${copy}${link}
       <div class="post-actions"><button class="${liked ? 'selected' : ''}" data-like="${esc(p.id)}"><svg class="ico"><use href="#i-heart"/></svg>${p.likes + (liked ? 1 : 0)}</button><button data-post="${esc(p.id)}"><svg class="ico"><use href="#i-comment"/></svg>${p.comments || 0}</button><button class="${saved ? 'selected' : ''}" data-save="${esc(p.id)}"><svg class="ico"><use href="#i-bookmark"/></svg>${saved ? 'Saved' : 'Save'}</button><button data-share="${esc(p.id)}"><svg class="ico"><use href="#i-share"/></svg>Share</button><span class="hs-post-kind">${kind}</span></div>
@@ -148,10 +154,10 @@
     if (exploreTab === 'following') posts = posts.filter(p => state.following.includes(p.author) || p.own)
     posts = posts.filter(p => window.hsPlaceOk(p.author))
     if (exploreTab === 'new') posts.sort((a, b) => 0) // server already sends newest first
-    if (exploreTab === 'for-you' && state.settings.learnFromKindred) {
-      // CLUE: "for you" = gentle boost from things you chose to engage with; never filters anything out.
-      const sig = state.interestSignals || {}, s = p => (p.interests || []).reduce((n, i) => n + (sig[i] || 0), 0)
-      posts = posts.map((p, i) => [p, s(p) - i * 0.5]).sort((a, b) => b[1] - a[1]).map(x => x[0])
+    if (exploreTab === 'for-you') {
+      // CLUE: ranked by server/recs.js (interests by meaning, what you engage with, who you follow/talked to, freshness). Never filters anything out.
+      const s = p => p.own ? 1e3 - basePosts.indexOf(p) : (recOf('posts', p.id) || { s: -99 }).s
+      posts = posts.slice().sort((a, b) => s(b) - s(a))
     }
     const tab = (id, label) => `<button class="${exploreTab === id ? 'active' : ''}" data-exploretab="${id}">${label}</button>`
     return `<div class="page active">${pageHead('Explore', 'Things people are making, sharing, collecting and talking about.')}
@@ -214,7 +220,8 @@
     else { const posts = basePosts.filter(x => x.author === p.id); main += posts.length ? `<div class="hs-masonry">${posts.map(masonryCard).join('')}</div>` : '<p class="notice">No posts yet.</p>' }
     const actions = isMe ? '<div class="hs-pactions"><button class="button primary" data-go="edit-profile">Edit profile</button></div>' :
       `<div class="detail-side">${livePerson ? (L().pendingOut === livePerson.id ? '<button class="button primary" disabled>Requested…</button>' : `<button class="button primary" data-live="meet" data-id="${esc(livePerson.id)}">Meet now</button>`) : ''}<button class="button ${following ? '' : 'primary'}" data-action="follow-person" data-id="${esc(p.id)}">${following ? 'Following' : 'Follow'}</button><button class="button" data-action="request-person" data-id="${esc(p.id)}" ${requested ? 'disabled' : ''}>${requested ? 'Request sent' : 'Request a conversation'}</button><button class="button" data-action="message-person" data-id="${esc(p.id)}">Message</button><button class="button subtle" data-action="report-person" data-id="${esc(p.id)}">Report</button><button class="button subtle k-danger" data-k="block" data-id="${esc(p.id)}">Block</button></div>`
-    const aside = `<div class="hs-pcard"><h3>About</h3><p>${esc(p.about || '') || '<span style="color:var(--muted)">No bio yet.</span>'}</p></div>
+    const pr = isMe ? null : recOf('people', p.id)
+    const aside = (pr && pr.why.length && state.settings.showMatchReasons !== false ? `<div class="hs-pcard hs-whycard"><h3>Why you might click</h3><ul>${pr.why.map(w => `<li>${esc(w)}</li>`).join('')}</ul></div>` : '') + `<div class="hs-pcard"><h3>About</h3><p>${esc(p.about || '') || '<span style="color:var(--muted)">No bio yet.</span>'}</p></div>
       <div class="hs-pcard"><h3>Interests</h3><div class="hs-tags">${tags(p.interests, mineSet) || '<span style="color:var(--muted)">None listed.</span>'}</div>${p.overlap ? `<p style="margin-top:12px;font-size:15px">In common: ${esc(p.overlap)}</p>` : ''}</div>`
     const nPosts = basePosts.filter(x => x.author === p.id).length
     const stats = `<span><b>${p.interests.length}</b>interests</span><span><b>${(p.communityIds || []).length}</b>${(p.communityIds || []).length === 1 ? 'community' : 'communities'}</span><span><b>${nPosts}</b>${nPosts === 1 ? 'post' : 'posts'}</span>`
@@ -475,6 +482,6 @@
   window.render = function () { _render(); try { if (route === 'create-room') drawCoverBox(); else { stopCoverCam(); if (cov) cov = null } if (route === 'edit-profile') { drawProfilePreview(); if (params.focus === 'location') document.getElementById('hsLocation')?.scrollIntoView({ block: 'center' }) } } catch (e) { console.error('hs afterRender', e) } }
 
   // shared with public/hs2.js
-  window.HSU = { L, me, img, personById, plural, tags, placeLine, placeText, placeChips, flag, countryName, COUNTRIES, norm, cityOptions, masonryCard, downscale, ICON, myPlace, getPlace: () => place }
+  window.HSU = { whyLine, recOf, L, me, img, personById, plural, tags, placeLine, placeText, placeChips, flag, countryName, COUNTRIES, norm, cityOptions, masonryCard, downscale, ICON, myPlace, getPlace: () => place }
   if (K.ready) render()
 })()
