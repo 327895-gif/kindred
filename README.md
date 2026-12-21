@@ -1,16 +1,16 @@
-# React + Vite
+# Kindred
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+Social discovery site: meet people one-to-one on video, browse a mixed Explore feed, join communities, go to events, message people.
 
-Currently, two official plugins are available:
+```bash
+npm install
+npm start          # http://localhost:3001  (one process serves the site, API and live video signaling)
+npm run dev        # same, restarts on server changes
+npm test           # API + browser-UI tests (temp database, never touches data/)
+python3 port.py    # regenerate index.html + public/app.js + public/styles.css from reference/ (only if the reference changes)
+```
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+Data lives in `data/` (SQLite + uploads). It is git-ignored. Delete the folder to reset everything.
+To read user reports set `KINDRED_ADMINS=yourhandle npm start` and open `/api/admin/reports` while signed in as that handle.
 
-## React Compiler
-
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
-
-## Expanding the ESLint configuration
-
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and [`typescript-eslint`](https://typescript-eslint.io) in your project.
+Read `docs/CHECKPOINT.md` before changing anything.

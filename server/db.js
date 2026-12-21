@@ -1,0 +1,96 @@
+// KINDRED database (SQLite via Node's built-in node:sqlite, so there is NO native module to compile). Needs Node >= 22.5.
+// One file on disk: data/kindred.db. Uploaded media goes in data/uploads/.
+// CLUE: ids are TEXT. users.id is the lowercase handle (3-24 chars: a-z 0-9 . _ -) and never changes.
+// CLUE: JSON columns (interests, settings, signals) are parsed in server/index.js. Deleting a user cascades to everything they own.
+// TODO(scale): move to Postgres when there is more than one server; add pagination to /api/bootstrap.
+let DatabaseSync
+try { ({ DatabaseSync } = await import('node:sqlite')) } catch { console.error(`Kindred needs Node 22.5 or newer (this is ${process.version}). Run: nvm install 22 && nvm use 22`); process.exit(1) }
+import fs from 'node:fs'
+import path from 'node:path'
+
+export const DATA_DIR = process.env.KINDRED_DATA || path.resolve('data')
+fs.mkdirSync(path.join(DATA_DIR, 'uploads'), { recursive: true })
+export const db = new DatabaseSync(path.join(DATA_DIR, 'kindred.db'))
+db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;')
+
+db.exec(`
+CREATE TABLE IF NOT EXISTS users(
+  id TEXT PRIMARY KEY, name TEXT NOT NULL, bio TEXT NOT NULL DEFAULT '', interests TEXT NOT NULL DEFAULT '[]',
+  accent TEXT NOT NULL DEFAULT '#b8a0f2', settings TEXT NOT NULL DEFAULT '{}', signals TEXT NOT NULL DEFAULT '{}',
+  salt TEXT NOT NULL, hash TEXT NOT NULL, created_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS sessions(
+  token TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, created_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS follows(
+  follower TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, followee TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  PRIMARY KEY(follower, followee));
+CREATE TABLE IF NOT EXISTS communities(
+  id TEXT PRIMARY KEY, name TEXT NOT NULL, description TEXT NOT NULL, topic TEXT NOT NULL, visibility TEXT NOT NULL DEFAULT 'public',
+  creator TEXT REFERENCES users(id) ON DELETE SET NULL, created_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS community_members(
+  community_id TEXT NOT NULL REFERENCES communities(id) ON DELETE CASCADE, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  role TEXT NOT NULL DEFAULT 'member', status TEXT NOT NULL DEFAULT 'member', joined_at INTEGER NOT NULL,
+  PRIMARY KEY(community_id, user_id));
+CREATE TABLE IF NOT EXISTS posts(
+  id TEXT PRIMARY KEY, author TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  community_id TEXT REFERENCES communities(id) ON DELETE CASCADE, kind TEXT NOT NULL, title TEXT NOT NULL DEFAULT '',
+  body TEXT NOT NULL DEFAULT '', link TEXT NOT NULL DEFAULT '', media TEXT NOT NULL DEFAULT '', interests TEXT NOT NULL DEFAULT '[]',
+  created_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS post_likes(
+  post_id TEXT NOT NULL REFERENCES posts(id) ON DELETE CASCADE, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  PRIMARY KEY(post_id, user_id));
+CREATE TABLE IF NOT EXISTS post_saves(
+  post_id TEXT NOT NULL REFERENCES posts(id) ON DELETE CASCADE, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  PRIMARY KEY(post_id, user_id));
+CREATE TABLE IF NOT EXISTS comments(
+  id TEXT PRIMARY KEY, post_id TEXT NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
+  author TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, parent_id TEXT, text TEXT NOT NULL, created_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS community_messages(
+  id INTEGER PRIMARY KEY AUTOINCREMENT, community_id TEXT NOT NULL REFERENCES communities(id) ON DELETE CASCADE,
+  author TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, text TEXT NOT NULL, created_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS events(
+  id TEXT PRIMARY KEY, title TEXT NOT NULL, description TEXT NOT NULL, starts_at INTEGER, date_label TEXT NOT NULL,
+  place TEXT NOT NULL, host TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, created_at INTEGER NOT NULL, reminded INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS event_rsvps(
+  event_id TEXT NOT NULL REFERENCES events(id) ON DELETE CASCADE, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(event_id, user_id));
+CREATE TABLE IF NOT EXISTS event_messages(
+  id INTEGER PRIMARY KEY AUTOINCREMENT, event_id TEXT NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+  author TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, text TEXT NOT NULL, created_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS dms(
+  id INTEGER PRIMARY KEY AUTOINCREMENT, sender TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  recipient TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, text TEXT NOT NULL, created_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS rooms(
+  id TEXT PRIMARY KEY, name TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', type TEXT NOT NULL, capacity INTEGER NOT NULL,
+  host TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, topic TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS notifications(
+  id INTEGER PRIMARY KEY AUTOINCREMENT, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, kind TEXT NOT NULL,
+  title TEXT NOT NULL, text TEXT NOT NULL DEFAULT '', ref TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL, read INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS reports(
+  id INTEGER PRIMARY KEY AUTOINCREMENT, reporter TEXT REFERENCES users(id) ON DELETE SET NULL, target_type TEXT NOT NULL,
+  target_id TEXT NOT NULL DEFAULT '', reason TEXT NOT NULL, details TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS blocks(
+  blocker TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, blocked TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  PRIMARY KEY(blocker, blocked));
+CREATE TABLE IF NOT EXISTS conv_requests(
+  from_user TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, to_user TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at INTEGER NOT NULL, PRIMARY KEY(from_user, to_user));
+CREATE INDEX IF NOT EXISTS idx_dms_pair ON dms(sender, recipient);
+CREATE INDEX IF NOT EXISTS idx_comments_post ON comments(post_id);
+CREATE INDEX IF NOT EXISTS idx_posts_created ON posts(created_at);
+CREATE INDEX IF NOT EXISTS idx_notif_user ON notifications(user_id, id);
+`)
+
+// CLUE: additive migrations. Existing databases keep their data; new columns are added once.
+function addCol(table, col, def) {
+  const have = db.prepare(`PRAGMA table_info(${table})`).all().some(c => c.name === col)
+  if (!have) db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${def}`)
+}
+addCol('users', 'avatar', "TEXT NOT NULL DEFAULT ''")
+addCol('users', 'banner', "TEXT NOT NULL DEFAULT ''")
+addCol('users', 'banner_style', "TEXT NOT NULL DEFAULT '{}'")
+addCol('users', 'profile_accent', "TEXT NOT NULL DEFAULT ''")
+addCol('rooms', 'visibility', "TEXT NOT NULL DEFAULT 'public'")
+addCol('rooms', 'theme', "TEXT NOT NULL DEFAULT '#b8a0f2'")
+addCol('rooms', 'rules', "TEXT NOT NULL DEFAULT ''")
+addCol('rooms', 'locked', 'INTEGER NOT NULL DEFAULT 0')
+addCol('rooms', 'tags', "TEXT NOT NULL DEFAULT '[]'")

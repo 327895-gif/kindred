@@ -1,6 +1,7 @@
 {
   "name": "kindred",
-  "image": "mcr.microsoft.com/devcontainers/javascript-node:20",
-  "forwardPorts": [5173],
-  "postCreateCommand": "[ -f package.json ] && npm install || true"
+  "image": "mcr.microsoft.com/devcontainers/javascript-node:22",
+  "forwardPorts": [3001],
+  "portsAttributes": { "3001": { "label": "Kindred", "onAutoForward": "openBrowser" } },
+  "postCreateCommand": "npm install"
 }

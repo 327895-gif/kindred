@@ -38,3 +38,7 @@
 @media(max-width:620px){:root{--sidebar:66px}.sidebar{padding:10px 6px}.brand-zone{width:42px}.brand{display:none}.nav-link{justify-content:center;padding:0}.nav-link span,.nav-label,.side-community span,.side-footer{display:none}.side-community{justify-content:center;padding:7px 0}.content{padding:0 14px 40px}.people-grid,.post-grid,.community-grid{grid-template-columns:1fr}.searchbar{width:42vw;margin-left:0}.header-actions{gap:4px}.page-head{align-items:flex-start}.top-chipbar{gap:6px}}
 html.side-collapsed{--sidebar:70px}html.side-collapsed .nav-link{justify-content:center;padding:0}html.side-collapsed .nav-link span,html.side-collapsed .nav-label,html.side-collapsed .side-community,html.side-collapsed .side-footer{display:none}html.side-collapsed .brand{display:none}
 
+
+body.booting .app-header,body.booting .sidebar,body.booting .main{visibility:hidden}
+
+/* CLUE: bigger profile banner (user feedback) */.profile-cover{height:300px;filter:none}.profile-head{margin-top:-64px;gap:20px}.profile-head img{width:116px;height:116px}.profile-head h1{font-size:32px}.profile-head p{font-size:14px}.profile-stats{font-size:14px}.profile-about p,.profile-about .interest-list span{font-size:14px}.detail-cover.person-cover{height:300px}@media(max-width:760px){.profile-cover{height:200px}.profile-head{margin-top:-48px}.profile-head img{width:88px;height:88px}}
