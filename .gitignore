@@ -6,3 +6,5 @@ data/
 # ai-collab: keep the scripts, ignore the argument logs
 .ai-collab/discussion-*.md
 .ai-collab/.last-*.txt
+.ai-collab/session.json
+.ai-collab/.codex-*
