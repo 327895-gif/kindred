@@ -29,3 +29,9 @@ Written by Claude from everything the owner has said. If ILLUSIONS and CLAUDE di
 
 ## Where things live
 - docs/CHECKPOINT.md: what's built and verified. server/index.js + server/db.js (API, WebSocket signaling, SQLite), server/recs.js (recommendations, pure + unit-tested), public/hs.js + public/hs2.js (pages), public/live.js (video), public/kindred.js (data layer), tests/.
+
+## The owner's full directive (2026-12-21)
+.ai-collab/DIRECTIVE.md is the owner's detailed brief (THE HUMAN CONNECTION PROJECT). Where it and this file overlap, the directive is more recent and more detailed.
+Reconciliation notes:
+- The directive's "Silent Hill 3" example is about MATCHING people by conceptual links. Matching on any interest is fine; the old rule still holds for what WE write: never write horror / "cosmic horror" / Stranger-Things-style content into the product (copy, seed text, examples).
+- Age safety (section 7) is NEW and currently absent from the code: there is no age or date of birth anywhere yet.
