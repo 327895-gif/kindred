@@ -25,7 +25,7 @@ async function ben(method, p, body) {
 
 // ---- browser for Ana ----
 const errors = []
-const vc = new VirtualConsole(); vc.on('jsdomError', e => { if (!/scrollTo|navigation/i.test(e.message)) errors.push(e.message) }); vc.on('error', m => errors.push(String(m)))
+const vc = new VirtualConsole(); vc.on('jsdomError', e => { if (!/scrollTo|navigation|HTMLMediaElement/i.test(e.message)) errors.push(e.message) }); vc.on('error', m => errors.push(String(m)))
 let cookie = ''
 const dom = await JSDOM.fromURL(BASE + '/', {
   runScripts: 'dangerously', resources: 'usable', pretendToBeVisual: true, virtualConsole: vc,
@@ -140,7 +140,21 @@ try {
   ok(await until(() => /Live now/.test(text()) && /Ben/.test(text()) && !!$('[data-live="meet"]')), 'Ben going live makes him appear on Ana\u2019s Home with a Meet button')
   ok(!/Nobody is live/.test(text()), 'Home shows only the one real live person')
   click($('[data-live="meet"]'))
-  ok(await until(() => bws.log.some(m => m.type === 'incoming' && m.from.userId === 'ana')), 'Meet sends a real request that reaches Ben (nothing is simulated)')
+  ok(await until(() => !!$('#hsStudio') && !!$('#hsStudioForm')), 'Meet while not live opens the Go Live studio first')
+  setv('#hsHeadline', 'Up for a chat about film'); submit($('#hsStudioForm'))
+  ok(await until(() => !$('#hsStudio') && !!$('#hsDock')), 'going live closes the studio and shows the live dock')
+  ok(await until(() => bws.log.some(m => m.type === 'incoming' && m.from.userId === 'ana' && m.from.headline === 'Up for a chat about film')), 'after going live, the Meet request reaches Ben with Ana’s headline (nothing is simulated)')
+  bws.x.send(JSON.stringify({ type: 'respond', to: bws.log.find(m => m.type === 'incoming').from.id, accept: false }))
+  ok(await until(() => G('HSLive').state().pendingOut === null), 'Ben declining clears Ana’s pending request')
+  // Ben requests Ana: it lands in her dock queue with Accept/Decline
+  const anaConn = bws.log.filter(m => m.type === 'presence').map(m => m.people.find(p => p.userId === 'ana')).filter(Boolean).pop()
+  ok(!!anaConn, 'Ana appears in Ben’s live list after going live')
+  bws.x.send(JSON.stringify({ type: 'request', to: anaConn.id }))
+  ok(await until(() => !!$('#hsDock [data-live="accept"]') && /Ben/.test($('#hsDock').textContent)), 'Ben’s request appears in Ana’s live dock queue with Accept')
+  click($('#hsDock [data-live="decline"]'))
+  ok(await until(() => bws.log.some(m => m.type === 'declined')), 'Decline from the dock reaches Ben')
+  click($('#hsDock [data-live="stop"]'))
+  ok(await until(() => !$('#hsDock')), 'Stop ends being live and removes the dock')
   bws.x.close()
 
   // reload keeps the session and the data (server is the source of truth)
@@ -162,7 +176,7 @@ try {
   const fl = $('#authBox'); fl.querySelector('[name=handle]').value = 'ana'; fl.querySelector('[name=password]').value = 'password123'; submit(fl)
   ok(await until(() => !$('#authWrap') && G('state').profile.name === 'Ana B'), 'signing back in restores the account and its data')
   ok(errors.length === 0, 'no script errors in the browser' + (errors.length ? ': ' + errors.slice(0, 3).join(' | ') : ''))
-} catch (e) { console.error('TEST CRASH', e); failed++ }
+} catch (e) { console.error('TEST CRASH', e, errors.slice(0, 5)); failed++ }
 try { w.close() } catch {}
 srv.kill(); fs.rmSync(dir, { recursive: true, force: true })
 console.log(failed ? `\n${failed} FAILED` : '\nALL PASSED'); process.exit(failed ? 1 : 0)

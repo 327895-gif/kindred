@@ -146,15 +146,29 @@ assert n == 1, 'homePage filter seeds not found'
 BRAND = re.compile(r'(?<![A-Za-z])Kindred(?![A-Za-z])')
 js = BRAND.sub('hellosame', js)
 
+# ---------- type scale (owner feedback: prototype text was 9-12px; body must be >=15px, labels >=13px) ----------
+# CLUE: one mapping for every px font size in the CSS and in app.js inline styles, so proportions stay consistent.
+TYPE = {8: 13, 9: 13, 10: 13, 11: 14, 12: 15, 13: 15, 14: 16, 15: 17, 16: 18, 17: 19, 18: 20, 19: 21, 20: 23, 21: 24, 22: 25, 23: 26, 24: 27}
+def tsize(px): return TYPE.get(px, round(px * 1.12))
+def scale_fonts(src, shorthand):
+    src = re.sub(r'font-size:(\d+)px', lambda m: f'font-size:{tsize(int(m.group(1)))}px', src)
+    if shorthand:
+        src = re.sub(r'(font:[^;}]*?)(\d+)px', lambda m: f'{m.group(1)}{tsize(int(m.group(2)))}px', src)
+    return src
+css = scale_fonts(css, True)
+js = scale_fonts(js, False)
+css = css.replace('--sidebar:224px;--top:58px', '--sidebar:256px;--top:66px')
+assert '--sidebar:256px' in css, 'sidebar/top vars not found'
+
 # ---------- 4. write outputs ----------
 header = '// KINDRED: port of reference/kindred_full_prototype_v10.html with seeded data emptied. Search KINDRED-PATCH and see docs/CHECKPOINT.md.\n'
-html = ref.replace(m_style.group(0), '<link rel="stylesheet" href="/styles.css">')
-html = html.replace(m_script.group(0), '<script src="/app.js"></script>\n<script src="/kindred.js"></script>\n<script src="/live.js"></script>')
+html = ref.replace(m_style.group(0), '<link rel="stylesheet" href="/styles.css">\n<link rel="stylesheet" href="/hs.css">')
+html = html.replace(m_script.group(0), '<script src="/app.js"></script>\n<script src="/kindred.js"></script>\n<script src="/live.js"></script>\n<script src="/hs.js"></script>')
 html = html.replace('<body>', '<body class="booting">', 1)
 html = html.replace('Kindred prototype', 'Kindred').replace('Kindred · demo content', 'Kindred')
 html = BRAND.sub('hellosame', html)
 css += '\nbody.booting .app-header,body.booting .sidebar,body.booting .main{visibility:hidden}\n'
-css += '\n/* CLUE: bigger profile banner (user feedback) */.profile-cover{height:300px;filter:none}.profile-head{margin-top:-64px;gap:20px}.profile-head img{width:116px;height:116px}.profile-head h1{font-size:32px}.profile-head p{font-size:14px}.profile-stats{font-size:14px}.profile-about p,.profile-about .interest-list span{font-size:14px}.detail-cover.person-cover{height:300px}@media(max-width:760px){.profile-cover{height:200px}.profile-head{margin-top:-48px}.profile-head img{width:88px;height:88px}}\n'
+css += '\n/* CLUE: bigger profile banner (user feedback) */.profile-cover{height:300px;filter:none}.profile-head{margin-top:-64px;gap:20px}.profile-head img{width:116px;height:116px}.profile-head h1{font-size:32px}.profile-head p{font-size:16px}.profile-stats{font-size:16px}.profile-about p,.profile-about .interest-list span{font-size:16px}.detail-cover.person-cover{height:300px}@media(max-width:760px){.profile-cover{height:200px}.profile-head{margin-top:-48px}.profile-head img{width:88px;height:88px}}\n'
 pathlib.Path('public').mkdir(exist_ok=True)
 pathlib.Path('public/styles.css').write_text(css, encoding='utf-8')
 pathlib.Path('public/app.js').write_text(header + js, encoding='utf-8')

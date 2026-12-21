@@ -323,12 +323,12 @@ app.get('/api/admin/reports', auth((req, res, me) => {
 app.post('/api/posts', auth((req, res, me) => {
   const title = clip(req.body.title, 120), body = clip(req.body.body, 5000), link = /^https?:\/\/\S+$/i.test(String(req.body.link || '').trim()) ? clip(req.body.link, 500) : ''
   let media = null; if (req.body.media) { media = saveMedia(req.body.media); if (!media) return fail(res, 400, 'Media must be a PNG, JPEG, GIF, WebP, MP4 or WebM under 25 MB.') }
-  if (!body && !media) return fail(res, 400, 'Add some text or media first.')
+  if (!body && !media && !link) return fail(res, 400, 'Add some text, media or a link first.')
   const cid = req.body.communityId ? String(req.body.communityId) : null
   let interests = J(me.interests, [])
   if (cid) { if (!isMember(cid, me.id)) return fail(res, 403, 'Join that community before posting in it.'); const c = one('SELECT topic FROM communities WHERE id=?', cid); interests = cleanInterests([c.topic, ...interests]) }
   const id = rid(7)
-  run('INSERT INTO posts(id,author,community_id,kind,title,body,link,media,interests,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)', id, me.id, cid, media ? media.kind : 'text', title || body.slice(0, 55), body, link, media ? media.file : '', JSON.stringify(interests), now())
+  run('INSERT INTO posts(id,author,community_id,kind,title,body,link,media,interests,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)', id, me.id, cid, media ? media.kind : 'text', title || body.slice(0, 55) || link.replace(/^https?:\/\//i, '').slice(0, 55), body, link, media ? media.file : '', JSON.stringify(interests), now())
   changed(allUsers()); res.json({ id })
 }))
 app.delete('/api/posts/:id', auth((req, res, me) => {
@@ -466,7 +466,7 @@ function broadcastOccupancy() { const msg = { type: 'rooms', occupancy: occupanc
 function listLiveFor(viewer) {
   const bl = blockedSet(viewer.user.id)
   return [...conns.values()].filter(p => p.live && !p.partner && !p.room && p.user.id !== viewer.user.id && !bl.has(p.user.id))
-    .map(p => ({ id: p.id, userId: p.user.id, name: p.name, about: p.about, interests: p.interests, created: p.created, headline: p.headline, topics: p.topics, avatarUrl: p.avatar }))
+    .map(p => ({ id: p.id, userId: p.user.id, name: p.name, about: p.about, interests: p.interests, created: p.created, headline: p.headline, topics: p.topics, avatarUrl: p.avatar, acceptFrom: p.acceptFrom }))
 }
 function broadcastPresence() { for (const c of conns.values()) send(c, { type: 'presence', people: listLiveFor(c) }) }
 const sharesInterest = (a, b) => { const A = new Set([...a.interests, ...a.topics].map(lc)); return [...b.interests, ...b.topics].some(x => A.has(lc(x))) }

@@ -1,0 +1,72 @@
+// Screenshot tour in real Chromium (fake camera). Uses a THROWAWAY temp database with test accounts, deleted afterwards.
+//   PW_PATH=$(npm root -g)/playwright node scripts/shots.mjs [outDir]
+import { createRequire } from 'node:module'
+import { spawn } from 'node:child_process'
+import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'
+const { chromium } = createRequire(import.meta.url)(process.env.PW_PATH || 'playwright')
+const OUT = process.argv[2] || path.join(os.tmpdir(), 'hs-shots'); fs.mkdirSync(OUT, { recursive: true })
+const PORT = 3290, BASE = 'http://localhost:' + PORT
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hs-shots-db-'))
+const srv = spawn('node', ['server/index.js'], { env: { ...process.env, PORT, KINDRED_DATA: dir }, stdio: 'ignore' })
+const wait = ms => new Promise(r => setTimeout(r, ms))
+for (let i = 0; i < 50; i++) { try { await fetch(BASE + '/api/health'); break } catch { await wait(100) } }
+const browser = await chromium.launch({ args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--autoplay-policy=no-user-gesture-required'] })
+const errs = []
+async function person(handle, name, interests) {
+  const ctx = await browser.newContext({ permissions: ['camera', 'microphone'], viewport: { width: 1440, height: 900 } }), page = await ctx.newPage()
+  page.on('pageerror', e => errs.push(handle + ': ' + e.message))
+  await page.goto(BASE); await page.waitForSelector('#authBox')
+  await page.click('[data-k="auth-mode"]'); await page.fill('#authBox [name=handle]', handle); await page.fill('#authBox [name=name]', name); await page.fill('#authBox [name=interests]', interests); await page.fill('#authBox [name=password]', 'password123')
+  await page.click('#authBox button.primary'); await page.waitForSelector('#authWrap', { state: 'detached' }); await wait(300)
+  return page
+}
+// canvas-drawn abstract test images (no stock photos)
+const art = (page, w, h, a, b) => page.evaluate(([w, h, a, b]) => { const c = document.createElement('canvas'); c.width = w; c.height = h; const x = c.getContext('2d'); const g = x.createLinearGradient(0, 0, w, h); g.addColorStop(0, a); g.addColorStop(1, b); x.fillStyle = g; x.fillRect(0, 0, w, h); for (let i = 0; i < 14; i++) { x.globalAlpha = .18; x.fillStyle = i % 2 ? '#fff' : '#000'; x.beginPath(); x.arc(Math.random() * w, Math.random() * h, 30 + Math.random() * w / 4, 0, 7); x.fill() } return c.toDataURL('image/jpeg', .85) }, [w, h, a, b])
+const shot = async (page, name) => { await wait(500); await page.screenshot({ path: path.join(OUT, name + '.png') }); console.log('shot', name) }
+try {
+  const A = await person('mira', 'Mira Okafor', 'Film photography, Jazz, Cooking')
+  const B = await person('theo', 'Theo Lindqvist', 'Jazz, Climbing, Synths')
+  const C = await person('june', 'June Park', 'Cooking, Poetry, Gardening')
+  await A.evaluate(async ([av, bn]) => { await K.api('PATCH', '/api/me', { name: 'Mira Okafor', bio: 'I shoot 35mm on long walks and cook too much on Sundays.', interests: ['Film photography', 'Jazz', 'Cooking'] }); await K.api('PATCH', '/api/me/appearance', { avatar: av, banner: bn, profileAccent: '#e0a458' }) }, [await art(A, 400, 400, '#e0a458', '#4b2a58'), await art(A, 1600, 500, '#2b4a6f', '#e0a458')])
+  await B.evaluate(async av => { await K.api('PATCH', '/api/me/appearance', { avatar: av, bannerStyle: { type: 'gradient', a: '#4fb3a9', b: '#1d2b53', angle: 120 }, profileAccent: '#4fb3a9' }) }, await art(B, 400, 400, '#4fb3a9', '#1d2b53'))
+  await C.evaluate(async () => { await K.api('PATCH', '/api/me/appearance', { bannerStyle: { type: 'color', a: '#7a3b4f' } }) })
+  const photo = await art(B, 1200, 1500, '#1d2b53', '#c46a4a')
+  await B.evaluate(async ph => { await K.api('POST', '/api/posts', { title: 'Night shift at the bouldering gym', body: 'Empty walls, one playlist on loop.', media: ph }); await K.api('POST', '/api/posts', { title: 'Patch notes for a broken synth', body: 'Replaced two capacitors and now it only plays in D minor. I think I prefer it.' }) }, photo)
+  await C.evaluate(async () => { await K.api('POST', '/api/posts', { body: 'Planted garlic in November like the old man next door said. We will see who was right.' }); await K.api('POST', '/api/posts', { title: 'A poem a day archive', body: 'Where I keep these.', link: 'https://example.org/poems' }) })
+  await A.evaluate(async ph => { await K.api('POST', '/api/posts', { title: 'Expired Portra, rainy market', body: 'Colours went strange in the best way.', media: ph }) }, await art(A, 1500, 1000, '#8a5a3c', '#2b4a6f'))
+  await C.evaluate(async () => { await K.api('POST', '/api/rooms', { name: 'Sunday soup swap', description: 'Bring a recipe you love, leave with three new ones.', type: 'small', capacity: 5, tags: 'Cooking, Food', theme: '#e0a458', rules: 'Be kind about cilantro opinions.' }) })
+  await B.evaluate(async () => { await K.api('POST', '/api/rooms', { name: 'Late-night synth jam', description: 'Share patches, ask questions, play badly together.', type: 'large', capacity: 12, tags: 'Synths, Music', theme: '#4fb3a9' }) })
+  await A.evaluate(() => K.refresh())
+  // B and C go live through the real studio
+  for (const [P, h] of [[B, 'Ask me about modular synths'], [C, 'Trading soup recipes, come say hi']]) {
+    await P.click('[data-live="studio"]'); await P.waitForSelector('#hsStudioForm'); await P.fill('#hsHeadline', h); await P.click('#hsGoLive'); await P.waitForSelector('#hsDock')
+  }
+  await A.evaluate(() => go('home')); await wait(800); await shot(A, '01-home')
+  await A.evaluate(() => window.scrollTo(0, 560)); await shot(A, '02-home-cards')
+  await A.evaluate(() => go('explore')); await shot(A, '03-explore')
+  await A.evaluate(() => go('profile')); await shot(A, '04-profile')
+  await A.evaluate(() => go('person-detail', { id: 'theo' })); await shot(A, '05-person')
+  await A.evaluate(() => go('home')); await A.click('[data-live="studio"]'); await A.waitForSelector('#hsStudioForm'); await wait(800); await shot(A, '06-studio')
+  await A.fill('#hsHeadline', 'Looking for jazz recs'); await A.click('#hsGoLive'); await A.waitForSelector('#hsDock')
+  // C requests A -> A's dock shows the queue
+  await C.evaluate(() => go('home')); await C.waitForSelector('.hs-person [data-live="meet"]')
+  await C.click('.hs-person:has-text("Mira") [data-live="meet"]'); await A.waitForSelector('#hsDock [data-live="accept"]'); await shot(A, '07-dock-queue')
+  await A.click('#hsDock [data-live="accept"]'); await A.waitForSelector('#remoteVideo'); await wait(2500)
+  await A.click('[data-live="call-panel"][data-panel="chat"]'); await A.fill('#hsChatInput', 'Hi June! Love the soup room idea.'); await A.press('#hsChatInput', 'Enter'); await wait(400)
+  await shot(A, '08-call'); await shot(C, '09-call-other-side')
+  await A.click('[data-live="hangup"]'); await wait(500)
+  // room: create through the UI -> auto-join as host
+  await A.evaluate(() => go('create-room')); await wait(300); await shot(A, '10-create-room')
+  if (await A.$('#roomTitle')) {
+    await A.fill('#roomTitle', 'Jazz listening club'); await A.fill('#roomDescription', 'One record, start to finish, then we talk.')
+    await A.click('#newRoomForm button.primary'); await A.waitForSelector('#roomTiles'); await wait(800); await shot(A, '11-room-host')
+    const rid = await A.evaluate(() => HSLive && document.querySelector('#roomTiles') && openRooms.find(r => r.name === 'Jazz listening club')?.id)
+    await B.evaluate(() => liveStop(true)); await B.evaluate(id => go('room-detail', { id }), rid); await shot(B, '12-room-detail')
+    await B.evaluate(id => liveJoinRoom(id), rid); await B.waitForSelector('#hsLobby'); await wait(800); await shot(B, '13-lobby')
+    await B.click('[data-live="lobby-join"]'); await B.waitForSelector('#roomTiles'); await wait(3000)
+    await A.click('[data-live="room-panel"][data-panel="people"]'); await wait(400); await shot(A, '14-room-two')
+  }
+  await A.evaluate(() => go('edit-profile')); await wait(400); await shot(A, '15-edit-profile')
+} catch (e) { console.error('SHOTS CRASH', e) }
+console.log(errs.length ? 'PAGE ERRORS:\n' + errs.join('\n') : 'no page errors')
+await browser.close(); srv.kill(); fs.rmSync(dir, { recursive: true, force: true })

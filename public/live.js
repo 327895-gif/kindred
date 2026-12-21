@@ -1,263 +1,557 @@
-// KINDRED live layer: real presence + real WebRTC video. Loaded AFTER app.js and kindred.js.
-// CLUE: one WebSocket (/ws, authenticated by the session cookie). The server never sees video; it relays handshake messages only.
-// CLUE: 1:1 = presence list on Home -> Meet -> other person accepts -> peer connection. Exactly 2 people.
-//       Rooms = join by id; capacity is enforced by the SERVER. Video is a peer-to-peer mesh (fine for small rooms).
-// CLUE: Home's grid and "Go live" button come from window.liveGrid / window.liveButton (called by the patched homePage() in app.js).
-// TODO(scale): mesh is heavy past ~6-8 people; use an SFU (LiveKit/mediasoup) for large rooms. TODO: TURN server for strict networks.
+// hellosame live layer: presence, Go Live studio, live dock + request queue, 1:1 call v2, rooms (lobby + in-room). Loaded after kindred.js.
+// CLUE: one WebSocket (/ws, session cookie). The server relays handshakes only; video is peer-to-peer (Google STUN, no TURN yet).
+// CLUE: MIRRORING is CSS only (video.self + body.hs-mirror -> scaleX(-1)) on YOUR OWN previews. The transmitted stream is never flipped.
+// CLUE: Home calls window.liveGrid(); hs.js reads window.HSLive.state(). Overlays (#hsStudio, #hsDock, #hsLobby, #liveOverlay) live
+//       outside #view so render() never destroys them.
+// TODO(launch): TURN server; SFU for rooms past ~6-8 people (mesh).
 (function () {
   'use strict'
   const ICE = { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] }
-  let ws = null, wsOpen = false, wantConnected = false, retry = null
-  let live = false, localStream = null, people = []
-  let pc = null, partner = null, pendingCandidates = [], pendingOut = null, incoming = null
-  let roomId = null, roomName = '', roomCapacity = 0, roomPcs = new Map(), roomNames = new Map()
+  const PREF = 'hs-mirror' // UI preference only (not content)
+  const S = {
+    ws: null, wsOpen: false, want: false, retry: null,
+    live: false, cfg: { headline: '', topics: [], acceptFrom: 'anyone' },
+    stream: null, micOn: true, camOn: true, camId: '', micId: '',
+    livePeople: [], queue: [], pendingOut: null, afterLive: null,
+    call: null, room: null, studio: false, lobby: null, dockMin: false
+  }
+  let mirror = true; try { mirror = localStorage.getItem(PREF) !== '0' } catch {}
+  document.body.classList.toggle('hs-mirror', mirror)
 
-  const css = document.createElement('style')
-  css.textContent = `
-  .live-thumb{display:flex;align-items:center;justify-content:center;width:100%;aspect-ratio:16/9;position:relative;overflow:hidden;background:linear-gradient(135deg,#2a2530,#161517)}
-  .live-thumb b{font-size:54px;font-weight:600;color:var(--accent);opacity:.7}
-  #liveOverlay{position:fixed;inset:0;z-index:1000;background:#0b0b0c;display:flex;flex-direction:column}
-  #liveOverlay .stage{position:relative;flex:1;min-height:0}
-  #liveOverlay #remoteVideo{width:100%;height:100%;object-fit:contain;background:#000}
-  #liveOverlay #localVideo{position:absolute;right:18px;bottom:18px;width:min(24vw,240px);aspect-ratio:16/10;object-fit:cover;background:#111;border:1px solid var(--line2,#41403e)}
-  #liveOverlay .who{position:absolute;left:18px;top:16px;background:rgba(9,9,9,.78);padding:7px 11px;font-size:13px;z-index:2}
-  #liveOverlay .bar{display:flex;justify-content:center;gap:12px;padding:14px;border-top:1px solid var(--line,#2c2b2a)}
-  #liveOverlay .wait{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:var(--muted);font-size:14px;pointer-events:none}
-  #liveOverlay .tiles{display:grid;gap:8px;padding:56px 12px 12px;height:100%;box-sizing:border-box;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));grid-auto-rows:minmax(0,1fr)}
-  #liveOverlay .tile{position:relative;background:#000;min-height:0;overflow:hidden}
-  #liveOverlay .tile video{width:100%;height:100%;object-fit:cover}
-  #liveOverlay .tile span{position:absolute;left:8px;bottom:8px;background:rgba(9,9,9,.78);padding:4px 8px;font-size:12px}
-  #liveIncoming{position:fixed;right:20px;bottom:20px;z-index:1001;background:var(--panel,#171718);border:1px solid var(--line2,#41403e);padding:16px 18px;max-width:300px}
-  #liveIncoming p{margin:0 0 12px;font-size:14px}
-  #liveIncoming .row{display:flex;gap:10px}`
-  document.head.appendChild(css)
+  const SVG = {
+    mic: '<path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3z"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>',
+    micoff: '<path d="M9 9v3a3 3 0 0 0 5 2.2M15 10V6a3 3 0 0 0-5.7-1.3"/><path d="M5 11a7 7 0 0 0 11 5.7M19 11a7 7 0 0 1-.6 2.8M12 18v3M3 3l18 18"/>',
+    cam: '<rect x="3" y="6" width="13" height="12" rx="2"/><path d="m16 10 5-3v10l-5-3z"/>',
+    camoff: '<path d="M16 16v1a1 1 0 0 1-1 1H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h2M10 6h5a1 1 0 0 1 1 1v3l5-3v10M3 3l18 18"/>',
+    chat: '<path d="M4 5h16v11H8l-4 4z"/>',
+    next: '<path d="M5 5v14l9-7zM17 5v14"/>',
+    leave: '<path d="M4 15c4-4 12-4 16 0l-2 3-3-1v-2.5a10 10 0 0 0-6 0V17l-3 1z"/>',
+    users: '<circle cx="9" cy="8" r="3"/><path d="M3 20c0-4 3-6 6-6s6 2 6 6M16 5a3 3 0 0 1 0 6M18 14c2 1 3 3 3 6"/>',
+    link: '<path d="M10 14a4 4 0 0 0 6 0l3-3a4 4 0 0 0-6-6l-1 1M14 10a4 4 0 0 0-6 0l-3 3a4 4 0 0 0 6 6l1-1"/>'
+  }
+  const ic = n => `<svg viewBox="0 0 24 24" class="hs-i" aria-hidden="true">${SVG[n]}</svg>`
+  const tx = o => { if (S.ws && S.wsOpen) S.ws.send(JSON.stringify(o)) }
+  const $id = id => document.getElementById(id)
+  const pageWantsRefresh = () => typeof route !== 'undefined' && ['home', 'room-detail', 'person-detail', 'profile'].includes(route)
+  const rerender = () => { if (pageWantsRefresh() && window.K?.ready) render() }
+  const personOf = uid => (typeof people !== 'undefined' ? people : []).find(p => p.id === uid)
+  const avatarOf = (uid, name, url) => url || (IMG['avatar:' + uid]) || (window.K ? K.iniImg(name) : '')
+  const fmt = s => `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`
+  const copy = async t => { try { await navigator.clipboard.writeText(t); return true } catch { return false } }
 
-  const tx = o => { if (ws && wsOpen) ws.send(JSON.stringify(o)) }
-  const onHome = () => typeof route !== 'undefined' && route === 'home'
-  const rerender = () => { if ((onHome() || route === 'room-detail') && !pc && !roomId) render() }
-
-  // ---------- connection ----------
+  // ======================= connection =======================
   function connect() {
-    if (ws) return
-    wantConnected = true
-    ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws')
-    ws.onopen = () => { wsOpen = true; if (live) tx({ type: 'available' }); rerender() }
-    ws.onclose = () => {
-      wsOpen = false; ws = null; people = []; rerender()
-      if (wantConnected) { clearTimeout(retry); retry = setTimeout(connect, 2000) }
+    if (S.ws) return
+    S.want = true
+    S.ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws')
+    S.ws.onopen = () => { S.wsOpen = true; if (S.live) announce(); rerender() }
+    S.ws.onclose = () => {
+      S.wsOpen = false; S.ws = null; S.livePeople = []; S.queue = []
+      if (S.call) { toast('Connection lost. The call ended.'); closeCall(false) }
+      if (S.room) { toast('Connection lost. You left the room.'); leaveRoom(false) }
+      renderDock(); rerender()
+      if (S.want) { clearTimeout(S.retry); S.retry = setTimeout(connect, 2000) }
     }
-    ws.onmessage = ev => {
-      let m; try { m = JSON.parse(ev.data) } catch { return }
-      switch (m.type) {
-        case 'presence': people = m.people; rerender(); break
-        case 'changed': window.K && K.refresh(); break
-        case 'rooms': for (const r of openRooms) r.occupancy = m.occupancy[r.id] || 0; if (!roomId && !pc && (onHome() || route === 'room-detail')) render(); break
-        case 'incoming': showIncoming(m.from); break
-        case 'cancelled': hideIncoming(); break
-        case 'declined': pendingOut = null; toast('They declined.'); rerender(); break
-        case 'expired': pendingOut = null; toast('No answer.'); rerender(); break
-        case 'unavailable': pendingOut = null; toast('That person is not available right now.'); rerender(); break
-        case 'not-live': live = false; releaseMedia(); rerender(); break
-        case 'matched': startCall(m.partner, m.initiator); break
-        case 'signal': onSignal(m.data); break
-        case 'ended': toast('The conversation ended.'); closeCall(false); break
-        case 'room-joined': enterRoom(m); break
-        case 'room-peer': addRoomPeer(m.peer, false); break
-        case 'room-peer-left': removeRoomPeer(m.id); break
-        case 'room-signal': onRoomSignal(m.from, m.data); break
-        case 'room-full': toast('This room is full.'); releaseMedia(); break
-        case 'room-denied': toast('You cannot join this room.'); releaseMedia(); break
-      }
+    S.ws.onmessage = ev => { let m; try { m = JSON.parse(ev.data) } catch { return } onMsg(m) }
+  }
+  const UNAVAILABLE = { busy: 'They have a full queue or are busy right now. Try again in a moment.', gone: 'They are no longer live.', shared: 'They are only taking requests from people with shared interests.', following: 'They are only taking requests from people they follow.' }
+  function onMsg(m) {
+    switch (m.type) {
+      case 'presence': S.livePeople = m.people; if (S.pendingOut && !m.people.some(p => p.id === S.pendingOut)) S.pendingOut = null; rerender(); break
+      case 'changed': window.K && K.refresh(); break
+      case 'rooms': for (const r of openRooms) r.occupancy = m.occupancy[r.id] || 0; if (!S.room) rerender(); break
+      case 'live-ok': if (S.afterLive) { const id = S.afterLive; S.afterLive = null; sendRequest(id) } break
+      case 'not-live': S.live = false; S.afterLive = null; toast('You are not live. Check "Show me in people discovery" in Settings.'); renderDock(); releaseMedia(); rerender(); break
+      case 'incoming': if (!S.queue.some(q => q.id === m.from.id)) S.queue.push({ ...m.from, at: Date.now() }); S.dockMin = false; renderDock(); rerender(); break
+      case 'cancelled': S.queue = S.queue.filter(q => q.id !== m.id); renderDock(); rerender(); break
+      case 'queue-cleared': S.queue = []; renderDock(); rerender(); break
+      case 'declined': S.pendingOut = null; toast('They declined this time.'); rerender(); break
+      case 'expired': S.pendingOut = null; toast('No answer. The request expired.'); rerender(); break
+      case 'unavailable': S.pendingOut = null; toast(UNAVAILABLE[m.reason] || 'That person is not available right now.'); rerender(); break
+      case 'matched': startCall(m.partner, m.initiator); break
+      case 'signal': onSignal(m.data); break
+      case 'call-chat': if (S.call) { S.call.chat.push({ name: m.name, text: m.text }); if (S.call.panel !== 'chat') S.call.unread++; drawCallSide(); drawCallCtrls() } break
+      case 'ended': if (S.call) { toast(`${S.call.partner.name} left the conversation.`); closeCall(false) } break
+      case 'room-joined': enterRoom(m); break
+      case 'room-peer': addRoomPeer(m.peer, false); break
+      case 'room-peer-left': removeRoomPeer(m.id); break
+      case 'room-signal': onRoomSignal(m.from, m.data); break
+      case 'room-chat': if (S.room) { S.room.chat.push(m.msg); if (S.room.panel !== 'chat') S.room.unread++; drawRoomSide(); drawRoomCtrls() } break
+      case 'room-info': if (S.room) { S.room.info = { ...S.room.info, ...m.info }; drawRoomTop(); drawRoomSide(); themeRoom() } break
+      case 'room-full': toast('This room is full.'); closeLobby(); releaseMedia(); break
+      case 'room-denied': toast(m.reason === 'locked' ? 'The host has locked this room.' : m.reason === 'removed' ? 'The host removed you from this room.' : 'You cannot join this room.'); closeLobby(); releaseMedia(); break
+      case 'room-kicked': toast('The host removed you from the room.'); leaveRoom(false); break
+      case 'room-ended': toast('The host ended the room.'); leaveRoom(false); break
+      case 'room-mute-request': showBanner('The host asked you to mute your microphone.', S.micOn ? '<button class="button small primary" data-live="mute-now">Mute me</button>' : ''); break
     }
   }
   function disconnect() {
-    wantConnected = false; clearTimeout(retry)
-    if (pc) closeCall(false); if (roomId) leaveRoom(false)
-    live = false; releaseMedia(); hideIncoming(); people = []
-    try { ws && ws.close() } catch {} ws = null; wsOpen = false
+    S.want = false; clearTimeout(S.retry)
+    if (S.call) closeCall(false); if (S.room) leaveRoom(false)
+    S.live = false; S.queue = []; S.livePeople = []; closeStudio(); closeLobby(); renderDock(); releaseMedia(true)
+    try { S.ws && S.ws.close() } catch {} S.ws = null; S.wsOpen = false
   }
   window.liveConnect = connect
   window.liveDisconnect = disconnect
 
-  // ---------- media + going live ----------
-  async function getMedia() {
-    if (localStream) return true
-    if (!navigator.mediaDevices?.getUserMedia) { toast('This browser cannot use a camera here. Use Chrome, Edge, Firefox or Safari over HTTPS.'); return false }
-    try { localStream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true }); return true }
-    catch { toast('Camera or microphone access was not allowed.'); return false }
+  // ======================= media =======================
+  async function ensureStream() {
+    if (S.stream) return true
+    if (!navigator.mediaDevices?.getUserMedia) { toast('This browser cannot use a camera here. Use a current browser over HTTPS.'); return false }
+    try {
+      S.stream = await navigator.mediaDevices.getUserMedia({
+        video: S.camId ? { deviceId: { exact: S.camId } } : { width: { ideal: 1280 }, height: { ideal: 720 } },
+        audio: S.micId ? { deviceId: { exact: S.micId } } : true
+      })
+    } catch { toast('Camera or microphone access was not allowed.'); return false }
+    applyEnabled(); return true
   }
-  function releaseMedia() { if (live || pc || roomId) return; localStream?.getTracks().forEach(t => t.stop()); localStream = null }
-  async function goLive() {
-    if (live) return true
-    if (!state.settings.discoverable) { toast('Turn on "Show me in people discovery" in Settings first.'); return false }
-    if (!(await getMedia())) return false
-    live = true; tx({ type: 'available' }); rerender(); return true
+  function applyEnabled() {
+    S.stream?.getAudioTracks().forEach(t => { t.enabled = S.micOn })
+    S.stream?.getVideoTracks().forEach(t => { t.enabled = S.camOn })
+    document.querySelectorAll('.hs-camoff-self').forEach(el => { el.hidden = S.camOn })
+  }
+  function releaseMedia(force) {
+    if (!force && (S.live || S.call || S.room || S.studio || S.lobby)) return
+    stopMeter(); S.stream?.getTracks().forEach(t => t.stop()); S.stream = null
+  }
+  function allSenders() {
+    const pcs = []; if (S.call?.pc) pcs.push(S.call.pc); if (S.room) for (const r of S.room.peers.values()) if (r.pc) pcs.push(r.pc)
+    return pcs.flatMap(pc => pc.getSenders())
+  }
+  async function switchDevice(kind, id) {
+    if (kind === 'video') S.camId = id; else S.micId = id
+    if (!S.stream) return
+    let ns; try { ns = await navigator.mediaDevices.getUserMedia({ [kind]: { deviceId: { exact: id } } }) } catch { return toast('Could not switch to that device.') }
+    const nt = kind === 'video' ? ns.getVideoTracks()[0] : ns.getAudioTracks()[0]; if (!nt) return
+    const old = kind === 'video' ? S.stream.getVideoTracks()[0] : S.stream.getAudioTracks()[0]
+    for (const s of allSenders()) if (s.track && s.track.kind === nt.kind) s.replaceTrack(nt).catch(() => {})
+    if (old) { S.stream.removeTrack(old); old.stop() }
+    S.stream.addTrack(nt); applyEnabled(); attachSelf()
+    if (kind === 'audio') startMeter()
+  }
+  function attachSelf() { document.querySelectorAll('video.self').forEach(v => { if (v.srcObject !== S.stream) v.srcObject = S.stream; try { const p = v.play?.(); p?.catch?.(() => {}) } catch {} }) }
+  async function fillDevices() {
+    if (!navigator.mediaDevices?.enumerateDevices) return
+    let list = []; try { list = await navigator.mediaDevices.enumerateDevices() } catch { return }
+    const cur = k => S.stream?.[k === 'videoinput' ? 'getVideoTracks' : 'getAudioTracks']()[0]?.getSettings?.().deviceId
+    for (const [sel, kind] of [['hsCamSel', 'videoinput'], ['hsMicSel', 'audioinput']]) {
+      const el = $id(sel); if (!el) continue
+      const devs = list.filter(d => d.kind === kind), c = cur(kind)
+      el.innerHTML = devs.map((d, i) => `<option value="${esc(d.deviceId)}" ${d.deviceId === c ? 'selected' : ''}>${esc(d.label || (kind === 'videoinput' ? 'Camera ' : 'Microphone ') + (i + 1))}</option>`).join('') || '<option>None found</option>'
+    }
+  }
+  let meter = null
+  function startMeter() {
+    stopMeter()
+    const AC = window.AudioContext || window.webkitAudioContext, t = S.stream?.getAudioTracks()[0]
+    if (!AC || !t) return
+    try {
+      const ctx = new AC(), src = ctx.createMediaStreamSource(new MediaStream([t])), an = ctx.createAnalyser(); an.fftSize = 512; src.connect(an)
+      const buf = new Uint8Array(an.fftSize)
+      const loop = () => {
+        an.getByteTimeDomainData(buf); let sum = 0; for (const v of buf) { const x = (v - 128) / 128; sum += x * x }
+        const lvl = S.micOn ? Math.min(1, Math.sqrt(sum / buf.length) * 4) : 0
+        document.querySelectorAll('.hs-meter i').forEach(el => { el.style.width = Math.round(lvl * 100) + '%' })
+        meter.raf = requestAnimationFrame(loop)
+      }
+      meter = { ctx, raf: requestAnimationFrame(loop) }
+    } catch {}
+  }
+  function stopMeter() { if (!meter) return; cancelAnimationFrame(meter.raf); try { meter.ctx.close() } catch {} meter = null }
+  const mediaPanel = () => `<div class="hs-preview"><video id="hsPreview" class="self" autoplay playsinline muted></video><div class="hs-camoff hs-camoff-self" ${S.camOn ? 'hidden' : ''}>Camera is off</div><div class="hs-meter" title="Microphone level"><i></i></div></div>
+    <div class="hs-tools"><button type="button" class="hs-tool ${S.micOn ? '' : 'off'}" data-live="mic">${ic(S.micOn ? 'mic' : 'micoff')}<span>${S.micOn ? 'Mic on' : 'Mic off'}</span></button><button type="button" class="hs-tool ${S.camOn ? '' : 'off'}" data-live="cam">${ic(S.camOn ? 'cam' : 'camoff')}<span>${S.camOn ? 'Camera on' : 'Camera off'}</span></button>
+    <label class="hs-switch"><input type="checkbox" id="hsMirror" ${mirror ? 'checked' : ''}> Mirror my preview</label></div>
+    <div class="hs-devices"><label>Camera<select id="hsCamSel"></select></label><label>Microphone<select id="hsMicSel"></select></label></div>
+    <p class="hs-fine">Mirroring only changes what you see. Other people always see you the right way round.</p>`
+  async function bindMedia() { attachSelf(); applyEnabled(); startMeter(); await fillDevices() }
+  function toggleMic() { S.micOn = !S.micOn; applyEnabled(); redrawToggles() }
+  function toggleCam() { S.camOn = !S.camOn; applyEnabled(); redrawToggles() }
+  function redrawToggles() {
+    document.querySelectorAll('[data-live="mic"]').forEach(b => { b.classList.toggle('off', !S.micOn); b.innerHTML = ic(S.micOn ? 'mic' : 'micoff') + `<span>${b.classList.contains('hs-ctrl') ? (S.micOn ? 'Mute' : 'Unmute') : (S.micOn ? 'Mic on' : 'Mic off')}</span>` })
+    document.querySelectorAll('[data-live="cam"]').forEach(b => { b.classList.toggle('off', !S.camOn); b.innerHTML = ic(S.camOn ? 'cam' : 'camoff') + `<span>${b.classList.contains('hs-ctrl') ? (S.camOn ? 'Stop video' : 'Start video') : (S.camOn ? 'Camera on' : 'Camera off')}</span>` })
+  }
+
+  // ======================= Go Live studio =======================
+  let studioTopics = []
+  async function openStudio(note) {
+    if (S.call || S.room) return toast('Leave your current conversation first.')
+    if (!state.settings.discoverable) { toast('Turn on "Show me in people discovery" in Settings first.'); return }
+    closeStudio(true); S.studio = true
+    const mine = (state.profile.interests || []).slice(0, 12)
+    studioTopics = S.live ? S.cfg.topics.slice() : (S.cfg.topics.length ? S.cfg.topics.slice() : mine.slice(0, 3))
+    const o = document.createElement('div'); o.id = 'hsStudio'; o.className = 'hs-ov'
+    o.innerHTML = `<div class="hs-studio" role="dialog" aria-label="Go live studio">
+      <header class="hs-studio-head"><div><span class="hs-kicker ${S.live ? 'on' : ''}"><i></i>${S.live ? 'You are live' : 'Go live studio'}</span><h2>${S.live ? 'Edit how you appear' : 'Check how you look, then go live'}</h2>${note ? `<p class="hs-note">${esc(note)}</p>` : ''}</div><button class="hs-x" data-live="studio-close" aria-label="Close">×</button></header>
+      <div class="hs-studio-grid"><div class="hs-studio-left">${mediaPanel()}</div>
+      <form class="hs-studio-right" id="hsStudioForm">
+        <label class="hs-field"><span>Headline</span><input id="hsHeadline" maxlength="80" value="${esc(S.cfg.headline)}" placeholder="What would you like to talk about?" autocomplete="off"></label>
+        <div class="hs-field"><span>Topics <small>(up to 6)</small></span><div class="hs-chips" id="hsTopicChips"></div>
+          <div class="hs-addtopic"><input id="hsTopicNew" maxlength="30" placeholder="Add your own topic" autocomplete="off"><button type="button" class="button small" data-live="topic-add">Add</button></div></div>
+        <fieldset class="hs-field hs-accept"><span>Who can send you requests</span>
+          ${[['anyone', 'Anyone', 'Anyone who can see you on Home'], ['shared', 'Shared interests', 'Only people with an interest or topic in common'], ['following', 'People I follow', 'Only people you follow']].map(([v, t, d]) => `<label class="hs-radio"><input type="radio" name="hsAccept" value="${v}" ${S.cfg.acceptFrom === v ? 'checked' : ''}><b>${t}</b><small>${d}</small></label>`).join('')}
+        </fieldset>
+        <div class="hs-studio-go"><button class="button primary hs-btn-xl" id="hsGoLive">${S.live ? 'Save changes' : '● Go live'}</button>${S.live ? '<button type="button" class="button hs-btn-xl" data-live="stop">Stop being live</button>' : ''}</div>
+        <p class="hs-fine">You appear on Home for people who can meet you. Requests wait 45 seconds and you can hold up to 5 at once. Accepting one declines the rest.</p>
+      </form></div></div>`
+    document.body.appendChild(o); document.body.classList.add('hs-noscroll')
+    drawTopics()
+    if (await ensureStream()) bindMedia(); else { closeStudio(); return }
+    $id('hsHeadline')?.focus()
+  }
+  function drawTopics() {
+    const box = $id('hsTopicChips'); if (!box) return
+    const all = [...new Set([...(state.profile.interests || []), ...studioTopics])]
+    box.innerHTML = all.map(t => `<button type="button" class="hs-chip ${studioTopics.includes(t) ? 'on' : ''}" data-live="topic" data-t="${esc(t)}">${esc(t)}</button>`).join('') || '<span class="hs-fine">Add a topic below, or add interests to your profile.</span>'
+  }
+  function closeStudio(keep) {
+    $id('hsStudio')?.remove(); document.body.classList.remove('hs-noscroll')
+    if (!S.studio) return; S.studio = false
+    if (!keep) { if (!S.live) S.afterLive = null; stopMeter(); releaseMedia() }
+  }
+  function announce() { tx({ type: 'available', headline: S.cfg.headline, topics: S.cfg.topics, acceptFrom: S.cfg.acceptFrom }) }
+  function submitStudio() {
+    S.cfg = { headline: ($id('hsHeadline')?.value || '').trim().slice(0, 80), topics: studioTopics.slice(0, 6), acceptFrom: document.querySelector('input[name=hsAccept]:checked')?.value || 'anyone' }
+    const was = S.live
+    S.live = true; announce(); S.studio = false; $id('hsStudio')?.remove(); document.body.classList.remove('hs-noscroll'); stopMeter()
+    S.dockMin = false; renderDock(); rerender()
+    toast(was ? 'Updated.' : 'You are live. People who can meet you see you on Home.')
   }
   function stopLive(silent) {
-    if (pc) closeCall(true)
-    tx({ type: 'unavailable' }); live = false; releaseMedia(); rerender()
+    if (S.call) closeCall(true)
+    tx({ type: 'unavailable' }); S.live = false; S.queue = []; S.afterLive = null; closeStudio(); renderDock(); releaseMedia(); rerender()
     if (!silent) toast('You are no longer live.')
   }
   window.liveStop = stopLive
 
-  async function meet(id) {
-    if (!(await goLive())) return
-    pendingOut = id; tx({ type: 'request', to: id }); toast('Request sent. Waiting for them to accept.'); rerender()
+  // ======================= live dock + queue =======================
+  function renderDock() {
+    let d = $id('hsDock')
+    if (!S.live || S.call || S.room) { d?.remove(); return }
+    if (!d) { d = document.createElement('div'); d.id = 'hsDock'; document.body.appendChild(d) }
+    d.className = 'hs-dock' + (S.dockMin ? ' min' : '')
+    if (S.dockMin) { d.innerHTML = `<button class="hs-pill" data-live="dock-expand"><i></i>Live${S.queue.length ? ` · ${S.queue.length} ${S.queue.length === 1 ? 'request' : 'requests'}` : ''}</button>`; return }
+    const who = { anyone: 'Anyone can request', shared: 'Shared interests only', following: 'People you follow only' }[S.cfg.acceptFrom]
+    if (!d.querySelector('#hsDockVideo')) d.innerHTML = `<header><span class="hs-kicker on"><i></i>You're live</span><button class="hs-x small" data-live="dock-min" aria-label="Minimise">–</button></header>
+      <div class="hs-dock-top"><video id="hsDockVideo" class="self" autoplay playsinline muted></video><div><b id="hsDockHead"></b><small id="hsDockSub"></small></div></div>
+      <div class="hs-queue" id="hsQueue"></div>
+      <footer><button class="button small" data-live="studio">Edit</button><button class="button small k-danger" data-live="stop">Stop</button></footer>`
+    $id('hsDockHead').textContent = S.cfg.headline || 'Open to talk'
+    $id('hsDockSub').textContent = [S.cfg.topics.join(' · '), who].filter(Boolean).join(' — ')
+    const mine = new Set((state.profile.interests || []).map(x => x.toLowerCase()))
+    $id('hsQueue').innerHTML = `<h4>Requests <span>${S.queue.length} / 5</span></h4>` + (S.queue.length ? S.queue.map(q => {
+      const shared = (q.interests || []).filter(i => mine.has(String(i).toLowerCase()))
+      return `<div class="hs-q" data-qid="${esc(q.id)}"><img src="${esc(avatarOf(q.userId, q.name, q.avatarUrl))}" alt=""><div class="hs-q-main"><b>${esc(q.name)}</b><small>${esc(q.headline || (shared.length ? 'In common: ' + shared.join(', ') : (q.interests || []).slice(0, 3).join(' · ')))}</small><div class="hs-q-bar"><i style="width:${Math.max(0, 100 - (Date.now() - q.at) / 450)}%"></i></div></div>
+        <div class="hs-q-act"><button class="button small primary" data-live="accept" data-id="${esc(q.id)}">Accept</button><button class="button small" data-live="decline" data-id="${esc(q.id)}">Decline</button></div></div>`
+    }).join('') : '<p class="hs-fine">Waiting for requests. People who can meet you see you on Home.</p>')
+    attachSelf()
   }
-  function showIncoming(from) {
-    hideIncoming(); incoming = from
-    const d = document.createElement('div'); d.id = 'liveIncoming'
-    d.innerHTML = `<p><strong>${esc(from.name)}</strong> would like to talk.</p><div class="row"><button class="button primary small" data-live="accept">Accept</button><button class="button small" data-live="decline">Decline</button></div>`
-    document.body.appendChild(d)
-  }
-  function hideIncoming() { document.getElementById('liveIncoming')?.remove(); incoming = null }
+  setInterval(() => {
+    if (S.queue.length) { const n = S.queue.length; S.queue = S.queue.filter(q => Date.now() - q.at < 46000); if (S.queue.length !== n) renderDock(); document.querySelectorAll('.hs-q').forEach(el => { const q = S.queue.find(x => x.id === el.dataset.qid); const b = el.querySelector('.hs-q-bar i'); if (q && b) b.style.width = Math.max(0, 100 - (Date.now() - q.at) / 450) + '%' }) }
+    if (S.call?.started) { const t = $id('hsTimer'); if (t) t.textContent = fmt(Math.floor((Date.now() - S.call.started) / 1000)) }
+  }, 1000)
 
-  // ---------- one-to-one call ----------
-  function overlayOne(name) {
-    document.getElementById('liveOverlay')?.remove()
-    const o = document.createElement('div'); o.id = 'liveOverlay'
-    o.innerHTML = `<div class="stage"><video id="remoteVideo" autoplay playsinline></video><video id="localVideo" autoplay playsinline muted></video><div class="who">${esc(name)} · One-to-one</div><div class="wait" id="liveWait">Connecting…</div></div>
-    <div class="bar"><button class="button" data-live="mic">Mute</button><button class="button" data-live="cam">Camera off</button><button class="button primary" data-live="hangup">Leave</button></div>`
-    document.body.appendChild(o)
-    document.getElementById('localVideo').srcObject = localStream
+  // ======================= meeting someone =======================
+  function meet(id) {
+    const p = S.livePeople.find(x => x.id === id); if (!p) return toast('They are no longer live.')
+    if (!S.live) { S.afterLive = id; openStudio(`Go live to send your request to ${p.name}. You both need your camera on to meet.`); return }
+    sendRequest(id)
   }
+  function sendRequest(id) {
+    if (S.pendingOut) return toast('You already have a request waiting.')
+    S.pendingOut = id; tx({ type: 'request', to: id }); toast('Request sent. Waiting for them to accept.'); rerender()
+  }
+
+  // ======================= 1:1 call v2 =======================
   function startCall(p, initiator) {
-    hideIncoming(); pendingOut = null; partner = p; pendingCandidates = []
-    overlayOne(p.name)
-    pc = new RTCPeerConnection(ICE)
-    localStream.getTracks().forEach(t => pc.addTrack(t, localStream))
-    pc.ontrack = e => { const v = document.getElementById('remoteVideo'); if (v) { v.srcObject = e.streams[0]; document.getElementById('liveWait')?.remove() } }
+    closeStudio(true); S.queue = []; S.pendingOut = null
+    S.call = { pc: null, partner: p, pending: [], chat: [], started: 0, unread: 0, panel: null }
+    renderDock()
+    $id('liveOverlay')?.remove()
+    const o = document.createElement('div'); o.id = 'liveOverlay'; o.className = 'hs-call'
+    o.innerHTML = `<header class="hs-top"><img src="${esc(avatarOf(p.userId, p.name, p.avatarUrl))}" alt=""><div class="hs-top-who"><b>${esc(p.name)}</b><small>${esc(p.headline || 'One-to-one conversation')}</small></div><span class="hs-timer" id="hsTimer">00:00</span><div class="hs-sp"></div>
+      <button class="button small" data-live="call-panel" data-panel="profile">View profile</button><button class="button small subtle" data-live="call-report">Report</button></header><div id="hsBanner"></div>
+      <div class="hs-main"><div class="hs-stage-wrap"><div class="hs-stage" id="hsStage"><video id="remoteVideo" autoplay playsinline></video><div class="hs-wait" id="liveWait">Connecting to ${esc(p.name)}…</div>
+        <div class="hs-pip"><video id="localVideo" class="self" autoplay playsinline muted></video><div class="hs-camoff hs-camoff-self" ${S.camOn ? 'hidden' : ''}>Camera off</div></div></div></div>
+        <aside class="hs-side" id="hsSide" hidden></aside></div>
+      <footer class="hs-ctrls" id="hsCtrls"></footer>`
+    document.body.appendChild(o); document.body.classList.add('hs-noscroll')
+    drawCallCtrls(); attachSelf()
+    const rv = $id('remoteVideo')
+    const fit = () => rv.classList.toggle('portrait', rv.videoHeight > rv.videoWidth)
+    rv.addEventListener('loadedmetadata', fit); rv.addEventListener('resize', fit)
+    if (typeof RTCPeerConnection === 'undefined') return
+    const pc = S.call.pc = new RTCPeerConnection(ICE)
+    S.stream?.getTracks().forEach(t => pc.addTrack(t, S.stream))
+    pc.ontrack = e => { rv.srcObject = e.streams[0]; $id('liveWait')?.remove(); if (S.call && !S.call.started) S.call.started = Date.now() }
     pc.onicecandidate = e => { if (e.candidate) tx({ type: 'signal', to: p.id, data: { candidate: e.candidate } }) }
-    pc.onconnectionstatechange = () => { if (pc && pc.connectionState === 'failed') toast('Could not connect directly. This network may need a relay (TURN) server.') }
-    if (initiator) pc.createOffer().then(o => pc.setLocalDescription(o)).then(() => tx({ type: 'signal', to: p.id, data: { sdp: pc.localDescription } }))
+    pc.onconnectionstatechange = () => { if (pc.connectionState === 'failed') { const w = $id('liveWait'); if (w) w.textContent = 'Could not connect directly. This network may need a relay (TURN) server, which hellosame does not have yet.' } }
+    if (initiator) pc.createOffer().then(x => pc.setLocalDescription(x)).then(() => tx({ type: 'signal', to: p.id, data: { sdp: pc.localDescription } }))
+  }
+  function drawCallCtrls() {
+    const c = $id('hsCtrls'); if (!c || !S.call) return
+    c.innerHTML = `<button class="hs-ctrl ${S.micOn ? '' : 'off'}" data-live="mic">${ic(S.micOn ? 'mic' : 'micoff')}<span>${S.micOn ? 'Mute' : 'Unmute'}</span></button>
+      <button class="hs-ctrl ${S.camOn ? '' : 'off'}" data-live="cam">${ic(S.camOn ? 'cam' : 'camoff')}<span>${S.camOn ? 'Stop video' : 'Start video'}</span></button>
+      <button class="hs-ctrl ${S.call.panel === 'chat' ? 'on' : ''}" data-live="call-panel" data-panel="chat">${ic('chat')}<span>Chat${S.call.unread ? ` (${S.call.unread})` : ''}</span></button>
+      <button class="hs-ctrl" data-live="next" title="End this call and stay live for the next person">${ic('next')}<span>Next</span></button>
+      <button class="hs-ctrl danger" data-live="hangup">${ic('leave')}<span>Leave</span></button>`
+  }
+  function drawCallSide() {
+    const s = $id('hsSide'); if (!s || !S.call) return
+    s.hidden = !S.call.panel; document.querySelector('#liveOverlay')?.classList.toggle('side-open', !!S.call.panel)
+    if (!S.call.panel) return
+    const p = S.call.partner, prof = personOf(p.userId) || {}
+    const tabs = `<div class="hs-side-tabs"><button class="${S.call.panel === 'chat' ? 'on' : ''}" data-live="call-panel" data-panel="chat">Chat</button><button class="${S.call.panel === 'profile' ? 'on' : ''}" data-live="call-panel" data-panel="profile">Profile</button><button class="hs-x small" data-live="call-panel" data-panel="" aria-label="Close panel">×</button></div>`
+    if (S.call.panel === 'chat') {
+      s.innerHTML = tabs + `<div class="hs-chat" id="hsChat">${S.call.chat.map(m => `<div class="hs-msg ${m.me ? 'me' : ''}">${m.me ? '' : `<b>${esc(m.name)}</b>`}<span>${esc(m.text)}</span></div>`).join('') || '<p class="hs-fine">Messages here are only between you two and disappear when the call ends.</p>'}</div>
+        <form class="hs-chat-form" data-live-form="call-chat"><input id="hsChatInput" maxlength="500" placeholder="Write a message…" autocomplete="off"><button class="button small primary">Send</button></form>`
+      const ch = $id('hsChat'); ch.scrollTop = ch.scrollHeight; S.call.unread = 0; drawCallCtrls(); $id('hsChatInput')?.focus()
+    } else {
+      const following = state.following.includes(p.userId)
+      s.innerHTML = tabs + `<div class="hs-side-prof"><div class="hs-side-cover"><img src="${esc(IMG['banner:' + p.userId] || '')}" alt=""></div><img class="hs-side-av" src="${esc(avatarOf(p.userId, p.name, p.avatarUrl))}" alt="">
+        <h3>${esc(p.name)}</h3><p class="hs-fine">@${esc(p.userId)}</p>${p.headline ? `<p>${esc(p.headline)}</p>` : ''}${prof.about ? `<p>${esc(prof.about)}</p>` : ''}
+        <div class="hs-tags">${(prof.interests || []).map(i => `<span class="hs-tag">${esc(i)}</span>`).join('')}</div>
+        <button class="button small ${following ? '' : 'primary'}" data-action="follow-person" data-id="${esc(p.userId)}">${following ? 'Following' : 'Follow'}</button></div>`
+    }
   }
   async function onSignal(d) {
-    if (!pc) return
+    const pc = S.call?.pc; if (!pc) return
     try {
       if (d.sdp) {
-        await pc.setRemoteDescription(d.sdp)
-        for (const c of pendingCandidates) await pc.addIceCandidate(c)
-        pendingCandidates = []
-        if (d.sdp.type === 'offer') { const a = await pc.createAnswer(); await pc.setLocalDescription(a); tx({ type: 'signal', to: partner.id, data: { sdp: pc.localDescription } }) }
-      } else if (d.candidate) { if (pc.remoteDescription) await pc.addIceCandidate(d.candidate); else pendingCandidates.push(d.candidate) }
+        await pc.setRemoteDescription(d.sdp); for (const c of S.call.pending) await pc.addIceCandidate(c); S.call.pending = []
+        if (d.sdp.type === 'offer') { const a = await pc.createAnswer(); await pc.setLocalDescription(a); tx({ type: 'signal', to: S.call.partner.id, data: { sdp: pc.localDescription } }) }
+      } else if (d.candidate) { if (pc.remoteDescription) await pc.addIceCandidate(d.candidate); else S.call.pending.push(d.candidate) }
     } catch (e) { console.error('signal error', e) }
   }
   function closeCall(notify) {
+    if (!S.call) return
     if (notify) tx({ type: 'hangup' })
-    pc?.close(); pc = null; partner = null; pendingCandidates = []
-    document.getElementById('liveOverlay')?.remove()
-    if (live) tx({ type: 'available' }) // CLUE: the server removes you from the live list during a call; re-announce afterwards
-    releaseMedia(); rerender()
+    try { S.call.pc?.close() } catch {}
+    S.call = null; $id('liveOverlay')?.remove(); document.body.classList.remove('hs-noscroll')
+    if (S.live) announce() // CLUE: the server hides you from the live list during a call; re-announce afterwards
+    renderDock(); releaseMedia(); rerender()
   }
 
-  // ---------- group rooms (mesh) ----------
-  async function joinRoom(id) {
-    if (roomId || pc) return toast('Leave your current conversation first.')
-    if (!(await getMedia())) return
-    tx({ type: 'room-join', roomId: id })
+  // ======================= rooms =======================
+  async function roomInfo(id) {
+    const r = openRooms.find(x => x.id === id); if (r) return r
+    try { return await K.api('GET', '/api/rooms/' + encodeURIComponent(id)) } catch { return null }
+  }
+  async function joinRoom(id, opts = {}) {
+    if (S.room || S.call) return toast('Leave your current conversation first.')
+    const r = await roomInfo(id); if (!r) return toast('This room is no longer open.')
+    const isHost = r.hostId === state.profile.id
+    if (opts.direct || isHost) { if (!(await ensureStream())) return; tx({ type: 'room-join', roomId: id }); return }
+    openLobby(r)
   }
   window.liveJoinRoom = joinRoom
+  async function openLobby(r) {
+    closeLobby(); S.lobby = r
+    const o = document.createElement('div'); o.id = 'hsLobby'; o.className = 'hs-ov'; o.style.setProperty('--t', r.theme || '#b8a0f2')
+    const occ = Number(r.occupancy) || 0
+    o.innerHTML = `<div class="hs-studio hs-lobby" role="dialog" aria-label="Join room">
+      <header class="hs-studio-head"><div><span class="hs-kicker"><i></i>${occ} / ${r.capacity} inside · hosted by ${esc(r.host || '')}</span><h2>${esc(r.name)}</h2>${r.description ? `<p class="hs-note">${esc(r.description)}</p>` : ''}</div><button class="hs-x" data-live="lobby-close" aria-label="Close">×</button></header>
+      <div class="hs-studio-grid"><div class="hs-studio-left">${mediaPanel()}</div>
+      <div class="hs-studio-right">${r.rules ? `<div class="hs-field"><span>Room rules</span><p class="hs-rules">${esc(r.rules)}</p></div>` : ''}
+        ${(r.tags || []).length ? `<div class="hs-field"><span>Topics</span><div class="hs-tags">${r.tags.map(t => `<span class="hs-tag">${esc(t)}</span>`).join('')}</div></div>` : ''}
+        <div class="hs-studio-go"><button class="button primary hs-btn-xl" data-live="lobby-join">Join room</button></div>
+        <p class="hs-fine">Choose your camera and microphone first. Nobody in the room sees or hears you until you press Join.</p></div></div></div>`
+    document.body.appendChild(o); document.body.classList.add('hs-noscroll')
+    if (await ensureStream()) bindMedia(); else closeLobby()
+  }
+  function closeLobby() { $id('hsLobby')?.remove(); if (!S.lobby) return; S.lobby = null; if (!S.room && !S.studio) document.body.classList.remove('hs-noscroll'); stopMeter(); releaseMedia() }
   function enterRoom(m) {
-    hideIncoming(); live = false; roomId = m.roomId; roomName = m.name; roomCapacity = m.capacity; roomPcs = new Map(); roomNames = new Map()
-    document.getElementById('liveOverlay')?.remove()
-    const o = document.createElement('div'); o.id = 'liveOverlay'
-    o.innerHTML = `<div class="stage"><div class="who" id="roomWho"></div><div class="tiles" id="roomTiles"></div></div>
-    <div class="bar"><button class="button" data-live="mic">Mute</button><button class="button" data-live="cam">Camera off</button><button class="button primary" data-live="room-leave">Leave</button></div>`
-    document.body.appendChild(o)
-    addTile('me', 'You', localStream, true)
+    const wasLive = S.live
+    $id('hsLobby')?.remove(); S.lobby = null; stopMeter(); closeStudio(true)
+    S.live = false; S.queue = []; renderDock()
+    if (wasLive) toast('You stopped being live while you are in the room.')
+    S.room = { id: m.roomId, info: m.info, isHost: m.isHost, peers: new Map(), chat: m.chat || [], panel: null, unread: 0 }
+    $id('liveOverlay')?.remove()
+    const o = document.createElement('div'); o.id = 'liveOverlay'; o.className = 'hs-call hs-roomv'
+    o.innerHTML = `<header class="hs-top" id="hsRoomTop"></header><div id="hsBanner"></div>
+      <div class="hs-main"><div class="hs-stage-wrap" id="hsGridWrap"><div class="tiles hs-grid" id="roomTiles"></div></div><aside class="hs-side" id="hsSide" hidden></aside></div>
+      <footer class="hs-ctrls" id="hsCtrls"></footer>`
+    document.body.appendChild(o); document.body.classList.add('hs-noscroll')
+    themeRoom()
+    addTile('me', state.profile.name + ' (you)', true, S.room.isHost)
     for (const p of m.peers) addRoomPeer(p, true)
-    updateRoomWho()
+    drawRoomTop(); drawRoomCtrls(); layoutGrid()
   }
-  function updateRoomWho() { const el = document.getElementById('roomWho'); if (el) el.textContent = `${roomName} · ${roomPcs.size + 1} / ${roomCapacity} participants` }
-  function addTile(id, name, stream, mine) {
-    const box = document.getElementById('roomTiles'); if (!box || document.getElementById('tile-' + id)) return
+  function themeRoom() { const o = $id('liveOverlay'); if (o && S.room) o.style.setProperty('--t', S.room.info.theme || '#b8a0f2') }
+  function drawRoomTop() {
+    const t = $id('hsRoomTop'); if (!t || !S.room) return
+    const i = S.room.info, n = S.room.peers.size + 1
+    t.innerHTML = `<span class="hs-dot"></span><div class="hs-top-who"><b>${esc(i.name)}</b><small id="roomWho">${n} / ${i.capacity} participants${i.locked ? ' · Locked' : ''}</small></div><div class="hs-sp"></div>
+      <button class="button small" data-live="room-invite">${ic('link')} Copy invite link</button>
+      ${S.room.isHost ? `<button class="button small" data-live="room-lock">${i.locked ? 'Unlock room' : 'Lock room'}</button><button class="button small k-danger" data-live="room-end">End room</button>` : ''}`
+  }
+  function drawRoomCtrls() {
+    const c = $id('hsCtrls'); if (!c || !S.room) return
+    c.innerHTML = `<button class="hs-ctrl ${S.micOn ? '' : 'off'}" data-live="mic">${ic(S.micOn ? 'mic' : 'micoff')}<span>${S.micOn ? 'Mute' : 'Unmute'}</span></button>
+      <button class="hs-ctrl ${S.camOn ? '' : 'off'}" data-live="cam">${ic(S.camOn ? 'cam' : 'camoff')}<span>${S.camOn ? 'Stop video' : 'Start video'}</span></button>
+      <button class="hs-ctrl ${S.room.panel === 'chat' ? 'on' : ''}" data-live="room-panel" data-panel="chat">${ic('chat')}<span>Chat${S.room.unread ? ` (${S.room.unread})` : ''}</span></button>
+      <button class="hs-ctrl ${S.room.panel === 'people' ? 'on' : ''}" data-live="room-panel" data-panel="people">${ic('users')}<span>People</span></button>
+      <button class="hs-ctrl danger" data-live="room-leave">${ic('leave')}<span>Leave</span></button>`
+  }
+  function drawRoomSide() {
+    const s = $id('hsSide'); if (!s || !S.room) return
+    const R = S.room; s.hidden = !R.panel; $id('liveOverlay')?.classList.toggle('side-open', !!R.panel); layoutGrid()
+    if (!R.panel) return
+    const tabs = `<div class="hs-side-tabs">${['chat', 'people', 'about'].map(t => `<button class="${R.panel === t ? 'on' : ''}" data-live="room-panel" data-panel="${t}">${t[0].toUpperCase() + t.slice(1)}</button>`).join('')}<button class="hs-x small" data-live="room-panel" data-panel="" aria-label="Close panel">×</button></div>`
+    if (R.panel === 'chat') {
+      s.innerHTML = tabs + `<div class="hs-chat" id="hsChat">${R.chat.map(m => `<div class="hs-msg ${m.userId === state.profile.id ? 'me' : ''}">${m.userId === state.profile.id ? '' : `<b>${esc(m.from)}</b>`}<span>${esc(m.text)}</span></div>`).join('') || '<p class="hs-fine">Say hello. Room chat is not saved after everyone leaves.</p>'}</div>
+        <form class="hs-chat-form" data-live-form="room-chat"><input id="hsChatInput" maxlength="500" placeholder="Message the room…" autocomplete="off"><button class="button small primary">Send</button></form>`
+      const ch = $id('hsChat'); ch.scrollTop = ch.scrollHeight; R.unread = 0; drawRoomCtrls()
+    } else if (R.panel === 'people') {
+      const row = (id, name, uid, host, mine) => `<div class="hs-prow"><img src="${esc(avatarOf(uid, name))}" alt=""><div><b>${esc(name)}</b>${host ? '<small>Host</small>' : ''}</div>${R.isHost && !mine && !host ? `<button class="button small" data-live="room-mute" data-id="${esc(id)}">Ask to mute</button><button class="button small k-danger" data-live="room-kick" data-id="${esc(id)}">Remove</button>` : ''}</div>`
+      s.innerHTML = tabs + `<div class="hs-plist">${row('me', state.profile.name + ' (you)', state.profile.id, R.isHost, true)}${[...R.peers.entries()].map(([id, p]) => row(id, p.name, p.userId, p.isHost, false)).join('')}</div>`
+    } else {
+      const i = R.info
+      s.innerHTML = tabs + `<div class="hs-side-prof"><h3>${esc(i.name)}</h3>${i.description ? `<p>${esc(i.description)}</p>` : ''}${i.rules ? `<h4>Rules</h4><p class="hs-rules">${esc(i.rules)}</p>` : ''}<div class="hs-tags">${(i.tags || []).map(t => `<span class="hs-tag">${esc(t)}</span>`).join('')}</div><p class="hs-fine">Capacity ${i.capacity}${i.locked ? ' · locked by the host' : ''}</p></div>`
+    }
+  }
+  function addTile(id, name, mine, host) {
+    const box = $id('roomTiles'); if (!box || $id('tile-' + id)) return
     const t = document.createElement('div'); t.className = 'tile'; t.id = 'tile-' + id
-    t.innerHTML = `<video autoplay playsinline ${mine ? 'muted' : ''}></video><span>${esc(name)}</span>`
-    box.appendChild(t); if (stream) t.querySelector('video').srcObject = stream
+    t.innerHTML = `<video autoplay playsinline ${mine ? 'muted class="self"' : ''}></video>${mine ? `<div class="hs-camoff hs-camoff-self" ${S.camOn ? 'hidden' : ''}>Camera off</div>` : ''}<span class="hs-tile-name">${esc(name)}${host ? ' · Host' : ''}</span>`
+    box.appendChild(t); if (mine) attachSelf(); layoutGrid()
   }
-  function makeRoomPc(peerId, name) {
-    const p = new RTCPeerConnection(ICE)
-    localStream.getTracks().forEach(t => p.addTrack(t, localStream))
-    const rec = { pc: p, pending: [] }
+  function layoutGrid() {
+    const wrap = $id('hsGridWrap'), grid = $id('roomTiles'); if (!wrap || !grid) return
+    const n = grid.children.length || 1, cols = n <= 1 ? 1 : n <= 4 ? 2 : n <= 9 ? 3 : 4, rows = Math.ceil(n / cols), gap = 12
+    const W = wrap.clientWidth - 32, H = wrap.clientHeight - 32
+    const w = Math.max(120, Math.floor(Math.min((W - gap * (cols - 1)) / cols, ((H - gap * (rows - 1)) / rows) * 16 / 9)))
+    grid.style.gridTemplateColumns = `repeat(${cols}, ${W > 0 ? w + 'px' : '1fr'})`
+  }
+  window.addEventListener('resize', layoutGrid)
+  function makeRoomPc(peerId) {
+    const rec = S.room.peers.get(peerId); if (typeof RTCPeerConnection === 'undefined') return rec
+    const p = rec.pc = new RTCPeerConnection(ICE)
+    S.stream?.getTracks().forEach(t => p.addTrack(t, S.stream))
     p.ontrack = e => { const v = document.querySelector('#tile-' + CSS.escape(peerId) + ' video'); if (v) v.srcObject = e.streams[0] }
     p.onicecandidate = e => { if (e.candidate) tx({ type: 'room-signal', to: peerId, data: { candidate: e.candidate } }) }
-    roomPcs.set(peerId, rec); roomNames.set(peerId, name); return rec
+    return rec
   }
   function addRoomPeer(peer, offer) {
-    roomNames.set(peer.id, peer.name); addTile(peer.id, peer.name, null, false)
-    if (offer) {
-      const rec = makeRoomPc(peer.id, peer.name)
-      rec.pc.createOffer().then(o => rec.pc.setLocalDescription(o)).then(() => tx({ type: 'room-signal', to: peer.id, data: { sdp: rec.pc.localDescription } }))
-    }
-    updateRoomWho()
+    if (!S.room) return
+    if (!S.room.peers.has(peer.id)) S.room.peers.set(peer.id, { pc: null, pending: [], name: peer.name, userId: peer.userId, isHost: !!peer.isHost })
+    addTile(peer.id, peer.name, false, peer.isHost)
+    if (offer) { const rec = makeRoomPc(peer.id); rec.pc?.createOffer().then(o => rec.pc.setLocalDescription(o)).then(() => tx({ type: 'room-signal', to: peer.id, data: { sdp: rec.pc.localDescription } })) }
+    drawRoomTop(); if (S.room.panel === 'people') drawRoomSide()
   }
-  function removeRoomPeer(id) { roomPcs.get(id)?.pc.close(); roomPcs.delete(id); roomNames.delete(id); document.getElementById('tile-' + id)?.remove(); updateRoomWho() }
+  function removeRoomPeer(id) {
+    if (!S.room) return
+    try { S.room.peers.get(id)?.pc?.close() } catch {} S.room.peers.delete(id); $id('tile-' + id)?.remove(); layoutGrid(); drawRoomTop(); if (S.room.panel === 'people') drawRoomSide()
+  }
   async function onRoomSignal(from, d) {
-    if (!roomId) return
-    let rec = roomPcs.get(from) || makeRoomPc(from, roomNames.get(from) || 'Someone')
-    if (!document.getElementById('tile-' + from)) addTile(from, roomNames.get(from) || 'Someone', null, false)
+    if (!S.room) return
+    if (!S.room.peers.has(from)) addRoomPeer({ id: from, name: 'Someone' }, false)
+    let rec = S.room.peers.get(from); if (!rec.pc) rec = makeRoomPc(from); if (!rec.pc) return
     try {
       if (d.sdp) {
-        await rec.pc.setRemoteDescription(d.sdp)
-        for (const c of rec.pending) await rec.pc.addIceCandidate(c)
-        rec.pending = []
+        await rec.pc.setRemoteDescription(d.sdp); for (const c of rec.pending) await rec.pc.addIceCandidate(c); rec.pending = []
         if (d.sdp.type === 'offer') { const a = await rec.pc.createAnswer(); await rec.pc.setLocalDescription(a); tx({ type: 'room-signal', to: from, data: { sdp: rec.pc.localDescription } }) }
       } else if (d.candidate) { if (rec.pc.remoteDescription) await rec.pc.addIceCandidate(d.candidate); else rec.pending.push(d.candidate) }
     } catch (e) { console.error('room signal error', e) }
-    updateRoomWho()
   }
   function leaveRoom(notify) {
+    if (!S.room) return
     if (notify) tx({ type: 'room-leave' })
-    for (const r of roomPcs.values()) r.pc.close()
-    roomPcs = new Map(); roomNames = new Map(); roomId = null
-    document.getElementById('liveOverlay')?.remove(); releaseMedia(); rerender()
+    for (const r of S.room.peers.values()) try { r.pc?.close() } catch {}
+    S.room = null; $id('liveOverlay')?.remove(); document.body.classList.remove('hs-noscroll'); releaseMedia(); rerender()
+  }
+  function showBanner(text, actions) {
+    const b = $id('hsBanner'); if (!b) return
+    b.innerHTML = `<div class="hs-banner"><span>${esc(text)}</span>${actions || ''}<button class="button small subtle" data-live="banner-close">Dismiss</button></div>`
   }
 
-  // ---------- clicks ----------
+  // ======================= clicks / forms =======================
   document.addEventListener('click', e => {
     const b = e.target.closest('[data-live]'); if (!b) return
-    const a = b.dataset.live
-    if (a === 'toggle') live ? stopLive() : goLive()
-    else if (a === 'meet') meet(b.dataset.id)
-    else if (a === 'accept') { const f = incoming; hideIncoming(); if (!f) return; goLive().then(ok => tx({ type: 'respond', to: f.id, accept: !!ok })) }
-    else if (a === 'decline') { if (incoming) tx({ type: 'respond', to: incoming.id, accept: false }); hideIncoming() }
-    else if (a === 'hangup') closeCall(true)
+    const a = b.dataset.live, id = b.dataset.id
+    e.preventDefault()
+    if (a === 'toggle' || a === 'studio') openStudio()
+    else if (a === 'studio-close') closeStudio()
+    else if (a === 'stop') stopLive()
+    else if (a === 'dock' || a === 'dock-expand') { S.dockMin = false; renderDock() }
+    else if (a === 'dock-min') { S.dockMin = true; renderDock() }
+    else if (a === 'topic') { const t = b.dataset.t; if (studioTopics.includes(t)) studioTopics = studioTopics.filter(x => x !== t); else if (studioTopics.length < 6) studioTopics.push(t); else toast('Up to 6 topics.'); drawTopics() }
+    else if (a === 'topic-add') addTopic()
+    else if (a === 'meet') meet(id)
+    else if (a === 'accept') { if (S.queue.some(q => q.id === id)) tx({ type: 'respond', to: id, accept: true }) }
+    else if (a === 'decline') { tx({ type: 'respond', to: id, accept: false }); S.queue = S.queue.filter(q => q.id !== id); renderDock() }
+    else if (a === 'mic') { if (S.call || S.room) { toggleMic(); S.call ? drawCallCtrls() : drawRoomCtrls() } else toggleMic() }
+    else if (a === 'cam') { if (S.call || S.room) { toggleCam(); S.call ? drawCallCtrls() : drawRoomCtrls() } else toggleCam() }
+    else if (a === 'hangup') { closeCall(true); stopLive(true); toast('Call ended.') }
+    else if (a === 'next') { closeCall(true); toast('You are still live. The next request will show in your dock.') }
+    else if (a === 'call-panel') { if (!S.call) return; S.call.panel = b.dataset.panel && S.call.panel !== b.dataset.panel ? b.dataset.panel : (b.closest('.hs-side-tabs') && b.dataset.panel ? b.dataset.panel : null); drawCallSide(); drawCallCtrls() }
+    else if (a === 'call-report') { if (!S.call) return; const p = S.call.partner; if (!confirm(`End the call and report ${p.name}?`)) return; window.__report = { type: 'person', id: p.userId }; closeCall(true); stopLive(true); go('report') }
     else if (a === 'room-leave') leaveRoom(true)
-    else if (a === 'mic') { const t = localStream?.getAudioTracks()[0]; if (t) { t.enabled = !t.enabled; b.textContent = t.enabled ? 'Mute' : 'Unmute' } }
-    else if (a === 'cam') { const t = localStream?.getVideoTracks()[0]; if (t) { t.enabled = !t.enabled; b.textContent = t.enabled ? 'Camera off' : 'Camera on' } }
+    else if (a === 'room-panel') { if (!S.room) return; S.room.panel = b.dataset.panel && (S.room.panel !== b.dataset.panel || b.closest('.hs-side-tabs')) ? b.dataset.panel : null; drawRoomSide(); drawRoomCtrls() }
+    else if (a === 'room-invite') { const u = `${location.origin}/?room=${encodeURIComponent(S.room?.id || id)}`; copy(u).then(ok => toast(ok ? 'Invite link copied.' : u)) }
+    else if (a === 'room-lock') tx({ type: 'room-lock', on: !S.room?.info.locked })
+    else if (a === 'room-end') { if (confirm('End the room for everyone?')) tx({ type: 'room-end' }) }
+    else if (a === 'room-kick') { const p = S.room?.peers.get(id); if (p && confirm(`Remove ${p.name} from the room? They will not be able to rejoin this session.`)) tx({ type: 'room-kick', id }) }
+    else if (a === 'room-mute') { tx({ type: 'room-mute', id }); toast('Asked them to mute.') }
+    else if (a === 'mute-now') { if (S.micOn) toggleMic(); drawRoomCtrls(); $id('hsBanner').innerHTML = '' }
+    else if (a === 'banner-close') $id('hsBanner').innerHTML = ''
+    else if (a === 'lobby-join') { const r = S.lobby; if (r) tx({ type: 'room-join', roomId: r.id }) }
+    else if (a === 'lobby-close') closeLobby()
   })
-  window.addEventListener('beforeunload', () => { try { ws?.close() } catch {} })
+  function addTopic() {
+    const inp = $id('hsTopicNew'), t = (inp?.value || '').trim().slice(0, 30); if (!t) return
+    if (studioTopics.length >= 6) return toast('Up to 6 topics.')
+    if (!studioTopics.some(x => x.toLowerCase() === t.toLowerCase())) studioTopics.push(t)
+    inp.value = ''; drawTopics()
+  }
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Enter' && e.target.id === 'hsTopicNew') { e.preventDefault(); addTopic() }
+    if (e.key === 'Escape') { if (S.studio) closeStudio(); else if (S.lobby) closeLobby() }
+  })
+  document.addEventListener('submit', e => {
+    const f = e.target
+    if (f.id === 'hsStudioForm') { e.preventDefault(); e.stopImmediatePropagation(); submitStudio() }
+    const k = f.dataset.liveForm; if (!k) return
+    e.preventDefault(); e.stopImmediatePropagation()
+    const inp = $id('hsChatInput'), text = (inp?.value || '').trim(); if (!text) return
+    inp.value = ''
+    if (k === 'call-chat' && S.call) { tx({ type: 'call-chat', text }); S.call.chat.push({ me: true, text }); drawCallSide() }
+    if (k === 'room-chat' && S.room) tx({ type: 'room-chat', text })
+  }, true)
+  document.addEventListener('change', e => {
+    const t = e.target
+    if (t.id === 'hsMirror') { mirror = t.checked; document.body.classList.toggle('hs-mirror', mirror); try { localStorage.setItem(PREF, mirror ? '1' : '0') } catch {} }
+    if (t.id === 'hsCamSel') switchDevice('video', t.value)
+    if (t.id === 'hsMicSel') switchDevice('audio', t.value)
+  })
+  window.addEventListener('beforeunload', () => { try { S.ws?.close() } catch {} })
 
-  // ---------- Home hooks (called by the patched homePage() in app.js) ----------
-  window.liveButton = () => `<button class="button small ${live ? '' : 'primary'}" data-live="toggle">${live ? 'Stop being live' : 'Go live to meet'}</button>`
+  // ======================= Home hooks =======================
+  window.HSLive = { state: () => ({ connected: S.wsOpen, live: S.live, people: S.livePeople, queue: S.queue, pendingOut: S.pendingOut, inCall: !!S.call, inRoom: !!S.room }), openStudio, joinRoom }
+  window.liveButton = () => `<button class="button small ${S.live ? '' : 'primary'}" data-live="${S.live ? 'stop' : 'studio'}">${S.live ? 'Stop being live' : 'Go live'}</button>`
   const DAY = 86400e3
   function rankedPeople() {
     const mine = new Set((state.profile.interests || []).map(x => x.toLowerCase()))
     const topics = new Set(groups.filter(g => state.joined.includes(g.id)).map(g => String(g.topic).toLowerCase()))
-    const overlap = p => (p.interests || []).filter(i => mine.has(String(i).toLowerCase())).length
-    const related = p => (p.interests || []).some(i => topics.has(String(i).toLowerCase()))
-    let list = people.slice()
+    const tagsOf = p => [...(p.interests || []), ...(p.topics || [])]
+    const overlap = p => tagsOf(p).filter(i => mine.has(String(i).toLowerCase())).length
+    const related = p => tagsOf(p).some(i => topics.has(String(i).toLowerCase()))
+    let list = S.livePeople.slice()
     if (homeFilter === 'similar') list = list.filter(p => overlap(p) > 0)
     else if (homeFilter === 'related') list = list.filter(p => overlap(p) === 0 && related(p))
     else if (homeFilter === 'new') list = list.filter(p => Date.now() - p.created < 14 * DAY)
-    if (homeInterestFilter.length) list = list.filter(p => homeInterestFilter.some(t => (p.interests || []).some(i => String(i).toLowerCase() === t.toLowerCase())))
+    if (homeInterestFilter.length) list = list.filter(p => homeInterestFilter.some(t => tagsOf(p).some(i => String(i).toLowerCase() === t.toLowerCase())))
     const learn = state.settings.learnFromKindred
-    const score = p => overlap(p) * 2 + (learn ? (p.interests || []).reduce((s, i) => s + (state.interestSignals?.[i] || 0), 0) / 5 : 0)
+    const score = p => overlap(p) * 2 + (learn ? tagsOf(p).reduce((s, i) => s + (state.interestSignals?.[i] || 0), 0) / 5 : 0)
     return list.sort((a, b) => score(b) - score(a))
   }
   window.liveGrid = function () {
-    const note = t => `</div><p class="notice">${t}</p><div>`
-    if (!state.settings.discoverable) return note('Discovery is turned off in Settings, so other people are hidden here and you are not listed.')
-    if (!wsOpen) return note('Connecting to hellosame\u2026')
-    if (!people.length) return note(`Nobody is live right now. People appear here when they turn on their camera and go live.${live ? ' You are live, so others can find you.' : ''}`)
+    const note = (h, t) => `<div class="hs-empty"><strong>${h}</strong>${t}</div>`
+    if (!state.settings.discoverable) return note('Discovery is off', 'Discovery is turned off in Settings, so other people are hidden here and you are not listed.')
+    if (!S.wsOpen) return note('Connecting…', 'Connecting to hellosame\u2026')
+    if (!S.livePeople.length) return note('Nobody is live right now', `People appear here when they turn on their camera and go live.${S.live ? ' You are live, so others can find you.' : ' Go live and you could be the first person someone meets today.'}`)
     const list = rankedPeople()
-    if (!list.length) return note('Nobody live matches these filters right now.')
-    return list.map(p => {
-      const meetBtn = pendingOut === p.id ? '<button disabled>Requested</button>' : `<button data-live="meet" data-id="${esc(p.id)}">Meet</button>`
-      const initial = esc((p.name || '?').slice(0, 1).toUpperCase())
-      const mine = (state.profile.interests || []).map(x => x.toLowerCase())
-      const shared = (p.interests || []).filter(i => mine.includes(String(i).toLowerCase())).slice(0, 3)
-      return `<article class="person-card"><div class="live-thumb"><b>${initial}</b><span class="availability"><i></i>Live now</span><span class="room-chip">1 : 1</span></div><div class="person-info"><span class="person-avatar" style="display:grid;place-items:center;font-size:14px">${initial}</span><div><h3>${esc(p.name)} <span style="font-weight:400;color:#8d8984">@${esc(p.userId)}</span></h3><p>${esc(p.about || '')}</p><div class="person-meta">${shared.length ? 'In common: ' + esc(shared.join(' · ')) : esc((p.interests || []).slice(0, 4).join(' · '))}</div><div class="person-actions"><button data-person="${esc(p.userId)}">View profile</button>${meetBtn}</div></div></div></article>`
-    }).join('')
+    if (!list.length) return note('No matches', 'Nobody live matches these filters right now.')
+    return `<div class="hs-people">${list.map(p => window.hsLiveCard ? window.hsLiveCard(p) : `<article class="person-card"><h3>${esc(p.name)}</h3><span>Live now</span><button data-live="meet" data-id="${esc(p.id)}">Meet</button></article>`).join('')}</div>`
   }
 })()

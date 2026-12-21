@@ -43,7 +43,28 @@
   const AVATAR_KEYS = ['personPurple', 'personViolet', 'animeRoom', 'darkMedia', 'catRoom']
   // CLUE: the prototype shipped stock photos in IMG. Replace them all with neutral art so no sample imagery remains.
   for (const k of Object.keys(IMG)) IMG[k] = AVATAR_KEYS.includes(k) ? silhouette(hue(k)) : gradImg(k)
-  const ensureImg = key => { if (!key || IMG[key]) return; IMG[key] = key.startsWith('ini:') ? iniImg(key.slice(4)) : gradImg(key) }
+  // CLUE: 'avatar:ID' / 'banner:ID' come from the person's real uploads or chosen style; 'theme:HEX' is a room's colour.
+  //       They change whenever someone edits their profile, so apply() rewrites them on EVERY refresh (setPersonImgs).
+  const themeImg = h => svg(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 100" preserveAspectRatio="none"><defs><radialGradient id="r" cx=".2" cy=".1" r="1.2"><stop offset="0" stop-color="${h}"/><stop offset=".55" stop-color="${h}" stop-opacity=".55"/><stop offset="1" stop-color="#111" stop-opacity="1"/></radialGradient></defs><rect width="160" height="100" fill="#141316"/><rect width="160" height="100" fill="url(#r)"/></svg>`)
+  const styleImg = (st, key) => {
+    if (st && st.type === 'color' && st.a) return svg(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 10" preserveAspectRatio="none"><rect width="16" height="10" fill="${st.a}"/></svg>`)
+    if (st && st.type === 'gradient' && st.a && st.b) {
+      const r = ((Number(st.angle) || 135) - 90) * Math.PI / 180, x = Math.cos(r) / 2, y = Math.sin(r) / 2
+      return svg(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 100" preserveAspectRatio="none"><defs><linearGradient id="g" x1="${0.5 - x}" y1="${0.5 - y}" x2="${0.5 + x}" y2="${0.5 + y}"><stop offset="0" stop-color="${st.a}"/><stop offset="1" stop-color="${st.b}"/></linearGradient></defs><rect width="160" height="100" fill="url(#g)"/></svg>`)
+    }
+    return gradImg(key)
+  }
+  const setPersonImgs = p => {
+    IMG['avatar:' + p.id] = p.avatarUrl || iniImg(p.name)
+    IMG['banner:' + p.id] = p.bannerUrl || styleImg(p.bannerStyle, 'banner:' + p.id)
+  }
+  const ensureImg = key => {
+    if (!key || IMG[key]) return
+    if (key.startsWith('theme:')) IMG[key] = themeImg(/^[0-9a-f]{6}$/i.test(key.slice(6)) ? '#' + key.slice(6) : '#b8a0f2')
+    else if (key.startsWith('avatar:')) IMG[key] = iniImg(key.slice(7))
+    else IMG[key] = key.startsWith('ini:') ? iniImg(key.slice(4)) : gradImg(key)
+  }
+  Object.assign(K, { iniImg, gradImg, styleImg, themeImg, hue, ensureImg })
   const fmtTime = ms => { const d = new Date(ms), n = new Date(); return d.toDateString() === n.toDateString() ? d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : d.toLocaleDateString([], { month: 'short', day: 'numeric' }) }
   const fill = (arr, items) => { arr.length = 0; arr.push(...items) }
   const setObj = (o, src) => { for (const k of Object.keys(o)) delete o[k]; Object.assign(o, src) }
@@ -67,13 +88,14 @@
     if (!signalsTimer) state.interestSignals = d.interestSignals || {}
     if (!messageTarget && d.messageContacts.length) messageTarget = d.messageContacts[0]
     document.documentElement.style.setProperty('--accent', d.accent)
-    for (const p of d.people) { ensureImg(p.img); ensureImg(p.avatar) }
+    for (const p of d.people) setPersonImgs(p)
+    setPersonImgs({ id: d.profile.id, name: d.profile.name, avatarUrl: d.profile.avatarUrl, bannerUrl: d.profile.bannerUrl, bannerStyle: d.profile.bannerStyle })
     for (const g of d.groups) ensureImg(g.img)
     for (const p of d.basePosts) { ensureImg(p.img); ensureImg(p.avatar) }
     for (const e of d.events) ensureImg(e.img)
     for (const r of d.rooms) ensureImg(r.img)
     for (const g of d.groups) for (const m of g.memberList || []) ensureImg(m.avatar)
-    document.querySelector('#headerAvatar') && (document.querySelector('#headerAvatar').src = iniImg(d.profile.name))
+    document.querySelector('#headerAvatar') && (document.querySelector('#headerAvatar').src = IMG['avatar:' + d.profile.id])
   }
   let refreshing = false, again = false
   async function refresh(rerender = true) {
@@ -140,6 +162,7 @@
     if (qs.get('post')) go('post-detail', { id: qs.get('post') })
     else if (qs.get('event')) go('event-detail', { id: qs.get('event') })
     else if (qs.get('community')) go('community-detail', { id: qs.get('community'), tab: 'posts' })
+    else if (qs.get('room')) go('room-detail', { id: qs.get('room') })
     else render()
     if (qs.toString()) history.replaceState(null, '', location.pathname + '#' + route)
   }
@@ -260,6 +283,9 @@
     },
     async editProfileForm() {
       await mut('PATCH', '/api/me', { name: val('#editName'), bio: $('#editBio').value, interests: $('#editInterests').value.split(',').map(x => x.trim()).filter(Boolean) })
+      // CLUE: avatar/banner/accent come from the editor in public/hs.js (null when nothing changed)
+      const look = window.hsAppearance ? await window.hsAppearance() : null
+      if (look) await mut('PATCH', '/api/me/appearance', look)
       await refresh(false); go('profile')
     },
     async reportForm(f) {
@@ -300,7 +326,7 @@
   function afterRender() {
     if (!K.me) return
     const v = document.getElementById('view'); if (!v) return
-    const av = document.getElementById('headerAvatar'); if (av) av.src = iniImg(K.me.name)
+    const av = document.getElementById('headerAvatar'); if (av) av.src = IMG['avatar:' + K.me.id] || iniImg(K.me.name)
     // unread badge
     const bell = document.querySelector('.header-actions [data-go="notifications"]')
     if (bell) { bell.style.position = 'relative'; bell.querySelector('.nbadge')?.remove(); if (K.unread > 0 && route !== 'notifications') bell.insertAdjacentHTML('beforeend', `<i class="nbadge">${K.unread > 9 ? '9+' : K.unread}</i>`) }
