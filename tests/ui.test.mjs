@@ -51,7 +51,7 @@ try {
   ok(await until(() => $('#authWrap')), 'signed-out visitors see the sign-in screen, not the app')
   ok(d.body.classList.contains('booting'), 'app content is hidden until sign-in')
   click($('[data-k="auth-mode"]')); await wait(50)
-  const f = $('#authBox'); f.querySelector('[name=handle]').value = 'ana'; f.querySelector('[name=name]').value = 'Ana'; f.querySelector('[name=password]').value = 'password123'
+  const f = $('#authBox'); f.querySelector('[name=handle]').value = 'ana'; f.querySelector('[name=dob]').value = '1995-05-05'; f.querySelector('[name=name]').value = 'Ana'; f.querySelector('[name=password]').value = 'password123'
   submit(f)
   ok(await until(() => !$('#authWrap') && !d.body.classList.contains('booting')), 'sign-up through the form signs you in')
   // onboarding: interests -> location -> photo/bio
@@ -74,7 +74,7 @@ try {
   ok(G('basePosts').length === 0 && G('groups').length === 0 && G('events').length === 0, 'no seeded posts, communities or events exist')
 
   // Ben arrives and acts; Ana's open page should update by itself
-  await ben('POST', '/api/signup', { handle: 'ben', name: 'Ben', password: 'password123', interests: ['Music', 'Games'] })
+  await ben('POST', '/api/signup', { dob: '1995-05-05', handle: 'ben', name: 'Ben', password: 'password123', interests: ['Music', 'Games'] })
   const bc = (await ben('POST', '/api/communities', { name: 'Tape Loops', description: 'Looping things', topic: 'Music' })).j
   const bp = (await ben('POST', '/api/posts', { title: 'Four track experiments', body: 'Recorded this on cassette last night.', communityId: bc.id })).j
   await goto('explore')

@@ -28,12 +28,12 @@ function user() {
 const a = user(), b = user(), c = user()
 try {
   ok((await a.api('GET', '/api/bootstrap')).s === 401, 'bootstrap needs login')
-  ok((await a.api('POST', '/api/signup', { handle: 'A!', password: 'longenough1' })).s === 400, 'bad handle rejected')
-  ok((await a.api('POST', '/api/signup', { handle: 'ana', name: 'Ana', password: 'short' })).s === 400, 'short password rejected')
-  ok((await a.api('POST', '/api/signup', { handle: 'ana', name: 'Ana', password: 'password123', interests: ['Music', 'Film'] })).s === 200, 'signup ana')
-  ok((await b.api('POST', '/api/signup', { handle: 'ben', name: 'Ben', password: 'password123', interests: ['Music', 'Games'] })).s === 200, 'signup ben')
-  ok((await c.api('POST', '/api/signup', { handle: 'cyn', name: 'Cy', password: 'password123' })).s === 200, 'signup cy')
-  ok((await a.api('POST', '/api/signup', { handle: 'ana', name: 'X', password: 'password123' })).s === 409, 'duplicate handle rejected')
+  ok((await a.api('POST', '/api/signup', { dob: '1995-05-05', handle: 'A!', password: 'longenough1' })).s === 400, 'bad handle rejected')
+  ok((await a.api('POST', '/api/signup', { dob: '1995-05-05', handle: 'ana', name: 'Ana', password: 'short' })).s === 400, 'short password rejected')
+  ok((await a.api('POST', '/api/signup', { dob: '1995-05-05', handle: 'ana', name: 'Ana', password: 'password123', interests: ['Music', 'Film'] })).s === 200, 'signup ana')
+  ok((await b.api('POST', '/api/signup', { dob: '1995-05-05', handle: 'ben', name: 'Ben', password: 'password123', interests: ['Music', 'Games'] })).s === 200, 'signup ben')
+  ok((await c.api('POST', '/api/signup', { dob: '1995-05-05', handle: 'cyn', name: 'Cy', password: 'password123' })).s === 200, 'signup cy')
+  ok((await a.api('POST', '/api/signup', { dob: '1995-05-05', handle: 'ana', name: 'X', password: 'password123' })).s === 409, 'duplicate handle rejected')
   ok((await user().api('POST', '/api/login', { handle: 'ana', password: 'wrongwrong' })).s === 401, 'wrong password rejected')
   let A = (await a.api('GET', '/api/bootstrap')).j
   ok(A.profile.name === 'Ana' && A.people.length === 3 && A.basePosts.length === 0 && A.groups.length === 0 && A.events.length === 0 && A.rooms.length === 0, 'fresh database has NO sample data')

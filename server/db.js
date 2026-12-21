@@ -124,3 +124,6 @@ addCol('reports', 'resolved_at', 'INTEGER')
 addCol('reports', 'snapshot', "TEXT NOT NULL DEFAULT '{}'")
 // v16: recommendation learning. One row per (user, key): key 'i:<canonical interest>' or 'p:<userId>'. w fades with time (see server/recs.js).
 db.exec('CREATE TABLE IF NOT EXISTS affinity(user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, key TEXT NOT NULL, w REAL NOT NULL, t INTEGER NOT NULL, PRIMARY KEY(user_id, key))')
+// v17: age safety. dob = 'YYYY-MM-DD' typed by the user ('' = not given yet: such accounts can't contact or be contacted).
+//      Never sent to any browser. The age group (adult 18+ / teen 13-17) is worked out from it on every request (server/age.js).
+addCol('users', 'dob', "TEXT NOT NULL DEFAULT ''")

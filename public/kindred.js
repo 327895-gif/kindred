@@ -134,6 +134,7 @@
       <p class="sub">${signup ? 'Pick a handle people can find you by. Your password is stored hashed and never shown to anyone.' : 'Sign in to find people, communities and things worth discovering.'}</p>
       <div class="form-field"><label>Handle</label><input class="setting-field" name="handle" required minlength="3" maxlength="24" autocomplete="username" placeholder="letters, numbers, . _ -"></div>
       ${signup ? '<div class="form-field"><label>Display name</label><input class="setting-field" name="name" maxlength="40" placeholder="What people see"></div>' : ''}
+      ${signup ? '<div class="form-field"><label for="authDob">Date of birth</label><input class="setting-field" id="authDob" name="dob" type="date" required autocomplete="bday"><small class="hs-fine">Never shown to anyone. You must be 13 or older. Under-18s and adults are kept in separate spaces.</small></div>' : ''}
       <div class="form-field"><label>Password</label><input class="setting-field" name="password" type="password" required minlength="${signup ? 8 : 1}" maxlength="72" autocomplete="${signup ? 'new-password' : 'current-password'}" placeholder="${signup ? 'At least 8 characters' : ''}"></div>
       <div class="err" id="authErr"></div>
       <button class="button primary" style="width:100%">${signup ? 'Create account' : 'Sign in'}</button>
@@ -147,7 +148,7 @@
     const mode = document.getElementById('authWrap').dataset.mode, f = Object.fromEntries(new FormData(form))
     const err = document.getElementById('authErr'); err.textContent = ''
     const body = { handle: f.handle, password: f.password }
-    if (mode === 'signup') { body.name = f.name; body.interests = String(f.interests || '').split(',').map(x => x.trim()).filter(Boolean) }
+    if (mode === 'signup') { body.name = f.name; body.dob = f.dob; body.interests = String(f.interests || '').split(',').map(x => x.trim()).filter(Boolean) }
     const r = await call('POST', mode === 'signup' ? '/api/signup' : '/api/login', body)
     if (r.s !== 200) { err.textContent = r.j.error || 'Could not sign in.'; return }
     await enter()
@@ -165,7 +166,9 @@
     else if (qs.get('room')) go('room-detail', { id: qs.get('room') })
     else render()
     // CLUE: new accounts get the 3-step setup (interests, location, photo) from public/hs2.js
-    if (state.profile && state.profile.onboarded === false && window.hsOnboard) window.hsOnboard()
+    // CLUE: accounts from before age safety have no date of birth: ask once (public/hs2.js), then onboarding as usual
+    if (state.profile && state.profile.ageBand === 'unknown' && window.hsAgeGate) window.hsAgeGate()
+    else if (state.profile && state.profile.onboarded === false && window.hsOnboard) window.hsOnboard()
     if (qs.toString()) history.replaceState(null, '', location.pathname + '#' + route)
   }
   async function logout() {

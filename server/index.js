@@ -12,6 +12,7 @@ import express from 'express'
 import { WebSocketServer } from 'ws'
 import { db, DATA_DIR } from './db.js'
 import * as Rec from './recs.js'
+import * as Age from './age.js'
 
 const PORT = process.env.PORT || 3001
 const ADMINS = (process.env.KINDRED_ADMINS || '').split(',').map(s => s.trim().toLowerCase()).filter(Boolean)
@@ -66,6 +67,10 @@ function notify(userId, kind, title, text, ref) {
   run('INSERT INTO notifications(user_id,kind,title,text,ref,created_at) VALUES(?,?,?,?,?,?)', userId, kind, clip(title, 120), clip(text, 200), clip(ref, 80), now())
   changed([userId])
 }
+// CLUE: age safety. Every path that lets two people see or reach each other goes through canReach (see server/age.js).
+const userRow = id => one('SELECT * FROM users WHERE id=? AND banned=0', lc(String(id || '')))
+const canReach = (meRow, otherId) => { const o = typeof otherId === 'object' ? otherId : userRow(otherId); return !!o && Age.sameBand(meRow, o) }
+const AGE_REQUIRED = 'Add your date of birth first (Settings). It is never shown to anyone.'
 const blockedSet = id => new Set(q('SELECT blocked x FROM blocks WHERE blocker=? UNION SELECT blocker FROM blocks WHERE blocked=?', id, id).map(r => r.x))
 
 // ---------- recommendations: learning ----------
@@ -107,7 +112,7 @@ relearnLinks(); setInterval(relearnLinks, 5 * 60e3).unref()
 // ---------- shaping rows into the prototype's shapes ----------
 // CLUE: location is typed in by the user (no GPS, no IP lookup) and only shared at the level they chose.
 //       Others never receive a city unless loc_share='city', nor a country unless loc_share is 'city' or 'country'.
-const placeOf = u => ({ city: u.loc_share === 'city' ? u.city : '', country: u.loc_share === 'city' || u.loc_share === 'country' ? u.country : '' })
+const placeOf = u => Age.bandOf(u) !== 'adult' ? { city: '', country: '' } : ({ city: u.loc_share === 'city' ? u.city : '', country: u.loc_share === 'city' || u.loc_share === 'country' ? u.country : '' })
 function personShape(u, myInterests) {
   const interests = J(u.interests, [])
   const shared = interests.filter(i => myInterests.has(lc(i))).map(lc)
@@ -117,14 +122,16 @@ function personShape(u, myInterests) {
 function bootstrap(me) {
   const myInterests = new Set(J(me.interests, []).map(lc))
   const blocked = blockedSet(me.id)
-  const users = q('SELECT * FROM users WHERE banned=0').filter(u => !blocked.has(u.id))
+  const users = q('SELECT * FROM users WHERE banned=0').filter(u => u.id === me.id || (!blocked.has(u.id) && Age.sameBand(me, u)))
+  const band = Age.bandOf(me)
   const name = Object.fromEntries(users.map(u => [u.id, u.name]))
   const memberships = q('SELECT * FROM community_members')
   const myMember = new Map(memberships.filter(m => m.user_id === me.id).map(m => [m.community_id, m]))
   const memberOf = new Map(); for (const m of memberships) if (m.status === 'member') (memberOf.get(m.user_id) || memberOf.set(m.user_id, []).get(m.user_id)).push(m.community_id)
   const people = users.map(u => ({ ...personShape(u, myInterests), communityIds: memberOf.get(u.id) || [] }))
 
-  const groups = q('SELECT * FROM communities ORDER BY created_at DESC').map(c => {
+  // communities belong to their creator's age group (a community whose creator deleted their account stays adults-only)
+  const groups = q('SELECT * FROM communities ORDER BY created_at DESC').filter(c => c.creator ? name[c.creator] : band === 'adult').map(c => {
     const ms = memberships.filter(m => m.community_id === c.id)
     const active = ms.filter(m => m.status === 'member')
     const mine = myMember.get(c.id)
@@ -173,7 +180,7 @@ function bootstrap(me) {
 
   const rsvpRows = q('SELECT * FROM event_rsvps ORDER BY created_at ASC')
   const events = q('SELECT * FROM events WHERE starts_at IS NULL OR starts_at > ? ORDER BY COALESCE(starts_at, 9e15) ASC', now() - 24 * 3600e3)
-    .filter(e => name[e.host]).map(e => {
+    .filter(e => name[e.host] && (band === 'adult' || eventMode(e) === 'online')).map(e => {
       const rs = rsvpRows.filter(r => r.event_id === e.id && name[r.user_id]), going = rs.filter(r => r.status === 'going'), interested = rs.filter(r => r.status === 'interested')
       const mine = rs.find(r => r.user_id === me.id)
       return { id: e.id, title: e.title, description: e.description, date: e.date_label, place: e.place, host: name[e.host], hostId: e.host, img: 'grad:' + e.id, attending: going.length + ' going', startsAt: e.starts_at,
@@ -187,7 +194,7 @@ function bootstrap(me) {
   for (const id of eventIds) eventMessages[id] = q('SELECT * FROM (SELECT * FROM event_messages WHERE event_id=? ORDER BY id DESC LIMIT 200) ORDER BY id ASC', id).filter(m => name[m.author]).map(m => [name[m.author], m.text, m.created_at])
 
   const occ = occupancy()
-  const rooms = q('SELECT * FROM rooms ORDER BY created_at DESC LIMIT 100').filter(r => name[r.host] && (r.visibility === 'public' || r.host === me.id))
+  const rooms = q('SELECT * FROM rooms ORDER BY created_at DESC LIMIT 100').filter(r => name[r.host] && (r.visibility === 'public' || r.host === me.id) && (band === 'adult' || r.type !== 'one'))
     .map(r => roomShape(r, occ[r.id] || 0, name[r.host]))
 
   const dmRows = q('SELECT * FROM dms WHERE sender=? OR recipient=? ORDER BY id ASC', me.id, me.id)
@@ -201,7 +208,7 @@ function bootstrap(me) {
   const recs = computeRecs(me, users, basePosts, events, rooms, eventAttendees, likeCounts, commentCounts)
   return {
     recs,
-    profile: { id: me.id, name: me.name, handle: me.id, bio: me.bio, interests: J(me.interests, []), avatarUrl: me.avatar ? '/uploads/' + me.avatar : '', bannerUrl: me.banner ? '/uploads/' + me.banner : '', bannerStyle: J(me.banner_style, {}) || {}, accent: me.profile_accent || '', city: me.city, country: me.country, locShare: me.loc_share, onboarded: !!me.onboarded, isAdmin: ADMINS.includes(me.id) },
+    profile: { id: me.id, name: me.name, handle: me.id, bio: me.bio, interests: J(me.interests, []), avatarUrl: me.avatar ? '/uploads/' + me.avatar : '', bannerUrl: me.banner ? '/uploads/' + me.banner : '', bannerStyle: J(me.banner_style, {}) || {}, accent: me.profile_accent || '', city: me.city, country: me.country, locShare: me.loc_share, onboarded: !!me.onboarded, isAdmin: ADMINS.includes(me.id), ageBand: band === 'child' ? 'unknown' : band },
     settings: settingsOf(me), accent: me.accent, interestSignals: J(me.signals, {}),
     joined, following: q('SELECT followee f FROM follows WHERE follower=?', me.id).map(r => r.f).filter(id => name[id]),
     followers: one('SELECT COUNT(*) n FROM follows WHERE followee=?', me.id).n,
@@ -217,6 +224,7 @@ function bootstrap(me) {
 }
 // old events stored mode only inside the place text ("Online · ...")
 const eventMode = e => e.mode || (/^online/i.test(e.place) ? 'online' : 'in-person')
+const eventOk = (me, e) => (e.host === me.id || canReach(me, e.host)) && (Age.bandOf(me) === 'adult' || eventMode(e) === 'online')
 function recordMet(a, b, kind, label) {
   if (a === b) return
   for (const [x, y] of [[a, b], [b, a]]) run(`INSERT INTO met(user_id,other_id,kind,label,first_at,last_at,times,hidden) VALUES(?,?,?,?,?,?,1,0)
@@ -286,6 +294,7 @@ const auth = fn => (req, res) => {
 const visiblePost = (me, id) => {
   const p = one('SELECT * FROM posts WHERE id=?', id); if (!p) return null
   if (blockedSet(me.id).has(p.author)) return null
+  if (p.author !== me.id && !canReach(me, p.author)) return null
   if (p.community_id) { const c = one('SELECT visibility FROM communities WHERE id=?', p.community_id); const m = one("SELECT 1 x FROM community_members WHERE community_id=? AND user_id=? AND status='member'", p.community_id, me.id); if (!c || (c.visibility !== 'public' && !m)) return null }
   return p
 }
@@ -303,9 +312,11 @@ app.post('/api/signup', (req, res) => {
   const id = lc(clip(req.body.handle, 24)), name = clip(req.body.name, 40) || id, pw = String(req.body.password || '')
   if (!/^[a-z0-9][a-z0-9._-]{2,23}$/.test(id)) return fail(res, 400, 'Handle must be 3-24 characters: letters, numbers, dot, dash or underscore.')
   if (pw.length < 8 || pw.length > 72) return fail(res, 400, 'Password must be 8-72 characters.')
+  if (!Age.parseDob(req.body.dob)) return fail(res, 400, 'Enter your date of birth.')
+  if (Age.bandOfDob(req.body.dob) === 'child') return fail(res, 403, 'You need to be 13 or older to use hellosame.')
   if (one('SELECT 1 x FROM users WHERE id=?', id)) return fail(res, 409, 'That handle is taken.')
   const salt = crypto.randomBytes(16).toString('hex')
-  run('INSERT INTO users(id,name,bio,interests,salt,hash,created_at,onboarded) VALUES(?,?,?,?,?,?,?,0)', id, name, clip(req.body.bio, 300), JSON.stringify(cleanInterests(req.body.interests)), salt, hashPw(pw, salt), now())
+  run('INSERT INTO users(id,name,bio,interests,salt,hash,created_at,onboarded,dob) VALUES(?,?,?,?,?,?,?,0,?)', id, name, clip(req.body.bio, 300), JSON.stringify(cleanInterests(req.body.interests)), salt, hashPw(pw, salt), now(), String(req.body.dob).trim())
   startSession(req, res, id); changed(allUsers()); res.json({ ok: true })
 })
 app.post('/api/login', (req, res) => {
@@ -327,6 +338,7 @@ app.patch('/api/me', auth((req, res, me) => {
   changed(allUsers()); res.json({ ok: true })
 }))
 app.patch('/api/me/location', auth((req, res, me) => {
+  if (Age.bandOf(me) !== 'adult') return fail(res, 403, 'Location sharing is for adults only.')
   const country = String(req.body.country || '').toUpperCase(); if (country && !/^[A-Z]{2}$/.test(country)) return fail(res, 400, 'Pick a country from the list.')
   const city = clip(String(req.body.city || '').replace(/\s+/g, ' '), 60)
   const share = ['city', 'country', 'none'].includes(req.body.share) ? req.body.share : 'none'
@@ -334,6 +346,14 @@ app.patch('/api/me/location', auth((req, res, me) => {
   if (share === 'city' && !city) return fail(res, 400, 'Type your town or city, or share only your country.')
   run('UPDATE users SET city=?, country=?, loc_share=? WHERE id=?', city, country, share, me.id)
   changed(allUsers()); res.json({ ok: true })
+}))
+app.post('/api/me/dob', auth((req, res, me) => {
+  if (me.dob) return fail(res, 400, 'Your date of birth is already set. Contact a moderator through Report if it is wrong.')
+  if (!Age.parseDob(req.body.dob)) return fail(res, 400, 'Enter a real date of birth.')
+  if (Age.bandOfDob(req.body.dob) === 'child') return fail(res, 403, 'You need to be 13 or older to use hellosame.')
+  run('UPDATE users SET dob=? WHERE id=?', String(req.body.dob).trim(), me.id)
+  if (Age.bandOfDob(req.body.dob) !== 'adult') run("UPDATE users SET loc_share='none' WHERE id=?", me.id)
+  changed(allUsers()); res.json({ ok: true, ageBand: Age.bandOfDob(req.body.dob) })
 }))
 app.delete('/api/me/recs', auth((req, res, me) => { run('DELETE FROM affinity WHERE user_id=?', me.id); run("UPDATE users SET signals='{}' WHERE id=?", me.id); changed([me.id]); res.json({ ok: true }) }))
 app.post('/api/me/onboarded', auth((req, res, me) => { run('UPDATE users SET onboarded=1 WHERE id=?', me.id); res.json({ ok: true }) }))
@@ -386,7 +406,7 @@ app.delete('/api/me', auth((req, res, me) => {
 }))
 
 app.post('/api/follow', auth((req, res, me) => {
-  const id = lc(clip(req.body.id, 24)); if (id === me.id || !one('SELECT 1 x FROM users WHERE id=?', id) || blockedSet(me.id).has(id)) return fail(res, 400, 'Cannot follow that account.')
+  const id = lc(clip(req.body.id, 24)); if (id === me.id || !canReach(me, id) || blockedSet(me.id).has(id)) return fail(res, 400, 'Cannot follow that account.')
   if (req.body.on) { const r = run('INSERT OR IGNORE INTO follows VALUES(?,?)', me.id, id); if (r.changes) { notify(id, 'follow', me.name + ' followed you', '', me.id); learnAbout(me.id, id, 1.5, 0.4) } }
   else if (run('DELETE FROM follows WHERE follower=? AND followee=?', me.id, id).changes) learnAbout(me.id, id, -1, 0)
   res.json({ ok: true })
@@ -437,7 +457,7 @@ function reportView(r) {
   }
   const o = owner ? one('SELECT id,name,banned FROM users WHERE id=?', owner) : null
   return { id: r.id, type: r.target_type, targetId: r.target_id, reason: r.reason, details: r.details, time: rel(r.created_at), status: r.status, action: r.action,
-    reporter: r.reporter ? { id: r.reporter, name: nameOf(r.reporter) } : null, target, owner: o ? { id: o.id, name: o.name, banned: !!o.banned } : null,
+    reporter: r.reporter ? { id: r.reporter, name: nameOf(r.reporter) } : null, target, owner: o ? { id: o.id, name: o.name, banned: !!o.banned, ageBand: Age.bandOf(one('SELECT dob FROM users WHERE id=?', o.id)) } : null,
     sameTarget: one('SELECT COUNT(*) n FROM reports WHERE target_type=? AND target_id=?', r.target_type, r.target_id).n }
 }
 app.get('/api/admin/reports', auth((req, res, me) => {
@@ -471,6 +491,14 @@ app.post('/api/admin/users/:id/clear-images', auth((req, res, me) => {
   const u = one('SELECT * FROM users WHERE id=?', lc(req.params.id)); if (!u) return fail(res, 404, 'Account not found.')
   rmFile(u.avatar); rmFile(u.banner); run("UPDATE users SET avatar='', banner='' WHERE id=?", u.id); closeReports('person', u.id, 'profile images removed', me.id)
   notify(u.id, 'moderation', 'A moderator removed your profile picture and banner', 'They broke the community guidelines.', ''); changed(allUsers()); res.json({ ok: true })
+}))
+app.post('/api/admin/users/:id/dob', auth((req, res, me) => {
+  if (!isAdmin(me)) return fail(res, 403, 'Not allowed.')
+  const u = one('SELECT id FROM users WHERE id=?', lc(req.params.id)); if (!u) return fail(res, 404, 'No such account.')
+  const dob = String(req.body.dob || '').trim(); if (dob && !Age.parseDob(dob)) return fail(res, 400, 'Enter a real date of birth.')
+  run('UPDATE users SET dob=? WHERE id=?', dob, u.id); if (Age.bandOfDob(dob) !== 'adult') run("UPDATE users SET loc_share='none' WHERE id=?", u.id)
+  for (const cid of [...(byUser.get(u.id) || [])]) conns.get(cid)?.ws.close() // re-sorted into the right group on reconnect
+  changed(allUsers()); res.json({ ok: true, ageBand: Age.bandOfDob(dob) })
 }))
 app.post('/api/admin/users/:id/ban', auth((req, res, me) => {
   if (!isAdmin(me)) return fail(res, 403, 'Not allowed.')
@@ -532,6 +560,7 @@ app.post('/api/posts/:id/comments', auth((req, res, me) => {
 }))
 
 app.post('/api/communities', auth((req, res, me) => {
+  if (Age.bandOf(me) === 'unknown') return fail(res, 403, AGE_REQUIRED)
   const name = clip(req.body.name, 60), description = clip(req.body.description, 500); if (!name || !description) return fail(res, 400, 'Name and description are required.')
   const id = slug(name) + '-' + suffix(), vis = req.body.visibility === 'private' ? 'private' : 'public'
   run('INSERT INTO communities(id,name,description,topic,visibility,creator,created_at) VALUES(?,?,?,?,?,?,?)', id, name, description, clip(req.body.topic, 40) || 'Community', vis, me.id, now())
@@ -539,7 +568,7 @@ app.post('/api/communities', auth((req, res, me) => {
   changed(allUsers()); res.json({ id })
 }))
 app.post('/api/communities/:id/join', auth((req, res, me) => {
-  const c = one('SELECT * FROM communities WHERE id=?', req.params.id); if (!c) return fail(res, 404, 'Community not found.')
+  const c = one('SELECT * FROM communities WHERE id=?', req.params.id); if (!c || !(c.creator ? canReach(me, c.creator) || c.creator === me.id : Age.bandOf(me) === 'adult')) return fail(res, 404, 'Community not found.')
   if (one('SELECT 1 x FROM community_members WHERE community_id=? AND user_id=?', c.id, me.id)) return res.json({ ok: true })
   if (c.visibility === 'private') {
     run("INSERT INTO community_members VALUES(?,?,'member','pending',?)", c.id, me.id, now())
@@ -565,6 +594,7 @@ app.post('/api/communities/:id/approve', auth((req, res, me) => {
 }))
 app.post('/api/communities/:id/messages', auth((req, res, me) => {
   if (!isMember(req.params.id, me.id)) return fail(res, 403, 'Join the community first.')
+  if (Age.bandOf(me) === 'unknown') return fail(res, 403, AGE_REQUIRED)
   const text = clip(req.body.text, 1000); if (!text) return fail(res, 400, 'Write a message first.')
   run('INSERT INTO community_messages(community_id,author,text,created_at) VALUES(?,?,?,?)', req.params.id, me.id, text, now())
   changed(q("SELECT user_id u FROM community_members WHERE community_id=? AND status='member'", req.params.id).map(r => r.u)); res.json({ ok: true })
@@ -576,6 +606,8 @@ app.post('/api/events', auth((req, res, me) => {
   const label = clip(req.body.dateLabel, 80) || (startsAt ? new Date(startsAt).toUTCString() : 'Date to be confirmed')
   const mode = req.body.mode === 'In person' || req.body.mode === 'in-person' ? 'in-person' : 'online'
   const country = String(req.body.country || '').toUpperCase(), city = clip(String(req.body.city || '').replace(/\s+/g, ' '), 60), venue = clip(req.body.venue ?? req.body.location, 120)
+  if (Age.bandOf(me) === 'unknown') return fail(res, 403, AGE_REQUIRED)
+  if (mode === 'in-person' && Age.bandOf(me) !== 'adult') return fail(res, 403, 'In-person events are for adults only. Make it an online event.')
   if (mode === 'in-person') {
     if (!/^[A-Z]{2}$/.test(country)) return fail(res, 400, 'Choose the country the event is in.')
     if (!city) return fail(res, 400, 'Type the town or city the event is in.')
@@ -586,7 +618,7 @@ app.post('/api/events', auth((req, res, me) => {
   run("INSERT INTO event_rsvps(event_id,user_id,created_at,status) VALUES(?,?,?,'going')", id, me.id, now()); changed(allUsers()); res.json({ id })
 }))
 app.post('/api/events/:id/rsvp', auth((req, res, me) => {
-  const e = one('SELECT * FROM events WHERE id=?', req.params.id); if (!e) return fail(res, 404, 'Event not found.')
+  const e = one('SELECT * FROM events WHERE id=?', req.params.id); if (!e || !eventOk(me, e)) return fail(res, 404, 'Event not found.')
   // status: 'going' | 'interested' | '' (remove). Older clients send { on }.
   const status = 'status' in req.body ? (['going', 'interested'].includes(req.body.status) ? req.body.status : '') : (req.body.on ? 'going' : '')
   if (e.host === me.id) return res.json({ ok: true }) // the host is always going
@@ -598,7 +630,7 @@ app.post('/api/events/:id/rsvp', auth((req, res, me) => {
   changed(allUsers()); res.json({ ok: true })
 }))
 app.post('/api/events/:id/messages', auth((req, res, me) => {
-  if (!one('SELECT 1 x FROM events WHERE id=?', req.params.id)) return fail(res, 404, 'Event not found.')
+  const ev = one('SELECT * FROM events WHERE id=?', req.params.id); if (!ev || !eventOk(me, ev)) return fail(res, 404, 'Event not found.')
   const text = clip(req.body.text, 1000); if (!text) return fail(res, 400, 'Write a message first.')
   run('INSERT INTO event_messages(event_id,author,text,created_at) VALUES(?,?,?,?)', req.params.id, me.id, text, now()); changed(allUsers()); res.json({ ok: true })
 }))
@@ -606,7 +638,9 @@ app.post('/api/events/:id/messages', auth((req, res, me) => {
 app.post('/api/messages', auth((req, res, me) => {
   const to = lc(clip(req.body.to, 24)), text = clip(req.body.text, 2000), other = one('SELECT * FROM users WHERE id=?', to)
   if (!other || to === me.id) return fail(res, 400, 'Pick someone to message.'); if (!text) return fail(res, 400, 'Write a message first.')
-  if (blockedSet(me.id).has(to)) return fail(res, 403, 'You cannot message this account.')
+  if (blockedSet(me.id).has(to) || !Age.sameBand(me, other)) return fail(res, 403, 'You cannot message this account.')
+  // teens only message teens they BOTH follow (no stranger DMs between minors either)
+  if (Age.bandOf(me) === 'teen' && !(one('SELECT 1 x FROM follows WHERE follower=? AND followee=?', me.id, to) && one('SELECT 1 x FROM follows WHERE follower=? AND followee=?', to, me.id))) return fail(res, 403, 'You can message people who follow you back.')
   if (!settingsOf(other).allowMessages) {
     const ok = one('SELECT 1 x FROM dms WHERE sender=? AND recipient=?', to, me.id) || one('SELECT 1 x FROM follows WHERE follower=? AND followee=?', to, me.id)
     if (!ok) return fail(res, 403, 'This person is not accepting new messages.')
@@ -616,7 +650,7 @@ app.post('/api/messages', auth((req, res, me) => {
   notify(to, 'message', me.name + ' sent you a message', text, me.id); changed([me.id, to]); res.json({ ok: true })
 }))
 app.post('/api/requests', auth((req, res, me) => {
-  const to = lc(clip(req.body.to, 24)); if (to === me.id || !one('SELECT 1 x FROM users WHERE id=?', to) || blockedSet(me.id).has(to)) return fail(res, 400, 'Cannot send that request.')
+  const to = lc(clip(req.body.to, 24)); if (to === me.id || !canReach(me, to) || blockedSet(me.id).has(to)) return fail(res, 400, 'Cannot send that request.')
   if (run('INSERT OR IGNORE INTO conv_requests VALUES(?,?,?)', me.id, to, now()).changes) { learnAbout(me.id, to, 0.5, 0.2); notify(to, 'request', me.name + ' would like to start a conversation', '', me.id) }
   changed([me.id]); res.json({ ok: true })
 }))
@@ -628,11 +662,14 @@ function roomCover(b, row) {
   if (row?.cover) return { kind, cover: row.cover, drop: '' }
   return { error: 'Take a photo or choose an image for the cover.' }
 }
+const roomOk = (me, r) => (r.host === me.id || canReach(me, r.host)) && (r.type !== 'one' || Age.canOneToOne(me))
 const cleanTags = v => [...new Set((Array.isArray(v) ? v : String(v || '').split(',')).map(x => clip(x, 30)).filter(Boolean))].slice(0, 6)
 app.post('/api/rooms', auth((req, res, me) => {
   if (limited(req, 'room:' + me.id, 20, 3600e3)) return fail(res, 429, 'You have opened a lot of rooms in the last hour. Try again later.')
   const name = clip(req.body.name, 80); if (!name) return fail(res, 400, 'Give the room a name.')
-  const type = ['one', 'small', 'large'].includes(req.body.type) ? req.body.type : 'one'
+  if (Age.bandOf(me) === 'unknown') return fail(res, 403, AGE_REQUIRED)
+  const type = ['one', 'small', 'large'].includes(req.body.type) ? req.body.type : (Age.canOneToOne(me) ? 'one' : 'small')
+  if (type === 'one' && !Age.canOneToOne(me)) return fail(res, 403, 'Two-person rooms are for adults only. Open a small or large room instead.')
   let cap = type === 'one' ? 2 : Math.floor(Number(req.body.capacity))
   if (type === 'small' && !(cap >= 3 && cap <= 6)) cap = 6
   if (type === 'large' && !(cap >= 7 && cap <= 100)) cap = 20
@@ -645,7 +682,7 @@ app.post('/api/rooms', auth((req, res, me) => {
 }))
 app.get('/api/rooms/:id', auth((req, res, me) => {
   const r = one('SELECT * FROM rooms WHERE id=?', req.params.id); if (!r) return fail(res, 404, 'Room not found.')
-  if (blockedSet(me.id).has(r.host)) return fail(res, 404, 'Room not found.')
+  if (blockedSet(me.id).has(r.host) || !roomOk(me, r)) return fail(res, 404, 'Room not found.')
   res.json(roomShape(r, occupancy()[r.id] || 0, one('SELECT name FROM users WHERE id=?', r.host)?.name || 'a member'))
 }))
 app.patch('/api/rooms/:id', auth((req, res, me) => {
@@ -693,10 +730,42 @@ const roomsChanged = () => { if (!roomsTimer) roomsTimer = setTimeout(() => { ro
 function occupancy() { const o = {}; for (const [id, s] of roomPeers) o[id] = s.size; return o }
 function broadcastOccupancy() { const msg = { type: 'rooms', occupancy: occupancy() }; for (const c of conns.values()) send(c, msg) }
 function listLiveFor(viewer) {
-  const bl = blockedSet(viewer.user.id)
-  return [...conns.values()].filter(p => p.live && !p.partner && !p.room && p.user.id !== viewer.user.id && !bl.has(p.user.id))
+  const bl = blockedSet(viewer.user.id), vu = userRow(viewer.user.id)
+  return [...conns.values()].filter(p => p.live && !p.partner && !p.room && !p.queue && p.user.id !== viewer.user.id && !bl.has(p.user.id) && canReach(vu, p.user.id))
     .map(p => ({ id: p.id, userId: p.user.id, name: p.name, about: p.about, interests: p.interests, created: p.created, headline: p.headline, topics: p.topics, avatarUrl: p.avatar, acceptFrom: p.acceptFrom }))
 }
+// ---------- random encounters ("Talk to someone") ----------
+// CLUE: this is deliberately NOT the recommender. Random means random among eligible people (same age group, adults only,
+//       not blocked, not just met). The only filter a person can add is "shares an interest with me". Longest wait goes first.
+const randomQ = new Map()        // connId -> { mode: 'anyone' | 'shared', at }
+const recentPair = new Map()     // 'a|b' -> time the two last met at random
+const RANDOM_COOLDOWN_MS = Number(process.env.RANDOM_COOLDOWN_MS) || 10 * 60e3
+const pairKey = (a, b) => a < b ? a + '|' + b : b + '|' + a
+function sharedOf(a, b) { const A = new Map([...a.interests, ...a.topics].map(x => [lc(x), x])); return [...new Set([...b.interests, ...b.topics].map(lc))].filter(x => A.has(x)).map(x => A.get(x)).slice(0, 4) }
+function randomEligible(a, b) {
+  if (a === b || a.user.id === b.user.id || a.partner || b.partner || a.room || b.room) return false
+  const ua = userRow(a.user.id), ub = userRow(b.user.id)
+  if (!ua || !ub || !Age.canOneToOne(ua) || !Age.canOneToOne(ub) || !Age.sameBand(ua, ub)) return false
+  if (blockedSet(a.user.id).has(b.user.id)) return false
+  if (now() - (recentPair.get(pairKey(a.user.id, b.user.id)) || 0) < RANDOM_COOLDOWN_MS) return false
+  const ma = randomQ.get(a.id)?.mode, mb = randomQ.get(b.id)?.mode
+  if ((ma === 'shared' || mb === 'shared') && !sharedOf(a, b).length) return false
+  return true
+}
+function randomMatch(me) {
+  const cands = [...randomQ.entries()].filter(([cid]) => cid !== me.id).map(([cid, e]) => ({ c: conns.get(cid), at: e.at })).filter(x => x.c && randomEligible(me, x.c)).sort((x, y) => x.at - y.at)
+  if (!cands.length) return false
+  const o = cands[0].c
+  randomQ.delete(me.id); randomQ.delete(o.id); me.queue = o.queue = null
+  me.partner = o.id; o.partner = me.id; me.callStart = o.callStart = now(); me.random = o.random = true
+  recentPair.set(pairKey(me.user.id, o.user.id), now())
+  recordMet(me.user.id, o.user.id, 'random', '')
+  const card = c => ({ id: c.id, userId: c.user.id, name: c.name, avatarUrl: c.avatar, headline: c.headline })
+  send(o, { type: 'matched', random: true, shared: sharedOf(o, me), partner: card(me), initiator: true })
+  send(me, { type: 'matched', random: true, shared: sharedOf(me, o), partner: card(o), initiator: false })
+  broadcastPresence(); return true
+}
+function leaveRandom(me) { if (randomQ.delete(me.id)) { me.queue = null; send(me, { type: 'random-left' }) } }
 function broadcastPresence() { for (const c of conns.values()) send(c, { type: 'presence', people: listLiveFor(c) }) }
 const sharesInterest = (a, b) => { const A = new Set([...a.interests, ...a.topics].map(lc)); return [...b.interests, ...b.topics].some(x => A.has(lc(x))) }
 function declineAll(t, reason) {
@@ -718,7 +787,7 @@ function hangup(me, how = 'leave') {
     const secs = (now() - me.callStart) / 1000 / TS
     for (const l of Rec.callLessons(secs, me.user.id, me.user.id, other.user.id, how)) learnAbout(l.user, l.about, l.person, l.interests, l.user === me.user.id ? other.topics : me.topics)
   }
-  me.callStart = 0; if (other) other.callStart = 0
+  me.callStart = 0; me.random = false; if (other) { other.callStart = 0; other.random = false }
 }
 function leaveRoom(me) {
   if (!me.room) return
@@ -759,18 +828,33 @@ wss.on('connection', (ws, req, user) => {
     let m; try { m = JSON.parse(raw) } catch { return }
     switch (m.type) {
       case 'available': {
-        const u = fresh(); if (!u || !settingsOf(u).discoverable) return send(me, { type: 'not-live' })
+        const u = fresh(); if (!u || !Age.canOneToOne(u)) return send(me, { type: 'not-live', reason: 'age' })
+        if (!settingsOf(u).discoverable) return send(me, { type: 'not-live' })
         if (me.room) return
         me.name = u.name; me.about = u.bio; me.interests = J(u.interests, []); me.created = u.created_at; me.avatar = u.avatar ? '/uploads/' + u.avatar : ''
         me.headline = clip(m.headline, 80); me.topics = cleanInterests(m.topics).slice(0, 6)
         me.acceptFrom = ['anyone', 'shared', 'following'].includes(m.acceptFrom) ? m.acceptFrom : 'anyone'
-        me.live = true; broadcastPresence(); send(me, { type: 'live-ok' }); break
+        leaveRandom(me); me.live = true; broadcastPresence(); send(me, { type: 'live-ok' }); break
       }
+      case 'random-join': {
+        const u = fresh(); if (!u) return
+        if (!Age.canOneToOne(u)) return send(me, { type: 'random-denied', reason: Age.bandOf(u) === 'unknown' ? 'age-required' : 'age' })
+        if (me.partner || me.room) return send(me, { type: 'random-denied', reason: 'busy' })
+        if (limited({ headers: {}, socket: { remoteAddress: 'u:' + me.user.id } }, 'random', 120, 3600e3)) return send(me, { type: 'random-denied', reason: 'slow' })
+        me.name = u.name; me.about = u.bio; me.interests = J(u.interests, []); me.created = u.created_at; me.avatar = u.avatar ? '/uploads/' + u.avatar : ''
+        me.topics = cleanInterests(m.topics).slice(0, 6); me.headline = clip(m.headline, 80)
+        me.live = false; clearOutgoing(me); declineAll(me, 'declined')
+        me.queue = m.mode === 'shared' ? 'shared' : 'anyone'; randomQ.set(me.id, { mode: me.queue, at: now() })
+        broadcastPresence()
+        if (!randomMatch(me)) send(me, { type: 'random-waiting', mode: me.queue })
+        break
+      }
+      case 'random-leave': leaveRandom(me); broadcastPresence(); break
       case 'unavailable': me.live = false; hangup(me); clearOutgoing(me); declineAll(me, 'declined'); broadcastPresence(); break
       case 'request': {
         const t = conns.get(m.to); let reason = null
         if (!(me.live && !me.partner && !me.room && !me.outgoingTo)) reason = 'busy'
-        else if (!t || t.user.id === me.user.id || !t.live || t.partner || t.room || blockedSet(me.user.id).has(t.user.id)) reason = 'gone'
+        else if (!t || t.user.id === me.user.id || !t.live || t.partner || t.room || blockedSet(me.user.id).has(t.user.id) || !canReach(fresh(), t.user.id)) reason = 'gone'
         else if (t.requests.size >= 5) reason = 'busy'
         else if (t.acceptFrom === 'shared' && !sharesInterest(me, t)) reason = 'shared'
         else if (t.acceptFrom === 'following' && !one('SELECT 1 x FROM follows WHERE follower=? AND followee=?', t.user.id, me.user.id)) reason = 'following'
@@ -798,12 +882,13 @@ wss.on('connection', (ws, req, user) => {
       case 'room-join': {
         const room = one('SELECT * FROM rooms WHERE id=?', String(m.roomId || '')); if (!room || me.room || me.partner) return
         const set = roomPeers.get(room.id) || new Set(), isHost = room.host === me.user.id
+        const ju = fresh(); if (!ju || !roomOk(ju, room) || [...set].some(pid => !canReach(ju, conns.get(pid).user.id))) return send(me, { type: 'room-denied', roomId: room.id, reason: 'age' })
         if (roomKicked.get(room.id)?.has(me.user.id)) return send(me, { type: 'room-denied', roomId: room.id, reason: 'removed' })
         if (room.locked && !isHost) return send(me, { type: 'room-denied', roomId: room.id, reason: 'locked' })
         if (set.size >= room.capacity) return send(me, { type: 'room-full', roomId: room.id })
         const bl = blockedSet(me.user.id); const u = fresh()
         if ([...set].some(pid => bl.has(conns.get(pid).user.id))) return send(me, { type: 'room-denied', roomId: room.id, reason: 'blocked' })
-        me.live = false; clearOutgoing(me); declineAll(me, 'declined'); me.name = u.name
+        me.live = false; leaveRandom(me); clearOutgoing(me); declineAll(me, 'declined'); me.name = u.name
         const peers = [...set].map(pid => ({ id: pid, userId: conns.get(pid).user.id, name: conns.get(pid).name, isHost: conns.get(pid).user.id === room.host }))
         set.add(me.id); roomPeers.set(room.id, set); me.room = room.id; me.roomAt = now(); roomsChanged()
         for (const p of peers) recordMet(me.user.id, p.userId, 'room', room.name)
@@ -833,7 +918,7 @@ wss.on('connection', (ws, req, user) => {
     }
   })
   ws.on('close', () => {
-    clearInterval(rate); leaveRoom(me); hangup(me, 'disconnect'); clearOutgoing(me); declineAll(me, 'declined')
+    clearInterval(rate); randomQ.delete(me.id); leaveRoom(me); hangup(me, 'disconnect'); clearOutgoing(me); declineAll(me, 'declined')
     conns.delete(me.id); const s = byUser.get(user.id); s?.delete(me.id); if (s && !s.size) byUser.delete(user.id)
     broadcastPresence()
   })

@@ -16,7 +16,7 @@ async function person(handle, name, interests) {
   const ctx = await browser.newContext({ permissions: ['camera', 'microphone'], viewport: { width: 1440, height: 900 } }), page = await ctx.newPage()
   page.on('pageerror', e => errs.push(handle + ': ' + e.message))
   await page.goto(BASE); await page.waitForSelector('#authBox')
-  await page.click('[data-k="auth-mode"]'); await page.fill('#authBox [name=handle]', handle); await page.fill('#authBox [name=name]', name); await page.fill('#authBox [name=password]', 'password123')
+  await page.click('[data-k="auth-mode"]'); await page.fill('#authBox [name=handle]', handle); await page.fill('#authBox [name=dob]', '1995-05-05'); await page.fill('#authBox [name=name]', name); await page.fill('#authBox [name=password]', 'password123')
   await page.click('#authBox button.primary'); await page.waitForSelector('#authWrap', { state: 'detached' }); await wait(300)
   await page.waitForSelector('#hsOnboard')
   if (handle === 'mira') { // walk through the setup for real, with screenshots

@@ -30,7 +30,7 @@ const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJA
 const U = {}; for (const h of ['host', 'rr1', 'rr2', 'rr3', 'rr4', 'rr5', 'rr6', 'shy', 'fan']) U[h] = user()
 try {
   for (const [h, ints] of Object.entries({ host: ['Jazz', 'Film'], rr1: ['Jazz'], rr2: ['Film'], rr3: ['Chess'], rr4: ['Chess'], rr5: ['Chess'], rr6: ['Chess'], shy: ['Knitting'], fan: ['Opera'] }))
-    ok((await U[h].api('POST', '/api/signup', { handle: h, name: h.toUpperCase(), password: 'password123', interests: ints })).s === 200, 'signup ' + h)
+    ok((await U[h].api('POST', '/api/signup', { dob: '1995-05-05', handle: h, name: h.toUpperCase(), password: 'password123', interests: ints })).s === 200, 'signup ' + h)
   const W = {}; for (const h of Object.keys(U)) W[h] = await ws(U[h]); await wait(150)
 
   // ---------------- request queue ----------------
@@ -196,7 +196,7 @@ try {
   ok(!(await U.rr2.api('GET', '/api/bootstrap')).j.met.some(m => m.id === 'host'), 'you can remove someone from your met list')
 
   // ---------------- v15: onboarding ----------------
-  const nu = user(); await nu.api('POST', '/api/signup', { handle: 'newbie', name: 'New', password: 'password123' })
+  const nu = user(); await nu.api('POST', '/api/signup', { dob: '1995-05-05', handle: 'newbie', name: 'New', password: 'password123' })
   ok((await nu.api('GET', '/api/bootstrap')).j.profile.onboarded === false, 'a brand-new account is not onboarded yet')
   await nu.api('POST', '/api/me/onboarded')
   ok((await nu.api('GET', '/api/bootstrap')).j.profile.onboarded === true, 'finishing (or skipping) setup marks it done')
@@ -255,7 +255,7 @@ try {
   // ---------------- v16: recommendations learn from what people do ----------------
   const RU = {}
   for (const [h, ints] of Object.entries({ kaa: ['Jazz', 'Cooking'], kbb: ['Music', 'Baking'], kcc: ['Chess'], kdd: ['Jazz'], kee: ['Chess'] })) {
-    RU[h] = user(); const su = await RU[h].api('POST', '/api/signup', { handle: h, name: h.toUpperCase(), password: 'password123', interests: ints })
+    RU[h] = user(); const su = await RU[h].api('POST', '/api/signup', { dob: '1995-05-05', handle: h, name: h.toUpperCase(), password: 'password123', interests: ints })
   }
   const recs = async (h, kind, id) => (await RU[h].api('GET', '/api/bootstrap')).j.recs[kind][id]
   ok((await recs('kaa', 'people', 'kdd')).why.includes('You both like jazz') && (await recs('kaa', 'people', 'kbb')).why.some(w => /close to your/.test(w)), 'server sends scores with reasons (exact and close matches)')
