@@ -16,7 +16,7 @@ db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;')
 db.exec(`
 CREATE TABLE IF NOT EXISTS users(
   id TEXT PRIMARY KEY, name TEXT NOT NULL, bio TEXT NOT NULL DEFAULT '', interests TEXT NOT NULL DEFAULT '[]',
-  accent TEXT NOT NULL DEFAULT '#b8a0f2', settings TEXT NOT NULL DEFAULT '{}', signals TEXT NOT NULL DEFAULT '{}',
+  accent TEXT NOT NULL DEFAULT '#ff8a6b', settings TEXT NOT NULL DEFAULT '{}', signals TEXT NOT NULL DEFAULT '{}',
   salt TEXT NOT NULL, hash TEXT NOT NULL, created_at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS sessions(
   token TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, created_at INTEGER NOT NULL);
@@ -132,3 +132,6 @@ addCol('affinity', 'src', "TEXT NOT NULL DEFAULT '{}'")  // {"like":3,"call":1,.
 db.exec(`CREATE TABLE IF NOT EXISTS interest_feedback(user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, concept TEXT NOT NULL, verdict TEXT NOT NULL, t INTEGER NOT NULL, PRIMARY KEY(user_id, concept))`) // verdict: rejected ("not me")
 db.exec(`CREATE TABLE IF NOT EXISTS concept_facets(user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, concept TEXT NOT NULL, facet TEXT NOT NULL, t INTEGER NOT NULL, PRIMARY KEY(user_id, concept, facet))`) // vibe tags on your OWN interests
 db.exec(`CREATE TABLE IF NOT EXISTS rec_feedback(user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, other_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, verdict TEXT NOT NULL, t INTEGER NOT NULL, PRIMARY KEY(user_id, other_id))`) // less | more
+// v19 Resonance (server/meaning.js): meaning vectors of PUBLISHED things only, and sides people chose not to be matched on
+db.exec(`CREATE TABLE IF NOT EXISTS meaning(key TEXT PRIMARY KEY, hash TEXT NOT NULL, vec BLOB NOT NULL, t INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS meaning_mute(user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, vec BLOB NOT NULL, label TEXT NOT NULL DEFAULT '', t INTEGER NOT NULL)`)

@@ -72,8 +72,10 @@
   }
 
   // ======================= 2. ONBOARDING =======================
-  const STARTER = ['Music', 'Movies', 'Gaming', 'Football', 'Basketball', 'Fitness', 'Running', 'Cooking', 'Travel', 'Art', 'Photography', 'Books', 'Tech', 'Fashion', 'Anime',
-    'Pets', 'Hiking', 'Languages', 'Comedy', 'Science', 'Dance', 'Cars', 'Podcasts', 'Writing', 'Coffee', 'Board games', 'Gardening', 'Design', 'History', 'Skating']
+  // CLUE: NOT offered as choices (that would sort people into categories). Only used to spot a broad word and ask "which one?".
+  const BROAD = ['Music', 'Movies', 'Gaming', 'Football', 'Basketball', 'Fitness', 'Running', 'Cooking', 'Travel', 'Art', 'Photography', 'Books', 'Tech', 'Fashion', 'Anime',
+    'Pets', 'Hiking', 'Languages', 'Comedy', 'Science', 'Dance', 'Cars', 'Podcasts', 'Writing', 'Coffee', 'Board games', 'Gardening', 'Design', 'History', 'Skating', 'Art', 'Games', 'Video games', 'Film', 'Films', 'Reading', 'Sports', 'Food', 'Nature', 'Animals', 'Tv', 'Netflix', 'Memes', 'Movies']
+  const broadSet = new Set(BROAD.map(x => x.toLowerCase()))
   let ob = null, obCam = null
   const stopObCam = () => { obCam?.getTracks().forEach(t => t.stop()); obCam = null }
   window.hsOnboard = function () {
@@ -84,10 +86,9 @@
   function suggestions() {
     const n = new Map()
     for (const p of people) for (const i of p.interests || []) { const k = i.trim(); if (k) n.set(k, (n.get(k) || 0) + 1) }
-    const popular = [...n].sort((a, b) => b[1] - a[1]).map(x => x[0]).slice(0, 18)
-    const seen = new Set(), out = []
-    for (const x of [...ob.extra, ...popular, ...STARTER]) { const k = x.toLowerCase(); if (!seen.has(k)) { seen.add(k); out.push(x) } }
-    return out.slice(0, 42)
+    // only what real people here have written, most specific first among equals; never a preset list
+    const picked = new Set([...ob.interests].map(x => x.toLowerCase()))
+    return [...n].filter(([k]) => !picked.has(k.toLowerCase())).sort((a, b) => b[1] - a[1] || broadSet.has(a[0].toLowerCase()) - broadSet.has(b[0].toLowerCase())).map(x => x[0]).slice(0, 24)
   }
   function drawOb() {
     let el = $('#hsOnboard')
@@ -95,14 +96,19 @@
     if (!el) { el = document.createElement('div'); el.id = 'hsOnboard'; el.className = 'hs-ob-wrap'; document.body.appendChild(el); document.body.classList.add('hs-noscroll') }
     if (ob.step === 1 && me().ageBand !== 'adult') ob.step = ob.back ? 0 : 2 // location is for adults only
     ob.back = false
-    const steps = ['What are you into?', 'Where are you?', 'Put a face to the name']
+    const steps = ['What could you talk about for hours?', 'Where are you?', 'Put a face to the name']
     const dots = steps.map((_, i) => `<i class="${i === ob.step ? 'on' : i < ob.step ? 'done' : ''}"></i>`).join('')
     let body = ''
     if (ob.step === 0) {
-      body = `<p class="hs-ob-sub">Pick a few. We use them to show you people, rooms and posts you'll actually care about. You can change them any time.</p>
-        <div class="hs-ob-chips">${suggestions().map(t => { const on = [...ob.interests].some(x => x.toLowerCase() === t.toLowerCase()); return `<button class="chip ${on ? 'active' : ''}" data-hs2="ob-int" data-t="${esc(t)}">${on ? '✓ ' : ''}${esc(t)}</button>` }).join('')}</div>
-        <form class="hs-ob-add" data-hs2form="ob-add"><input id="obAdd" class="setting-field" maxlength="30" placeholder="Something else? Type it and press Enter"><button class="button">Add</button></form>
-        <p class="hs-fine">${ob.interests.size ? plural(ob.interests.size, 'interest', 'interests') + ' picked' : 'Pick at least one to continue.'}${ob.interests.size > 12 ? ' (only the first 12 are kept)' : ''}</p>`
+      const mine = [...ob.interests], sug = suggestions(), broad = mine.filter(x => broadSet.has(x.toLowerCase()))
+      body = `<p class="hs-ob-sub">Not categories: you. hellosame reads what you write for its meaning, so the more like you it sounds, the better the people you'll find.</p>
+        <div class="form-field hs-ob-love"><label for="obBio">In your own words</label><textarea id="obBio" maxlength="300" rows="3" placeholder="e.g. I record the hum of empty train stations at night, and I've replayed Silent Hill 3 more times than I'll admit.">${esc(ob.bio)}</textarea><small class="hs-fine">This becomes your bio. Optional, but it's the best way to find your people.</small></div>
+        <div class="form-field"><label for="obAdd">Specific things you're into</label>
+        <form class="hs-ob-add" data-hs2form="ob-add"><input id="obAdd" class="setting-field" maxlength="30" placeholder="A band, a game, a craft, a place, a show… then Enter"><button class="button">Add</button></form></div>
+        ${mine.length ? `<div class="hs-ob-chips hs-ob-mine">${mine.map(t => `<button class="chip active" data-hs2="ob-int" data-t="${esc(t)}" aria-label="Remove ${esc(t)}">${esc(t)} ×</button>`).join('')}</div>` : ''}
+        ${broad.length ? `<p class="hs-ob-nudge">“${esc(broad[0])}” is a big one. Which ${esc(broad[0].toLowerCase())}? A name, a style, a favourite: the specific thing finds the people who really share it.</p>` : ''}
+        ${sug.length ? `<p class="hs-fine hs-ob-suglabel">What people on hellosame are into right now</p><div class="hs-ob-chips">${sug.map(t => `<button class="chip" data-hs2="ob-int" data-t="${esc(t)}">+ ${esc(t)}</button>`).join('')}</div>` : ''}
+        <p class="hs-fine">${ob.interests.size > 12 ? 'Only the first 12 are kept.' : 'Write something or add at least one thing to continue.'}</p>`
     } else if (ob.step === 1) {
       body = `<p class="hs-ob-sub">So you can find people in your town or country with the nearby filters. You type it; hellosame never uses GPS or your IP address.</p>
         <div class="hs-locrow"><select id="obCountry" class="setting-field"><option value="">Choose a country</option>${COUNTRIES.map(([c, n]) => `<option value="${c}" ${ob.country === c ? 'selected' : ''}>${flag(c)} ${esc(n)}</option>`).join('')}</select>
@@ -116,14 +122,14 @@
           <div class="hs-ob-photo-btns">${ob.cam ? '<button class="button primary" data-hs2="ob-snap">Take photo</button><button class="button" data-hs2="ob-cam-off">Cancel</button>'
             : `<button class="button ${pic ? '' : 'primary'}" data-hs2="ob-cam">${pic ? 'Retake with camera' : 'Use my camera'}</button><label class="button hs-upload-btn">Upload a picture<input type="file" accept="image/png,image/jpeg,image/gif,image/webp" data-hs2file="ob-avatar" hidden></label>`}</div>
         </div>
-        <div class="form-field"><label for="obBio">A line about you <span class="hs-fine">(optional)</span></label><textarea id="obBio" maxlength="300" rows="2" placeholder="e.g. New to Leeds, into film photography and bad puns">${esc(ob.bio)}</textarea></div>`
+`
     }
     const last = ob.step === 2
     el.innerHTML = `<div class="hs-ob" role="dialog" aria-label="Set up your profile">
-      <div class="hs-ob-top"><span class="hs-ob-brand">hellosame<em>.</em></span><div class="hs-ob-dots">${dots}</div><button class="hs-textlink" data-hs2="ob-skip">Skip for now</button></div>
+      <div class="hs-ob-top"><span class="hs-ob-brand brand">${window.HS_MARK || ''}<span>hello<em>same</em></span></span><div class="hs-ob-dots">${dots}</div><button class="hs-textlink" data-hs2="ob-skip">Skip for now</button></div>
       <h1>${steps[ob.step]}</h1>${body}
       <div class="hs-ob-foot">${ob.step ? '<button class="button" data-hs2="ob-back">Back</button>' : '<span></span>'}
-        <button class="button primary hs-btn-xl" data-hs2="ob-next" ${ob.step === 0 && !ob.interests.size ? 'disabled' : ''}>${last ? 'Finish' : 'Continue'}</button></div>
+        <button class="button primary hs-btn-xl" data-hs2="ob-next">${last ? 'Finish' : 'Continue'}</button></div>
       <div class="err" id="obErr"></div></div>`
     if (ob.cam && obCam) { const v = $('#obVideo'); if (v) { v.srcObject = obCam; try { v.play()?.catch?.(() => {}) } catch {} } }
   }
@@ -161,6 +167,14 @@
     return `<div class="hs-rsvp ${big ? 'big' : ''}"><button class="${s === 'going' ? 'on' : ''}" data-hs2="rsvp" data-id="${esc(e.id)}" data-s="going">${s === 'going' ? '✓ Going' : 'Going'}</button><button class="${s === 'interested' ? 'on' : ''}" data-hs2="rsvp" data-id="${esc(e.id)}" data-s="interested">${s === 'interested' ? '★ Interested' : '☆ Interested'}</button></div>`
   }
   const counts = e => [e.going ? `<b>${e.going}</b> going` : '', e.interested ? `<b>${e.interested}</b> interested` : ''].filter(Boolean).join(' · ') || 'Be the first to say you\u2019re going'
+  // the people are the point of an event: show who's going (people you follow first), not just a number
+  function goingFaces(e) {
+    const ids = (e.goingList || []).filter(id => id !== e.hostId), fol = new Set(state.following || [])
+    if (!ids.length) return ''
+    const sorted = ids.slice().sort((a, b) => fol.has(b) - fol.has(a)), show = sorted.slice(0, 6), known = ids.filter(id => fol.has(id))
+    const nm = id => (people.find(p => p.id === id) || {}).name || (id === K.me?.id ? 'You' : id)
+    return `<div class="hs-going">${show.map(id => `<button data-person="${esc(id)}" title="${esc(nm(id))}"><img src="${avatarOf(id, nm(id))}" alt="${esc(nm(id))}"></button>`).join('')}<span>${known.length ? `${esc(nm(known[0]))}${known.length > 1 ? ` and ${known.length - 1} more you follow` : ''} ${known.length > 1 ? 'are' : 'is'} going` : ''}</span></div>`
+  }
   function eventCard(e) {
     const d = evDate(e)
     return `<article class="hs-ecard">
@@ -170,6 +184,7 @@
         <p class="hs-eplace">${e.mode === 'in-person' ? `${flag(e.country)} ${esc(evPlaceText(e))}` : '💻 Online'}</p>
         ${U.whyLine(U.recOf('events', e.id))}
         <div class="hs-ehost"><button data-person="${esc(e.hostId)}"><img src="${avatarOf(e.hostId, e.host)}" alt=""></button><span>Hosted by <button data-person="${esc(e.hostId)}">${esc(e.host)}</button></span><span class="hs-ecount">${counts(e)}</span></div>
+        ${goingFaces(e)}
       </div>
       <div class="hs-eside">${rsvpBtns(e)}</div></article>`
   }
@@ -331,8 +346,8 @@
         toast(on ? 'Following' : 'Unfollowed')
       }
       else if (a === 'met-hide') { await api('DELETE', '/api/met/' + encodeURIComponent(b.dataset.id)); state.met = (state.met || []).filter(m => m.id !== b.dataset.id); render() }
-      else if (a === 'ob-int') { const t = b.dataset.t, hit = [...ob.interests].find(x => x.toLowerCase() === t.toLowerCase()); hit ? ob.interests.delete(hit) : ob.interests.add(t); drawOb() }
-      else if (a === 'ob-next') { keepObInputs(); if (ob.step === 1 && ob.share !== 'none' && !ob.country) { $('#obErr').textContent = 'Choose a country, or pick "Don\u2019t share".'; return } if (ob.step < 2) { ob.step++; drawOb() } else await finishOb(false) }
+      else if (a === 'ob-int') { keepObInputs(); const t = b.dataset.t, hit = [...ob.interests].find(x => x.toLowerCase() === t.toLowerCase()); hit ? ob.interests.delete(hit) : ob.interests.add(t); drawOb() }
+      else if (a === 'ob-next') { keepObInputs(); if (ob.step === 0 && !ob.interests.size && ob.bio.trim().length < 12) { $('#obErr').textContent = 'Write a line about what you love, or add one specific thing.'; $('#obBio')?.focus(); return } if (ob.step === 1 && ob.share !== 'none' && !ob.country) { $('#obErr').textContent = 'Choose a country, or pick "Don\u2019t share".'; return } if (ob.step < 2) { ob.step++; drawOb() } else await finishOb(false) }
       else if (a === 'ob-back') { keepObInputs(); stopObCam(); ob.cam = false; ob.step--; ob.back = true; drawOb() }
       else if (a === 'ob-skip') { if (ob.step < 2 && !confirm('Skip setting up your profile? You can do it later in Edit profile.')) return; keepObInputs(); await finishOb(ob.step === 2 ? false : true) }
       else if (a === 'ob-cam') {
@@ -365,7 +380,7 @@
   })
   document.addEventListener('submit', e => {
     if (e.target.dataset.hs2form !== 'ob-add') return
-    e.preventDefault(); const v = $('#obAdd').value.trim().slice(0, 30); if (!v) return
+    e.preventDefault(); keepObInputs(); const v = $('#obAdd').value.trim().slice(0, 30); if (!v) return
     if (![...ob.interests].some(x => x.toLowerCase() === v.toLowerCase())) ob.interests.add(v)
     if (!ob.extra.some(x => x.toLowerCase() === v.toLowerCase())) ob.extra.unshift(v)
     drawOb(); $('#obAdd')?.focus()
@@ -391,7 +406,7 @@
     if ($('#hsAgeGate')) return
     const el = document.createElement('div'); el.id = 'hsAgeGate'; el.className = 'hs-ob-wrap'
     el.innerHTML = `<form class="hs-ob hs-agegate" role="dialog" aria-modal="true" aria-labelledby="hsAgeH" data-hs2form="age">
-      <div class="hs-ob-top"><span class="hs-ob-brand">hellosame<em>.</em></span><span></span><button type="button" class="hs-textlink" data-k="logout">Sign out</button></div>
+      <div class="hs-ob-top"><span class="hs-ob-brand brand">${window.HS_MARK || ''}<span>hello<em>same</em></span></span><span></span><button type="button" class="hs-textlink" data-k="logout">Sign out</button></div>
       <h1 id="hsAgeH">When were you born?</h1>
       <p class="hs-ob-sub">hellosame keeps under-18s and adults in separate spaces, and one-to-one video with strangers is for adults only. Your date of birth is never shown to anyone, and you can only set it once.</p>
       <div class="form-field"><label for="hsAgeDob">Date of birth</label><input id="hsAgeDob" name="dob" type="date" class="setting-field" required autocomplete="bday" max="${new Date().toISOString().slice(0, 10)}"></div>

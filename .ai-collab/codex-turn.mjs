@@ -47,6 +47,8 @@ function runCodex(s, prompt) {
   return new Promise((resolve, reject) => {
     const out = `${DIR}/.last-codex.txt`; rmSync(out, { force: true })
     const common = ['--dangerously-bypass-approvals-and-sandbox', '--skip-git-repo-check', '--json', '-o', out]
+    // CODEX_IMAGES=a.jpg,b.jpg lets Codex SEE screenshots (design reviews), not just read code
+    for (const f of (process.env.CODEX_IMAGES || '').split(',').filter(Boolean)) common.push('-i', f)
     const args = s.codexSession ? ['exec', 'resume', ...common, s.codexSession, '-'] : ['exec', ...common, '-']
     const p = spawn('codex', args, { env: cleanEnv(), stdio: ['pipe', 'pipe', 'pipe'] })
     let raw = '', id = s.codexSession

@@ -21,11 +21,12 @@ async function person(handle, name, interests) {
   await page.waitForSelector('#hsOnboard')
   if (handle === 'mira') { // walk through the setup for real, with screenshots
     await shot(page, '19a-setup-interests')
-    for (const t of ['Photography', 'Music', 'Cooking']) await page.click(`[data-hs2="ob-int"][data-t="${t}"]`)
-    await page.fill('#obAdd', 'Film photography'); await page.press('#obAdd', 'Enter'); await shot(page, '19b-setup-interests-picked')
+    await page.fill('#obBio', 'I shoot 35mm on long walks and cook too much on Sundays.')
+    for (const t of ['Film photography', 'Jazz', 'Music']) { await page.fill('#obAdd', t); await page.press('#obAdd', 'Enter') }
+    await shot(page, '19b-setup-interests-picked')
     await page.click('[data-hs2="ob-next"]'); await page.selectOption('#obCountry', 'GB'); await page.fill('#obCity', 'Leeds'); await shot(page, '19c-setup-location')
     await page.click('[data-hs2="ob-next"]'); await page.click('[data-hs2="ob-cam"]'); await page.waitForFunction(() => document.querySelector('#obVideo')?.videoWidth > 0); await shot(page, '19d-setup-camera')
-    await page.click('[data-hs2="ob-snap"]'); await page.fill('#obBio', 'I shoot 35mm on long walks.'); await shot(page, '19e-setup-photo')
+    await page.click('[data-hs2="ob-snap"]'); await shot(page, '19e-setup-photo')
     await page.click('[data-hs2="ob-next"]'); await page.waitForSelector('#hsOnboard', { state: 'detached' })
   } else {
     page.once('dialog', d => d.accept()); await page.click('[data-hs2="ob-skip"]'); await page.waitForSelector('#hsOnboard', { state: 'detached' })

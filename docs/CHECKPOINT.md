@@ -96,6 +96,25 @@ Built (v15): Moderation page (route #admin, sidebar link only for KINDRED_ADMINS
 - ChatGPT reviewed M2 (.ai-collab/illusions-review-m2.md): 2 points accepted + fixed (per-person NDCG, tie-breaking), 1 disproved with a test (PPR equals power iteration).
 - Directive docs: docs/PROJECT_VISION, CURRENT_ARCHITECTURE, PRODUCT_GAPS, RECOMMENDATION_ENGINE, DESIGN_SYSTEM, DEVELOPMENT_ROADMAP, ARCHITECTURE_DECISIONS, QA_REPORT.
 
+## v19 (2026-12-22): Resonance (meaning, not keywords) + the hellosame look
+**Resonance** (docs/RESONANCE_DESIGN.md; layers ON TOP of the v18 lattice, nothing replaced):
+- A small text-meaning model (all-MiniLM-L6-v2, q8) runs on our own server in a worker thread (server/meaning.js, meaning-worker.js). No user text leaves the server. Off with `MEANING=off`.
+- Reads only published, public things: bio sentences, listed interests, public posts, public rooms/events/communities. Never messages or calls. Teens' words never reach adults (age separation runs first).
+- Each person becomes 1-5 "sides" (clusters of what they wrote), so someone who bakes AND plays football isn't blurred into an average. People see and can mute their own sides (Settings > Discovery).
+- Reasons quote real things on both sides ("Their post "..." <-> your "...""). Calibrated thresholds, measured on real data; one-word interests need a much higher bar before a connection is claimed (measured: Gym vs a night field-recording post 0.27 = noise).
+- Posts: "More like this" + "People into this" by meaning.
+- Weights tuned on REAL public data (Stack Exchange crafts + musicfans, time-split): NDCG@10 0.163 vs 0.118 for the lattice alone; beyond the most-connected 5%: 0.099 vs 0.054.
+- Model bake-off: MiniLM kept. bge-small / gte-small rate sentence similarity better (STS 0.856 vs 0.821) but scored ~0 on people because the calibration was measured for MiniLM; a fair comparison needs per-model calibration (open). mpnet run died (memory).
+- Fixed: the meaning reader and lattice rebuild used a reset-on-every-change debounce that never fired on a busy site.
+- Known open: tests/meaning.test.mjs 3 checks fail on short casual sentences (MiniLM limit). Not in `npm test` yet.
+
+**Design** (docs/DESIGN_SYSTEM.md "the meaning scale"; public/look.css = the identity layer):
+- Identity: the "same" mark (two circles, the overlap lit), hellosame coral #ff8a6b as default accent (people can still pick theirs), Fraunces + Figtree self-hosted (OFL, no font CDN).
+- Size follows meaning: person > why you'd connect > the thing > actions > context > chrome. The "why" is readable everywhere; calls open with it; speaker view in rooms; Talk-to-someone tile on Home; quieter profile actions; one-line composer; zero counts hidden; events show who's going.
+- Sign-in explains what hellosame is (true statements only). Setup starts with "What could you talk about for hours?" in your own words, no preset category list; suggestions only from what real people here wrote; broad words ("Music") get a "which one?" nudge.
+- Phone + desktop audit of 12 pages: 0 sideways overflow, 0 unlabeled controls, 0 targets under 24px.
+- Tests: recs, lattice, safety, api, live, ui all pass; video + discovery (real Chromium) 73 checks pass.
+
 ## AI collaboration (.ai-collab/)
 Owner directive: .ai-collab/DIRECTIVE.md (THE HUMAN CONNECTION PROJECT) + .ai-collab/vision.md. Codex (ChatGPT) runs via .ai-collab/codex-turn.mjs (unsandboxed, git credentials stripped, own branch ai-collab/*). Audits: .ai-collab/claude-findings.md, .ai-collab/illusions-findings.md. Honest note: in v17 Codex agreed the plan and reviewed, but made no code changes in 3 turns (it stopped each time without editing); Claude built and tested v17.
 

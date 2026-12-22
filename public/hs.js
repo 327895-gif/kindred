@@ -126,7 +126,11 @@
 
   // ======================= EXPLORE =======================
   const host = u => { try { return new URL(u).hostname.replace(/^www\./, '') } catch { return u } }
+  // the server fills an empty title with the start of the body: never show those words twice
+  const realTitle = p => p.title && !String(p.body || '').startsWith(String(p.title).replace(/\u2026$/, '')) ? p.title : ''
+  window.hsRealTitle = realTitle
   function masonryCard(p) {
+    p = { ...p, title: realTitle(p) }
     const liked = state.likes.includes(p.id), saved = state.saved.includes(p.id)
     const who = p.authorName || personById(p.author)?.name || p.author
     let media = ''
@@ -140,12 +144,12 @@
     return `<article class="post-card hs-post">${media}<div class="hs-post-body">${exploreTab === 'for-you' && route === 'explore' ? whyLine(recOf('posts', p.id)) : ''}
       <button class="hs-post-author" data-person="${esc(p.author)}"><img src="${img('avatar:' + p.author, who)}" alt=""><span><strong>${esc(who)}</strong><small>${esc(p.time)}${comm ? ' · in ' + esc(comm.name) : ''}</small></span></button>
       ${copy}${link}
-      <div class="post-actions"><button class="${liked ? 'selected' : ''}" data-like="${esc(p.id)}"><svg class="ico"><use href="#i-heart"/></svg>${p.likes + (liked ? 1 : 0)}</button><button data-post="${esc(p.id)}"><svg class="ico"><use href="#i-comment"/></svg>${p.comments || 0}</button><button class="${saved ? 'selected' : ''}" data-save="${esc(p.id)}"><svg class="ico"><use href="#i-bookmark"/></svg>${saved ? 'Saved' : 'Save'}</button><button data-share="${esc(p.id)}"><svg class="ico"><use href="#i-share"/></svg>Share</button><span class="hs-post-kind">${kind}</span></div>
+      <div class="post-actions"><button class="${liked ? 'selected' : ''}" data-like="${esc(p.id)}" aria-label="Like"><svg class="ico"><use href="#i-heart"/></svg>${p.likes + (liked ? 1 : 0) || ''}</button><button data-post="${esc(p.id)}" aria-label="Comments"><svg class="ico"><use href="#i-comment"/></svg>${p.comments || ''}</button><button class="${saved ? 'selected' : ''}" data-save="${esc(p.id)}"><svg class="ico"><use href="#i-bookmark"/></svg>${saved ? 'Saved' : 'Save'}</button><button data-share="${esc(p.id)}"><svg class="ico"><use href="#i-share"/></svg>Share</button><span class="hs-post-kind">${kind}</span></div>
     </div></article>`
   }
   window.hsPostCard = masonryCard
   let draft = { title: '', body: '', link: '', media: null, mediaType: '' }
-  const composer = () => `<form class="hs-composer" data-hs="compose"><img src="${img('avatar:' + me().id, me().name)}" alt=""><div>
+  const composer = () => `<form class="hs-composer ${draft.title || draft.body || draft.link || draft.media ? 'open' : ''}" data-hs="compose"><img src="${img('avatar:' + me().id, me().name)}" alt=""><div>
     <input name="title" placeholder="Title (optional)" maxlength="120" value="${esc(draft.title)}" autocomplete="off">
     <textarea name="body" placeholder="Share something you made, found, or keep thinking about…" maxlength="5000">${esc(draft.body)}</textarea>
     <div class="hs-compose-preview" id="hsComposePreview">${draft.media ? (draft.mediaType.startsWith('video') ? `<video src="${draft.media}" muted controls></video>` : `<img src="${draft.media}" alt="">`) + '<br><button type="button" class="button small" data-hs="compose-clear">Remove</button>' : ''}</div>
@@ -191,10 +195,10 @@
   window.hsDownscale = downscale
 
   // ======================= PROFILE + PERSON =======================
-  function profileShell({ p, accent, actions, stats, aside, main, live }) {
+  function profileShell({ p, accent, actions, stats, aside, main, live, why }) {
     return `<div class="page active hs-profile" style="--pa:${esc(accent || 'var(--accent)')}">
       <div class="hs-cover"><img src="${img('banner:' + p.id)}" alt=""></div>
-      <div class="hs-phead"><img src="${img('avatar:' + p.id, p.name)}" alt=""><div class="hs-phead-main">${live ? '<span class="hs-live-badge"><i></i>Live now</span>' : ''}<h1>${esc(p.name)}</h1><p class="handle">@${esc(String(p.handle || p.id).replace('@', ''))}${placeText(p) ? ` · ${placeLine(p)}` : ''}</p></div>${actions}</div>
+      <div class="hs-phead"><img src="${img('avatar:' + p.id, p.name)}" alt=""><div class="hs-phead-main">${live ? '<span class="hs-live-badge"><i></i>Live now</span>' : ''}<h1>${esc(p.name)}</h1><p class="handle">@${esc(String(p.handle || p.id).replace('@', ''))}${placeText(p) ? ` · ${placeLine(p)}` : ''}</p>${why ? `<p class="hs-phead-why">${esc(why)}</p>` : ''}</div>${actions}</div>
       <div class="hs-pstats">${stats}</div>
       <div class="hs-pgrid"><aside>${aside}</aside><div>${main}</div></div></div>${footer()}`
   }
@@ -223,13 +227,15 @@
     else if (tab === 'communities') { const rel = groups.filter(c => (p.communityIds || []).includes(c.id)); main += `<div class="community-grid">${rel.map(communityCard).join('') || '<p class="notice">No public communities are listed here yet.</p>'}</div>` }
     else { const posts = basePosts.filter(x => x.author === p.id); main += posts.length ? `<div class="hs-masonry">${posts.map(masonryCard).join('')}</div>` : '<p class="notice">No posts yet.</p>' }
     const actions = isMe ? '<div class="hs-pactions"><button class="button primary" data-go="edit-profile">Edit profile</button></div>' :
-      `<div class="detail-side">${livePerson ? (L().pendingOut === livePerson.id ? '<button class="button primary" disabled>Requested…</button>' : `<button class="button primary" data-live="meet" data-id="${esc(livePerson.id)}">Meet now</button>`) : ''}<button class="button ${following ? '' : 'primary'}" data-action="follow-person" data-id="${esc(p.id)}">${following ? 'Following' : 'Follow'}</button><button class="button" data-action="request-person" data-id="${esc(p.id)}" ${requested ? 'disabled' : ''}>${requested ? 'Request sent' : 'Request a conversation'}</button><button class="button" data-action="message-person" data-id="${esc(p.id)}">Message</button><button class="button subtle" data-action="report-person" data-id="${esc(p.id)}">Report</button><button class="button subtle k-danger" data-k="block" data-id="${esc(p.id)}">Block</button></div>`
+      // meaning scale tier 4: ONE primary action (Meet now if they're live, otherwise Follow); safety actions stay available but quiet
+      `<div class="detail-side hs-pactions">${livePerson ? (L().pendingOut === livePerson.id ? '<button class="button primary" disabled>Requested…</button>' : `<button class="button primary" data-live="meet" data-id="${esc(livePerson.id)}">Meet now</button>`) : ''}<button class="button ${following || livePerson ? '' : 'primary'}" data-action="follow-person" data-id="${esc(p.id)}">${following ? 'Following' : 'Follow'}</button><button class="button" data-action="message-person" data-id="${esc(p.id)}">Message</button>${livePerson ? '' : `<button class="button" data-action="request-person" data-id="${esc(p.id)}" ${requested ? 'disabled' : ''}>${requested ? 'Request sent' : 'Request a conversation'}</button>`}<span class="hs-quiet-acts"><button class="hs-textlink" data-action="report-person" data-id="${esc(p.id)}">Report</button><button class="hs-textlink k-danger" data-k="block" data-id="${esc(p.id)}">Block</button></span></div>`
     const pr = isMe ? null : recOf('people', p.id)
-    const aside = (pr && pr.why.length && state.settings.showMatchReasons !== false ? `<div class="hs-pcard hs-whycard"><h3>Why you might click</h3><ul>${pr.why.map(w => `<li>${esc(w)}</li>`).join('')}</ul></div>` : '') + `<div class="hs-pcard"><h3>About</h3><p>${esc(p.about || '') || '<span style="color:var(--muted)">No bio yet.</span>'}</p></div>
+    const aside = (pr && pr.why.length && state.settings.showMatchReasons !== false ? `<div class="hs-pcard hs-whycard"><h3>Why you two might get on</h3><ul>${pr.why.map(w => `<li>${esc(w)}</li>`).join('')}</ul></div>` : '') + `<div class="hs-pcard"><h3>About</h3><p>${esc(p.about || '') || '<span style="color:var(--muted)">No bio yet.</span>'}</p></div>
       <div class="hs-pcard"><h3>Interests</h3><div class="hs-tags">${tags(p.interests, mineSet) || '<span style="color:var(--muted)">None listed.</span>'}</div>${p.overlap ? `<p style="margin-top:12px;font-size:15px">In common: ${esc(p.overlap)}</p>` : ''}</div>`
     const nPosts = basePosts.filter(x => x.author === p.id).length
     const stats = `<span><b>${p.interests.length}</b>interests</span><span><b>${(p.communityIds || []).length}</b>${(p.communityIds || []).length === 1 ? 'community' : 'communities'}</span><span><b>${nPosts}</b>${nPosts === 1 ? 'post' : 'posts'}</span>`
-    return `<div class="breadcrumb" style="margin-top:14px"><button data-go="home">Home</button> / <span>${esc(p.name)}</span></div>` + profileShell({ p, accent: p.accent, live: !!livePerson, actions, stats, aside, main })
+    const why = pr && state.settings.showMatchReasons !== false ? (pr.why || []).find(w => !/^New to hellosame$/.test(w)) : ''
+    return `<div class="breadcrumb" style="margin-top:14px"><button data-go="home">Home</button> / <span>${esc(p.name)}</span></div>` + profileShell({ p, accent: p.accent, live: !!livePerson, actions, stats, aside, main, why })
   }
 
   // ======================= ROOMS: create / edit, detail =======================
@@ -489,4 +495,14 @@
   // shared with public/hs2.js
   window.HSU = { whyLine, recOf, L, me, img, personById, plural, tags, placeLine, placeText, placeChips, flag, countryName, COUNTRIES, norm, cityOptions, masonryCard, downscale, ICON, myPlace, getPlace: () => place }
   if (K.ready) render()
+})()
+;(function () { // Explore composer: one quiet line until you start writing (meaning scale: discovery leads, creating is one tap away)
+  document.addEventListener('focusin', e => { const f = e.target.closest && e.target.closest('.hs-composer'); if (f) f.classList.add('open') })
+})()
+window.HS_MARK = `<svg class="hs-mark" viewBox="0 0 34 24" aria-hidden="true"><defs><clipPath id="hsMarkB"><circle cx="12" cy="12" r="10"/></clipPath></defs><circle class="lit" cx="22" cy="12" r="10" clip-path="url(#hsMarkB)"/><circle cx="12" cy="12" r="10" fill="none" stroke="currentColor" stroke-width="2.2"/><circle cx="22" cy="12" r="10" fill="none" stroke="currentColor" stroke-width="2.2"/></svg>`
+;(function () { // the hellosame mark: two people, the overlap lit (public/look.css)
+  const b = document.querySelector('.brand'); if (!b || b.querySelector('.hs-mark')) return
+  b.setAttribute('aria-label', 'hellosame')
+  b.innerHTML = `<svg class="hs-mark" viewBox="0 0 34 24" aria-hidden="true"><defs><clipPath id="hsMarkA"><circle cx="12" cy="12" r="10"/></clipPath></defs>
+    <circle class="lit" cx="22" cy="12" r="10" clip-path="url(#hsMarkA)"/><circle cx="12" cy="12" r="10" fill="none" stroke="currentColor" stroke-width="2.2"/><circle cx="22" cy="12" r="10" fill="none" stroke="currentColor" stroke-width="2.2"/></svg><span>hello<em>same</em></span>`
 })()

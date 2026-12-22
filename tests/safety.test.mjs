@@ -46,7 +46,7 @@ try {
   for (const h of Object.keys(U)) ok((await U[h].api('POST', '/api/signup', { handle: h, name: h.toUpperCase(), password: 'password123', dob: DOB[h], interests: INT[h] })).s === 200, 'signup ' + h)
 
   // "old" is an account from before age safety: wipe its date of birth the way the migration leaves it
-  const { DatabaseSync } = await import('node:sqlite'); const raw = new DatabaseSync(path.join(dir, 'kindred.db')); raw.prepare("UPDATE users SET dob='' WHERE id='old'").run(); raw.close()
+  const { DatabaseSync } = await import('node:sqlite'); const raw = new DatabaseSync(path.join(dir, 'kindred.db'), { timeout: 5000 }); raw.prepare("UPDATE users SET dob='' WHERE id='old'").run(); raw.close()
 
   const boot = async h => (await U[h].api('GET', '/api/bootstrap')).j
   const B = {}; for (const h of Object.keys(U)) B[h] = await boot(h)
@@ -81,7 +81,7 @@ try {
   ok((await U.ada.api('POST', `/api/communities/${tcom}/join`)).s === 404 && (await U.tom.api('POST', `/api/communities/${acom}/join`)).s === 404, 'nobody can join a community from the other age group')
   ok(!(await boot('abe')).groups.some(g => g.id === tcom) && (await boot('tom')).groups.some(g => g.id === tcom), 'communities are listed only inside their age group')
   ok((await U.old.api('POST', '/api/communities', { name: 'X', description: 'Y' })).s === 403, 'no date of birth: cannot create a community')
-  { const { DatabaseSync } = await import('node:sqlite'); const db2 = new DatabaseSync(path.join(dir, 'kindred.db')); db2.prepare("INSERT INTO community_members VALUES(?,?,'member','member',?)").run(acom, 'tom', Date.now()); db2.close() }
+  { const { DatabaseSync } = await import('node:sqlite'); const db2 = new DatabaseSync(path.join(dir, 'kindred.db'), { timeout: 5000 }); db2.prepare("INSERT INTO community_members VALUES(?,?,'member','member',?)").run(acom, 'tom', Date.now()); db2.close() }
   ok((await U.tom.api('POST', `/api/communities/${acom}/messages`, { text: 'hi' })).s === 404, 'a teen left over in an adult community from before age checks cannot post in its chat')
 
   // events: no in-person for teens

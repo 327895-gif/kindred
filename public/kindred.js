@@ -72,7 +72,7 @@
   // ---------- pour server data into the prototype's globals ----------
   let signalsTimer = null
   function apply(d) {
-    K.me = d.profile; state.interestModel = d.interestModel; K.recs = d.recs || { people: {}, rooms: {}, posts: {}, events: {} }; K.commentIds = d.commentIds || {}; K.unread = d.unread || 0
+    K.me = d.profile; state.interestModel = d.interestModel; state.meaning = d.meaning || { on: false, ready: false, sides: [] }; K.recs = d.recs || { people: {}, rooms: {}, posts: {}, events: {} }; K.commentIds = d.commentIds || {}; K.unread = d.unread || 0
     fill(people, d.people); fill(groups, d.groups); fill(basePosts, d.basePosts); fill(openRooms, d.rooms)
     fill(events, d.events.map(e => ({ ...e, date: e.startsAt ? new Date(e.startsAt).toLocaleString([], { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : e.date })))
     setObj(seededComments, d.comments); setObj(seededReplies, d.replies); setObj(eventAttendeeSeed, d.eventAttendees)
@@ -132,8 +132,12 @@
     document.getElementById('authWrap')?.remove()
     const w = document.createElement('div'); w.id = 'authWrap'
     const signup = mode === 'signup'
-    w.innerHTML = `<form id="authBox" data-kform="auth" autocomplete="on">
-      <h1>${signup ? 'Create your account' : 'Welcome back'}</h1>
+    // the welcome side: what hellosame is, in true statements (no invented numbers or people)
+    w.innerHTML = `<aside class="hs-welcome" aria-hidden="true"><svg class="hs-welcome-mark" viewBox="0 0 34 24"><defs><clipPath id="hsMarkW"><circle cx="12" cy="12" r="10"/></clipPath></defs><circle class="lit" cx="22" cy="12" r="10" clip-path="url(#hsMarkW)"/><circle cx="12" cy="12" r="10" fill="none" stroke="currentColor" stroke-width="1.4"/><circle cx="22" cy="12" r="10" fill="none" stroke="currentColor" stroke-width="1.4"/></svg>
+      <h2>Meet people who get <em>the thing you love.</em></h2>
+      <ul><li><b>Talk face to face</b>, one-to-one or in small rooms, with people who share what you're into.</li><li><b>See why</b> you'd get on before you say hello. Never a made-up match score.</li><li><b>Your messages and calls stay yours.</b> They are never read to profile you.</li></ul></aside>
+      <form id="authBox" data-kform="auth" autocomplete="on">
+      <div class="brand hs-auth-brand">${window.HS_MARK || ''}<span>hello<em>same</em></span></div><h1>${signup ? 'Create your account' : 'Welcome back'}</h1>
       <p class="sub">${signup ? 'Pick a handle people can find you by. Your password is stored hashed and never shown to anyone.' : 'Sign in to find people, communities and things worth discovering.'}</p>
       <div class="form-field"><label>Handle</label><input class="setting-field" name="handle" required minlength="3" maxlength="24" autocomplete="username" placeholder="letters, numbers, . _ -"></div>
       ${signup ? '<div class="form-field"><label>Display name</label><input class="setting-field" name="name" maxlength="40" placeholder="What people see"></div>' : ''}
@@ -369,7 +373,7 @@
     if (route === 'person-detail') {
       const side = v.querySelector('.detail-side'); if (side && params.id) {
         if (params.id === K.me.id) side.querySelectorAll('[data-action="follow-person"],[data-action="request-person"],[data-action="message-person"],[data-action="report-person"]').forEach(x => x.remove())
-        else side.insertAdjacentHTML('beforeend', `<button class="button subtle" data-k="block" data-id="${esc(params.id)}">Block</button>`)
+        else if (!side.querySelector('[data-k="block"]')) side.insertAdjacentHTML('beforeend', `<button class="button subtle" data-k="block" data-id="${esc(params.id)}">Block</button>`) // hs.js already has one: never two
       }
     }
     if (route === 'community-detail') {

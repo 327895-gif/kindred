@@ -548,3 +548,78 @@ body.hs-noscroll{overflow:hidden}
 .hs-inf-lvl{font-size:12px;text-transform:uppercase;letter-spacing:.06em;padding:2px 8px;border-radius:999px;border:1px solid var(--line);color:var(--muted)}
 .hs-inf-lvl.clearly{color:#fff;border-color:color-mix(in srgb,var(--accent) 60%,transparent)}
 .hs-inf-act{display:flex;gap:8px}
+
+/* ---------- v19 Resonance ---------- */
+.hs-ml{display:flex;flex-direction:column;gap:2px;background:none;border:0;border-top:1px solid var(--line);padding:10px 0;color:inherit;text-align:left;cursor:pointer}
+.hs-ml:first-of-type{border-top:0}.hs-ml b{font-weight:600}.hs-ml small{color:var(--muted)}
+.hs-sides{list-style:none;margin:10px 0 0;padding:0;display:flex;flex-direction:column;gap:10px}
+.hs-sides>li{display:flex;justify-content:space-between;align-items:flex-start;gap:14px;padding:14px;border:1px solid var(--line);border-radius:14px;flex-wrap:wrap}
+.hs-sides>li>div{flex:1;min-width:220px}.hs-sides>li b{display:block}.hs-sides>li small{color:var(--muted)}
+.hs-sides>li.muted{opacity:.6}
+.hs-sides ul{list-style:none;margin:8px 0 0;padding:0;display:flex;flex-direction:column;gap:4px;font-size:14px;color:var(--muted)}
+.hs-sides .hs-inf-lvl{margin-right:6px}
+
+/* ---------- v19 design pass: the meaning scale (docs/DESIGN_SYSTEM.md) ---------- */
+:root{--t-person:40px;--t-page:32px;--t-card:20px;--t-why:16px;--t-body:16px;--t-meta:13px}
+/* tier 2, everywhere: the reason you'd connect is near-white and readable, not a tiny tint */
+.hs-why{font-size:var(--t-why);color:#f1edff;font-weight:500}
+.hs-why::before{color:var(--pa,var(--accent));font-size:13px}
+/* call: the other person is tier 1; their reason is the opening line */
+.hs-top-who b{font-size:22px;letter-spacing:-.01em}
+.hs-top-who small.hs-top-why{color:#efe9ff;font-size:15px}
+.hs-top-who small.hs-top-why::before{content:'\2726  ';color:var(--t)}
+.hs-pip{width:18%;min-width:140px}
+.hs-ice{position:absolute;left:50%;top:22px;transform:translateX(-50%);max-width:min(80%,640px);text-align:center;background:#0b0b0dcc;backdrop-filter:blur(6px);border:1px solid color-mix(in srgb,var(--t) 55%,transparent);border-radius:18px;padding:14px 22px;transition:opacity .6s,transform .6s}
+.hs-ice b{display:block;font-size:24px;line-height:1.25;font-weight:600}
+.hs-ice span{display:block;margin-top:4px;color:#cfc9dc;font-size:15px}
+.hs-ice.gone{opacity:0;transform:translate(-50%,-12px);pointer-events:none}
+@media(prefers-reduced-motion:reduce){.hs-ice{transition:none}}
+/* rooms: whoever is speaking is the biggest tile (speaker view) and is outlined */
+.hs-grid .tile{transition:outline-color .2s}
+.hs-grid .tile.speaking{outline:3px solid var(--t);outline-offset:2px}
+.hs-grid.hs-speaker{grid-auto-flow:dense}
+.hs-grid.hs-speaker .tile.speaking{grid-column:span 2;grid-row:span 2}
+#roomWho{font-size:15px;color:#ddd}
+/* Home: live people are tier 1 (cards 300-380px); "Talk to someone" fills a short row instead of empty space */
+.hs-people{grid-template-columns:repeat(auto-fill,minmax(min(100%,320px),1fr))}
+.hs-person h3{font-size:26px}
+.hs-talk{justify-content:center;background:radial-gradient(120% 90% at 100% 0%,color-mix(in srgb,var(--accent) 26%,#1a1a1c),#151517 70%);border-color:color-mix(in srgb,var(--accent) 35%,transparent)}
+.hs-talk.wide{grid-column:span 2}
+.hs-talk-in{padding:34px 32px;display:flex;flex-direction:column;gap:14px;max-width:560px}
+.hs-talk h3{font:400 clamp(30px,3vw,40px)/1.05 var(--display);margin:0}
+.hs-talk p{margin:0;font-size:17px;line-height:1.5;color:#e2ddea}
+.hs-talk-act{display:flex;gap:10px;flex-wrap:wrap;margin-top:6px}
+.hs-talk-act .button{min-height:46px;padding-inline:22px;font-size:16px}
+@media(max-width:720px){.hs-talk.wide{grid-column:auto}.hs-talk-in{padding:26px 22px}}
+/* chrome is tier 6: filters are quiet until chosen */
+.top-chipbar .chip:not(.active),.hs-placebar .chip:not(.active){background:transparent;border-color:#ffffff1c;color:#cfcbc6}
+/* profile: the person is tier 1, the banner is decoration (2/3 of its old height) */
+.hs-cover{height:210px}
+.hs-phead h1{font-size:var(--t-person)}
+.hs-phead-why{margin:8px 0 0;font-size:17px;color:#f1edff;font-weight:500}
+.hs-phead-why::before{content:'\2726  ';color:var(--pa,var(--accent))}
+.hs-pactions{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+.hs-quiet-acts{display:inline-flex;gap:14px;margin-left:8px}
+.hs-quiet-acts .hs-textlink{font-size:14px;color:var(--muted)}
+.hs-quiet-acts .k-danger{color:#e48a8c}
+@media(max-width:900px){.hs-cover{height:150px}}
+/* Explore: the composer is one line until used */
+.hs-composer:not(.open) input[name=title],.hs-composer:not(.open) .hs-compose-bar,.hs-composer:not(.open) .hs-compose-preview{display:none}
+.hs-composer:not(.open) textarea{min-height:0;height:44px;resize:none;padding-top:11px}
+.hs-composer:not(.open){padding-block:10px;align-items:center}
+.hs-going{display:flex;align-items:center;gap:0;margin-top:10px}
+.hs-going button{border:0;padding:0;background:none;margin-left:-8px;border-radius:50%}
+.hs-going button:first-child{margin-left:0}
+.hs-going img{width:34px;height:34px;border-radius:50%;object-fit:cover;border:3px solid #18171a;display:block}
+.hs-going span{margin-left:10px;font-size:14px;color:#d9d4ce}
+/* touch: every control reaches the 24px minimum (WCAG 2.2 2.5.8); main actions 40px+ */
+.button{min-height:40px}
+.chip{min-height:36px}
+.hs-textlink{min-height:24px;display:inline-flex;align-items:center}
+.post-actions button{min-height:32px}
+.breadcrumb button{min-height:24px}
+.site-footer button,footer button,.footer button{min-height:24px;padding-block:2px}
+input[type=checkbox],input[type=radio]{width:24px;height:24px;min-width:24px;accent-color:var(--accent);margin:1px}
+input[type=range]{height:24px;accent-color:var(--accent)}
+.sidebar button,.side-nav button,aside button{min-height:24px}
+.people-grid .person-card button,.person-card .button{min-height:36px}

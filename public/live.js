@@ -322,17 +322,20 @@
     closeStudio(true); S.queue = []; S.pendingOut = null
     S.call = { pc: null, partner: p, pending: [], chat: [], started: 0, unread: 0, panel: null, random: !!extra?.random, shared: extra?.shared || [], mode: extra?.mode || 'anyone' }
     S.lastPartner = p.name
-    const sub = S.call.random ? 'Random match' + (S.call.shared.length ? ' · You both like ' + S.call.shared.join(', ') : '') : (p.headline || 'One-to-one conversation')
+    // meaning scale, tier 2: the reason you two are talking is the call's opening line (icebreaker), not their bio
+    const why = S.call.random ? (S.call.shared.length ? 'You both like ' + S.call.shared.join(', ') : '') : ((K.recs?.people?.[p.userId]?.why || []).find(w => !/^New to hellosame$/.test(w)) || '')
+    const sub = (S.call.random ? 'Random match' + (why ? ' \u00b7 ' : '') : '') + (why || (S.call.random ? '' : p.headline || 'One-to-one conversation'))
     renderDock()
     $id('liveOverlay')?.remove()
     const o = document.createElement('div'); o.id = 'liveOverlay'; o.className = 'hs-call'
-    o.innerHTML = `<header class="hs-top"><img src="${esc(avatarOf(p.userId, p.name, p.avatarUrl))}" alt=""><div class="hs-top-who"><b>${esc(p.name)}</b><small>${esc(sub)}</small></div><span class="hs-timer" id="hsTimer">00:00</span><div class="hs-sp"></div>
+    o.innerHTML = `<header class="hs-top"><img src="${esc(avatarOf(p.userId, p.name, p.avatarUrl))}" alt=""><div class="hs-top-who"><b>${esc(p.name)}</b><small class="${why ? 'hs-top-why' : ''}">${esc(sub)}</small></div><span class="hs-timer" id="hsTimer">00:00</span><div class="hs-sp"></div>
       <button class="button small" data-live="call-panel" data-panel="profile">View profile</button><button class="button small subtle" data-live="call-report">Report</button></header><div id="hsBanner"></div>
-      <div class="hs-main"><div class="hs-stage-wrap"><div class="hs-stage" id="hsStage"><video id="remoteVideo" autoplay playsinline></video><div class="hs-wait" id="liveWait">Connecting to ${esc(p.name)}…</div>
+      <div class="hs-main"><div class="hs-stage-wrap"><div class="hs-stage" id="hsStage"><video id="remoteVideo" autoplay playsinline></video><div class="hs-wait" id="liveWait">Connecting to ${esc(p.name)}…</div>${why ? `<div class="hs-ice" id="hsIce"><b>${esc(why)}</b><span>A good place to start.</span></div>` : ''}
         <div class="hs-pip"><video id="localVideo" class="self" autoplay playsinline muted></video><div class="hs-camoff hs-camoff-self" ${S.camOn ? 'hidden' : ''}>Camera off</div></div></div></div>
         <aside class="hs-side" id="hsSide" hidden></aside></div>
       <footer class="hs-ctrls" id="hsCtrls"></footer>`
     document.body.appendChild(o); document.body.classList.add('hs-noscroll')
+    if (why) setTimeout(() => $id("hsIce")?.classList.add("gone"), 20000) // the reason stays in the header afterwards
     drawCallCtrls(); attachSelf()
     const rv = $id('remoteVideo')
     const fit = () => rv.classList.toggle('portrait', rv.videoHeight > rv.videoWidth)
@@ -476,21 +479,49 @@
     const box = $id('roomTiles'); if (!box || $id('tile-' + id)) return
     const t = document.createElement('div'); t.className = 'tile'; t.id = 'tile-' + id
     t.innerHTML = `<video autoplay playsinline ${mine ? 'muted class="self"' : ''}></video>${mine ? `<div class="hs-camoff hs-camoff-self" ${S.camOn ? 'hidden' : ''}>Camera off</div>` : ''}<span class="hs-tile-name">${esc(name)}${host ? ' · Host' : ''}</span>`
-    box.appendChild(t); if (mine) attachSelf(); layoutGrid()
+    box.appendChild(t); if (mine) { attachSelf(); watchLevel(id, S.stream) } layoutGrid()
   }
   function layoutGrid() {
     const wrap = $id('hsGridWrap'), grid = $id('roomTiles'); if (!wrap || !grid) return
-    const n = grid.children.length || 1, cols = n <= 1 ? 1 : n <= 4 ? 2 : n <= 9 ? 3 : 4, rows = Math.ceil(n / cols), gap = 12
+    const sp = n0 => n0 >= 3 && grid.querySelector('.tile.speaking') ? 3 : 0 // a speaking tile takes 4 cells instead of 1
+    const n = (grid.children.length || 1) + sp(grid.children.length), cols = n <= 1 ? 1 : n <= 4 ? 2 : n <= 9 ? 3 : 4, rows = Math.ceil(n / cols), gap = 12
+    grid.classList.toggle('hs-speaker', !!sp(grid.children.length))
     const W = wrap.clientWidth - 32, H = wrap.clientHeight - 32
     const w = Math.max(120, Math.floor(Math.min((W - gap * (cols - 1)) / cols, ((H - gap * (rows - 1)) / rows) * 16 / 9)))
     grid.style.gridTemplateColumns = `repeat(${cols}, ${W > 0 ? w + 'px' : '1fr'})`
   }
   window.addEventListener('resize', layoutGrid)
+  // ---- speaker view: whoever is talking gets the biggest tile (meaning scale: the person speaking is tier 1) ----
+  // Local audio level only (WebAudio analyser on streams already playing here). Nothing is recorded or sent anywhere.
+  const levels = new Map(); let speakTimer = null, actx = null
+  function watchLevel(id, stream) {
+    try {
+      if (!stream || !stream.getAudioTracks().length) return
+      actx ||= new (window.AudioContext || window.webkitAudioContext)()
+      const an = actx.createAnalyser(); an.fftSize = 512; actx.createMediaStreamSource(stream).connect(an)
+      levels.set(id, { an, buf: new Uint8Array(an.fftSize), loud: 0 })
+      speakTimer ||= setInterval(pickSpeaker, 300)
+    } catch {}
+  }
+  function pickSpeaker() {
+    if (!S.room) { clearInterval(speakTimer); speakTimer = null; levels.clear(); return }
+    let best = null, bv = 0
+    for (const [id, l] of levels) {
+      if (!$id('tile-' + id)) { levels.delete(id); continue }
+      l.an.getByteTimeDomainData(l.buf); let sum = 0; for (const x of l.buf) sum += (x - 128) ** 2
+      const rms = Math.sqrt(sum / l.buf.length); l.loud = rms > 6 ? Math.min(l.loud + 1, 6) : Math.max(l.loud - 1, 0)
+      if (l.loud >= 2 && rms > bv) { bv = rms; best = id }
+    }
+    const grid = $id('roomTiles'); if (!grid) return
+    const cur = grid.querySelector('.tile.speaking')?.id.slice(5)
+    if (best && best !== cur) { grid.querySelectorAll('.tile.speaking').forEach(t => t.classList.remove('speaking')); $id('tile-' + best)?.classList.add('speaking'); layoutGrid() }
+    else if (!best && cur && (levels.get(cur)?.loud || 0) === 0) { $id('tile-' + cur)?.classList.remove('speaking'); layoutGrid() }
+  }
   function makeRoomPc(peerId) {
     const rec = S.room.peers.get(peerId); if (typeof RTCPeerConnection === 'undefined') return rec
     const p = rec.pc = new RTCPeerConnection(ICE)
     S.stream?.getTracks().forEach(t => p.addTrack(t, S.stream))
-    p.ontrack = e => { const v = document.querySelector('#tile-' + CSS.escape(peerId) + ' video'); if (v) v.srcObject = e.streams[0] }
+    p.ontrack = e => { const v = document.querySelector('#tile-' + CSS.escape(peerId) + ' video'); if (v && v.srcObject !== e.streams[0]) { v.srcObject = e.streams[0]; watchLevel(peerId, e.streams[0]) } }
     p.onicecandidate = e => { if (e.candidate) tx({ type: 'room-signal', to: peerId, data: { candidate: e.candidate } }) }
     return rec
   }
@@ -627,9 +658,14 @@
     if ((state.profile || {}).ageBand === 'teen') return note('Group rooms are where you meet people', 'One-to-one video with people you don\u2019t know is for adults only. Join a room below, or start one for people your age.')
     if (!state.settings.discoverable) return note('Discovery is off', 'Discovery is turned off in Settings, so other people are hidden here and you are not listed.')
     if (!S.wsOpen) return note('Connecting…', 'Connecting to hellosame\u2026')
-    if (!S.livePeople.length) return note('Nobody is live right now', `People appear here when they turn on their camera and go live.${S.live ? ' You are live, so others can find you.' : ' Go live and you could be the first person someone meets today.'}`)
+    // meaning scale: meeting someone is the point, so the way to do it right now is the big thing when the grid is short
+    const talk = (wide, quiet) => S.live || S.random?.waiting ? '' : `<article class="hs-person hs-talk ${wide ? 'wide' : ''}"><div class="hs-talk-in">
+      <span class="hs-kicker on"><i></i>${quiet ? 'Nobody is live right now' : 'Or meet someone at random'}</span><h3>Talk to someone</h3>
+      <p>A random video chat with another adult. Choose anyone, or only people who share one of your interests. Move on whenever you like.</p>
+      <div class="hs-talk-act"><button class="button primary" data-live="random">Start</button><button class="button" data-live="studio">Go live instead</button></div></div></article>`
+    if (!S.livePeople.length) return S.live ? note('Nobody else is live right now', 'You are live, so others can find you.') : `<div class="hs-people">${talk(true, true)}</div>`
     const list = rankedPeople()
     if (!list.length) { const pl = window.hsPlaceLabel ? window.hsPlaceLabel() : ''; return note(pl ? `Nobody live in ${esc(pl)} right now` : 'No matches', pl ? 'Try a wider area, or go live and be the first person here.' : 'Nobody live matches these filters right now.') }
-    return `<div class="hs-people">${list.map(p => window.hsLiveCard ? window.hsLiveCard(p) : `<article class="person-card"><h3>${esc(p.name)}</h3><span>Live now</span><button data-live="meet" data-id="${esc(p.id)}">Meet</button></article>`).join('')}</div>`
+    return `<div class="hs-people">${list.map(p => window.hsLiveCard ? window.hsLiveCard(p) : `<article class="person-card"><h3>${esc(p.name)}</h3><span>Live now</span><button data-live="meet" data-id="${esc(p.id)}">Meet</button></article>`).join('')}${list.length < 3 ? talk(list.length === 1, false) : ''}</div>`
   }
 })()

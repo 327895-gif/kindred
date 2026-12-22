@@ -22,3 +22,13 @@ Also adopted from both: a related-through slot (graph path, no direct overlap) A
 - Eval NDCG per pair (Illusions, MED): ACCEPTED. Now per person, relevant = all of that person's real connections, DCG/IDCG. (Claude also found the old version left a person's other connections competing.)
 - Rerank ties depend on input order (Illusions, LOW): ACCEPTED. Ties broken by id; test reverses the input.
 - Privacy / abuse: Illusions found them clean.
+
+## Milestone 3 decisions (Resonance), 2026-12-21
+Owner: "not fully image driven… we shouldnt just use keywords… the similarities to things is exactly what i want but it needs to be better… so that people get a whole experience going on the website."
+- Text meaning model only (MiniLM); photos later. Illusions said the same thing independently.
+- Reciprocal harmonic mean only when both sides have enough material; otherwise one-sided + v18. (Illusions)
+- No Thompson sampling yet (Illusions: noise at tiny scale). Agreed: fixed weights; log impressions + outcomes so weights can be learned later.
+- Evidence shown = viewer's own item + the other person's currently public item, rechecked at render; never community-only posts. (Illusions)
+- "Still keywords": rejected. The model compares meaning, as shown above with zero shared words. Accepted: vectors never leave the server.
+- Benchmark before wiring in. (Illusions)
+- "Find people into this" by meaning on every post. (Illusions' idea, adopted.) Plus "whole experience": the same meaning layer ranks posts, rooms, events, communities, search and people.

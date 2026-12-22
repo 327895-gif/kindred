@@ -172,6 +172,17 @@ export function scorePerson(ctx, u, opts = {}) {
     const mySig = LAT.signature(me.interests), theirSig = LAT.signature(u.interests)
     let fam = false; for (const x of theirSig) if (x.startsWith('fam:') && mySig.has(x)) { fam = true; break }
     flags = { direct: d.shared.length > 0, related: !d.shared.length && (lat > 0.12 || !!path), lattice: !d.shared.length && !!path, different: !fam && !d.shared.length && (u.interests || []).length > 0, lat: Math.round(lat * 100) / 100 }
+    // ---- v19 Resonance on top (server/meaning.js). Interest-matching part = 0.3 x lattice + 6 x meaning + 10 x shared behaviour:
+    //      the mix that predicted real new connections best on REAL data (scripts/bench-real.mjs; docs/RESONANCE_DESIGN.md).
+    //      Social / place / newness / feedback below are unchanged.
+    const R = ctx.res && ctx.res(u.id)
+    if (R) {
+      s = 0.3 * s + 6 * R.score + 10 * R.beh
+      if (R.line && !d.rare.length) latWhy = R.line
+      if (R.thread >= 0.55 && R.common >= 0.3) flags.different = true // one strong thing in common, otherwise a different world
+      if (R.score >= 0.35 && !d.shared.length) flags.related = true
+      flags.res = Math.round(R.score * 100) / 100
+    }
   }
   const a = me.learn ? 1.5 * tanh(affinityFor(aff, u.interests) / 4) : 0; s += a
   const pw = me.learn ? (aff.p.get(u.id) || 0) : 0; s += 2 * tanh(pw / 3)
@@ -207,6 +218,8 @@ export function scoreRoom(ctx, r, insiders) {
   const alike = insiders.filter(id => id !== me.id && ctx.people.get(id) && interestMatch(me.interests, ctx.people.get(id).interests).total >= 1)
   if (known.length) { s += 0.7 * Math.min(3, known.length); const n = ctx.people.get(known[0])?.name; if (n) why.push(`${n}${known.length > 1 ? ` and ${known.length - 1} more you know` : ''} ${known.length > 1 ? 'are' : 'is'} inside`) }
   if (alike.length) { s += 0.3 * Math.min(4, alike.length); if (why.length < 2) why.push(`${alike.length} ${alike.length === 1 ? 'person' : 'people'} with your interests inside`) }
+  const F = ctx.fit && ctx.fit('r:' + r.id)
+  if (F) { s += 2 * F.fit; if (F.line && why.length < 2) why.push(F.line) }
   if (m.exact.length && why.length < 2) why.push('About ' + listWords(m.exact.slice(0, 2).map(nice)) + ', like you')
   else if (m.close.length && why.length < 2) why.push(`About ${nice(m.close[0][0])}, close to your ${nice(m.close[0][1])}`)
   if (host && me.learn && (aff.p.get(host.id) || 0) >= 1.5 && why.length < 2) why.push(`Hosted by ${host.name}, who you've talked to`)
@@ -221,6 +234,8 @@ export function scorePost(ctx, p) {
   let s = 0.7 * m.total + (me.learn ? 1.5 * tanh(affinityFor(aff, p.interests || []) / 4) : 0)
   if (ctx.follows.has(p.author)) { s += 1; why.push('From someone you follow') }
   else if (me.learn && (aff.p.get(p.author) || 0) >= 1.5) { s += 0.8; why.push('From someone you\u2019ve talked to') }
+  const F = ctx.fit && ctx.fit('p:' + p.id) // v19: what it MEANS vs your sides
+  if (F) { s += 2.5 * F.fit; if (F.line && why.length < 2) why.push(F.line) }
   if (m.exact.length && why.length < 2) why.push('Because you like ' + nice(m.exact[0]))
   else if (m.close.length && why.length < 2) why.push('Because you like ' + nice(m.close[0][1]))
   s += 0.3 * Math.log2(1 + (p.likes || 0) + (p.comments || 0))
@@ -233,6 +248,8 @@ export function scoreEvent(ctx, e, goingIds) {
   const m = interestMatch(me.interests, topics), why = []
   let s = m.total + (me.learn ? 1.2 * tanh(affinityFor(aff, topics) / 4) : 0)
   if (host) s += 0.3 * interestMatch(me.interests, host.interests).total
+  const F = ctx.fit && ctx.fit('e:' + e.id)
+  if (F) { s += 2 * F.fit; if (F.line) why.push(F.line) }
   const friends = goingIds.filter(id => id !== me.id && (ctx.follows.has(id) || (me.learn && (aff.p.get(id) || 0) >= 1.5)))
   if (friends.length) { s += 0.7 * Math.min(3, friends.length); const n = ctx.people.get(friends[0])?.name; if (n) why.push(`${n}${friends.length > 1 ? ` and ${friends.length - 1} more you know` : ''} ${friends.length > 1 ? 'are' : 'is'} going`) }
   if (e.mode === 'in-person') {

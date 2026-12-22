@@ -14,6 +14,8 @@ import { db, DATA_DIR } from './db.js'
 import * as Rec from './recs.js'
 import * as Age from './age.js'
 import * as Lat from './lattice.js'
+import * as Mean from './meaning.js'
+import { fileURLToPath } from 'node:url'
 
 const PORT = process.env.PORT || 3001
 const ADMINS = (process.env.KINDRED_ADMINS || '').split(',').map(s => s.trim().toLowerCase()).filter(Boolean)
@@ -57,7 +59,7 @@ const byUser = new Map()     // userId -> Set(connId)
 const roomPeers = new Map()  // roomId -> Set(connId)
 const send = (c, m) => { if (c && c.ws.readyState === 1) c.ws.send(JSON.stringify(m)) }
 function push(userIds, msg) { for (const id of userIds) for (const cid of byUser.get(id) || []) send(conns.get(cid), msg) }
-const changed = userIds => push(userIds, { type: 'changed' })
+const changed = userIds => { push(userIds, { type: 'changed' }); meaningSoon() }
 const allUsers = () => [...byUser.keys()]
 function notify(userId, kind, title, text, ref) {
   const u = one('SELECT settings FROM users WHERE id=?', userId); if (!u) return
@@ -130,13 +132,122 @@ function rebuildLattice() {
   } catch (e) { console.error('lattice', e) }
 }
 setTimeout(rebuildLattice, 0); setInterval(rebuildLattice, 5 * 60e3).unref()
-const latticeSoon = () => { clearTimeout(latticeTimer); latticeTimer = setTimeout(rebuildLattice, 2000) }
+const latticeSoon = () => { if (latticeTimer) return; latticeTimer = setTimeout(() => { latticeTimer = null; rebuildLattice() }, 2000) } // never pushed back by later signups
 const vecCache = new Map() // `${uid}|${seedsKey}` -> PPR vector, cleared on every rebuild
 function vecOf(seeds) {
   const k = [...seeds].map(([c, w]) => c + ':' + w.toFixed(2)).sort().join(',')
   if (!vecCache.has(k)) { if (vecCache.size > 5000) vecCache.clear(); vecCache.set(k, Lat.ppr(lattice, seeds, { bridges: true })) }
   return vecCache.get(k)
 }
+// ---------- Resonance (server/meaning.js, docs/RESONANCE_DESIGN.md layers 1, 2, 4, 9) ----------
+// CLUE: ON TOP of the lattice, never instead of it. If the model can't load (MEANING=off, no files, no network) every caller
+//       gets null and hellosame ranks exactly like v18.
+// CLUE: only what people chose to PUBLISH is read: listed interests, bio, posts outside private communities, public rooms,
+//       events, public communities. Never messages, calls, comments, private-community posts. Vectors never leave the server.
+// CLUE: weights below were tuned on REAL public data (scripts/bench-real.mjs, Stack Exchange dump, time-split), not guessed.
+const MROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+const embedder = process.env.MEANING === 'off' ? null : new Mean.Embedder({ cacheDir: process.env.MODELS_DIR || path.join(MROOT, '.models'), offline: process.env.MEANING_OFFLINE === '1' })
+const mvec = new Map()       // key -> { vec, owner, kind, ref, text }   keys: i:<interest> b:<user>:<n> p:<post> r:<room> e:<event> c:<community>
+let mLoaded = false, mSyncing = false, mAgain = false, mTimer = null, mReady = false
+const sideCache = new Map()  // user -> { sig, sides }
+let engage = new Map()       // user -> Set of things they engaged with (only people with learning on)
+const mhash = t => crypto.createHash('sha1').update(Mean.MODEL + '\u0001' + t).digest('base64url')
+function meaningItems() {
+  const out = new Map(), pubComm = new Set(q("SELECT id FROM communities WHERE visibility='public'").map(r => r.id))
+  for (const u of q('SELECT id, bio, interests FROM users WHERE banned=0')) {
+    for (const i of J(u.interests, []) || []) { const c = Rec.canon(i); if (c) out.set('i:' + c, { owner: '', kind: 'interest', ref: c, text: Rec.label(c) }) }
+    Mean.sentences(u.bio).forEach((t, k) => out.set(`b:${u.id}:${k}`, { owner: u.id, kind: 'bio', ref: u.id, text: t }))
+  }
+  for (const p of q('SELECT id, author, community_id, title, body, created_at FROM posts')) {
+    if (p.community_id && !pubComm.has(p.community_id)) continue
+    const body = String(p.body || '').trim(), title = String(p.title || '').trim()
+    const t = (title && !body.startsWith(title) ? title + '. ' + body : body || title) // auto-titles are the body's first words: read once
+    if (t.length >= 8) out.set('p:' + p.id, { owner: p.author, kind: 'post', ref: p.id, text: t.slice(0, 600), t: p.created_at })
+  }
+  for (const r of q("SELECT id, host, name, description, tags FROM rooms WHERE visibility='public'")) out.set('r:' + r.id, { owner: r.host, kind: 'room', ref: r.id, text: [r.name, r.description, (J(r.tags, []) || []).join(', ')].filter(Boolean).join('. ').slice(0, 600) })
+  for (const e of q('SELECT id, host, title, description FROM events')) out.set('e:' + e.id, { owner: e.host, kind: 'event', ref: e.id, text: [e.title, e.description].filter(Boolean).join('. ').slice(0, 600) })
+  for (const c of q("SELECT id, creator, name, topic, description FROM communities WHERE visibility='public'")) out.set('c:' + c.id, { owner: c.creator || '', kind: 'community', ref: c.id, text: [c.name, c.topic, c.description].filter(Boolean).join('. ').slice(0, 600) })
+  return out
+}
+function engagements() {
+  const learn = new Set(q('SELECT id, settings FROM users WHERE banned=0').filter(u => ({ ...DEFAULT_SETTINGS, ...J(u.settings, {}) }).learnFromKindred).map(u => u.id))
+  const m = new Map(), add = (u, k) => { if (learn.has(u)) (m.get(u) || m.set(u, new Set()).get(u)).add(k) }
+  for (const r of q('SELECT user_id u, post_id x FROM post_likes')) add(r.u, 'p:' + r.x)
+  for (const r of q('SELECT user_id u, post_id x FROM post_saves')) add(r.u, 'p:' + r.x)
+  for (const r of q('SELECT author u, post_id x FROM comments')) add(r.u, 'p:' + r.x)
+  for (const r of q('SELECT user_id u, event_id x FROM event_rsvps')) add(r.u, 'e:' + r.x)
+  for (const r of q('SELECT user_id u, room_id x FROM room_joins')) add(r.u, 'r:' + r.x)
+  for (const r of q("SELECT user_id u, community_id x FROM community_members WHERE status='member'")) add(r.u, 'c:' + r.x)
+  return m
+}
+// layer 2: a person's sides, from what THEY published (the benchmark showed mixing in what they engaged with makes sides worse)
+function sidesFor(uid) {
+  if (!mReady) return []
+  const u = one('SELECT interests FROM users WHERE id=?', uid); if (!u) return []
+  const keys = (J(u.interests, []) || []).map(i => 'i:' + Rec.canon(i)).filter(k => mvec.has(k))
+  for (const [k, it] of mvec) if (it.owner === uid) keys.push(k)
+  const mutes = q('SELECT vec FROM meaning_mute WHERE user_id=?', uid).map(r => Mean.fromBlob(r.vec))
+  const sig = keys.join(',') + '#' + mutes.length
+  const c = sideCache.get(uid); if (c && c.sig === sig) return c.sides
+  const t = now(), items = keys.map(k => { const it = mvec.get(k); const age = it.t ? (t - it.t) / 86400e3 : 0
+    return { key: k, vec: it.vec, own: true, short: it.kind === 'interest', w: it.kind === 'post' ? Math.max(0.35, Math.pow(0.5, age / 120)) : it.kind === 'room' || it.kind === 'event' || it.kind === 'community' ? 0.8 : 1 } })
+  const sides = Mean.sidesOf(items, { mutes }); sideCache.set(uid, { sig, sides }); return sides
+}
+async function meaningSync() {
+  if (!embedder) return
+  if (mSyncing) { mAgain = true; return }
+  mSyncing = true
+  try {
+    if (!(await embedder.loaded)) return
+    if (!mLoaded) { for (const r of q('SELECT key, hash, vec FROM meaning')) mvec.set(r.key, { vec: Mean.fromBlob(r.vec), h: r.hash }); mLoaded = true }
+    const want = meaningItems(), todo = []
+    let dirty = false
+    for (const [k, it] of want) { it.h = mhash(it.text); const have = mvec.get(k); if (!have || have.h !== it.h) todo.push(k); else Object.assign(have, it) }
+    for (const k of [...mvec.keys()]) if (!want.has(k)) { mvec.delete(k); run('DELETE FROM meaning WHERE key=?', k); dirty = true }
+    for (let i = 0; i < todo.length; i += 32) {
+      const ks = todo.slice(i, i + 32), vs = await embedder.embed(ks.map(k => want.get(k).text))
+      db.exec('BEGIN') // one short write per batch instead of 32
+      try { ks.forEach((k, j) => { const it = want.get(k); mvec.set(k, { ...it, vec: vs[j] }); run('INSERT INTO meaning(key, hash, vec, t) VALUES(?,?,?,?) ON CONFLICT(key) DO UPDATE SET hash=excluded.hash, vec=excluded.vec, t=excluded.t', k, it.h, Mean.toBlob(vs[j]), now()) }); db.exec('COMMIT') }
+      catch (e) { db.exec('ROLLBACK'); throw e }
+      dirty = true
+    }
+    engage = engagements()
+    const first = !mReady; mReady = true
+    if (dirty || first) changed(allUsers())
+  } catch (e) { console.error('meaning', e.message) }
+  finally { mSyncing = false; if (mAgain) { mAgain = false; meaningSoon() } }
+}
+// at most 1.2s after the FIRST change: later changes join that run instead of pushing it back
+// (a reset-on-every-change debounce never fired on a busy site, so new posts were never read)
+function meaningSoon() { if (!embedder || mTimer) return; mTimer = setTimeout(() => { mTimer = null; meaningSync() }, 1200); mTimer.unref?.() }
+setTimeout(meaningSync, 0)
+// how a thing is described in an explanation; theirs only ever comes from mvec (= currently published, public)
+function describe(k, mine) {
+  const it = mvec.get(k); if (!it) return ''
+  const who = mine ? 'your' : 'their'
+  if (it.kind === 'interest') return mine ? `your ${it.text}` : `their ${it.text}`
+  if (it.kind === 'bio') return `${who} "${Mean.quote(it.text, 44)}"`
+  return `${who} ${it.kind} "${Mean.quote(it.text, it.kind === 'post' ? 40 : 34)}"`
+}
+const cap = t => t.charAt(0).toUpperCase() + t.slice(1)
+// layer 4 for computeRecs: me -> them. Returns null when there's nothing to say (then the lattice alone decides)
+function resonanceFor(meId, otherId) {
+  const A = sidesFor(meId), B = sidesFor(otherId); if (!A.length || !B.length) return null
+  const r = Mean.resonance(A, B); if (!r) return null
+  const ev = Mean.evidence(r.at, k => mvec.get(k)?.vec, k => mvec.has(k) && (mvec.get(k).owner === otherId || k.startsWith('i:')), k => k.startsWith('i:'))
+  let line = ''
+  if (ev && ev.sim >= Mean.PARAMS.shown && ev.mine !== ev.theirs) line = cap(describe(ev.theirs, false)) + ' \u2194 ' + describe(ev.mine, true)
+  const ea = engage.get(meId), eb = engage.get(otherId); let beh = 0
+  if (ea && eb && ea.size && eb.size) { let n = 0; for (const x of ea) if (eb.has(x)) n++; beh = n ? n / (ea.size + eb.size - n) : 0 }
+  return { score: r.score, thread: r.thread, common: r.common, line, ev: ev ? ev.sim : 0, beh }
+}
+function mySidesView(uid) {
+  const mutes = q('SELECT vec FROM meaning_mute WHERE user_id=?', uid).map(r => Mean.fromBlob(r.vec))
+  return sidesFor(uid).map((s, i) => ({ i, share: Math.round(s.w * 100), muted: !!s.muted || mutes.some(m => Mean.dot(m, s.c) >= 0.8),
+    label: (() => { const k = s.own[0], it = mvec.get(k); return !it ? '' : it.kind === 'interest' ? it.text : Mean.quote(it.text, 48) })(),
+    items: s.own.slice(0, 4).map(k => ({ kind: mvec.get(k)?.kind, text: Mean.quote(mvec.get(k)?.text, 70) })) }))
+}
+
 // what hellosame has inferred about you (shown to you, and only you, in Settings > Your interests)
 const KIND_WORDS = { like: ['post you liked', 'posts you liked'], save: ['post you saved', 'posts you saved'], comment: ['comment', 'comments'], follow: ['person you follow', 'people you follow'], message: ['conversation', 'conversations'], call: ['call', 'calls'], room: ['room you stayed in', 'rooms you stayed in'], event: ['event', 'events'], request: ['request', 'requests'], feedback: ['"more like this"', '"more like this"'], other: ['other activity', 'other activity'] }
 const evidenceText = src => Object.entries(src || {}).filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([k, n]) => `${n} ${(KIND_WORDS[k] || KIND_WORDS.other)[n === 1 ? 0 : 1]}`).join(', ')
@@ -225,7 +336,7 @@ function bootstrap(me) {
       const mine = rs.find(r => r.user_id === me.id)
       return { id: e.id, title: e.title, description: e.description, date: e.date_label, place: e.place, host: name[e.host], hostId: e.host, img: 'grad:' + e.id, attending: going.length + ' going', startsAt: e.starts_at,
         mode: eventMode(e), country: e.country, city: e.city, venue: e.venue, going: going.length, interested: interested.length, myStatus: mine ? mine.status : '',
-        interestedList: interested.map(r => r.user_id) }
+        interestedList: interested.map(r => r.user_id), goingList: going.map(r => r.user_id) } // same age group only (name[])
     })
   const eventIds = new Set(events.map(e => e.id))
   const eventAttendees = {}
@@ -249,6 +360,7 @@ function bootstrap(me) {
   return {
     recs,
     profile: { id: me.id, name: me.name, handle: me.id, bio: me.bio, interests: J(me.interests, []), avatarUrl: me.avatar ? '/uploads/' + me.avatar : '', bannerUrl: me.banner ? '/uploads/' + me.banner : '', bannerStyle: J(me.banner_style, {}) || {}, accent: me.profile_accent || '', city: me.city, country: me.country, locShare: me.loc_share, onboarded: !!me.onboarded, isAdmin: ADMINS.includes(me.id), ageBand: band === 'child' ? 'unknown' : band },
+    meaning: { on: !!embedder, ready: mReady, sides: mySidesView(me.id) }, // YOUR sides only; nobody else's are ever sent
     interestModel: { explicit: J(me.interests, []), inferred: recs.inferred || [], rejected: [...rejectedOf(me.id)].map(c => ({ concept: c, label: Rec.label(c) })), vibes: vibesOf(me.id), facets: Lat.FACETS },
     settings: settingsOf(me), accent: me.accent, interestSignals: J(me.signals, {}),
     joined, following: q('SELECT followee f FROM follows WHERE follower=?', me.id).map(r => r.f).filter(id => name[id]),
@@ -287,6 +399,16 @@ function computeRecs(me, users, posts, events, rooms, attendees, likeCounts, com
   const mySeeds = new Map(ctx.me.interests.map(c => [Rec.canon(c), 1])); for (const x of myInferred) if (!mySeeds.has(x.concept)) mySeeds.set(x.concept, 0.6 * x.confidence)
   const fb = new Map(q('SELECT other_id o, verdict v, t FROM rec_feedback WHERE user_id=?', me.id).map(r => [r.o, r]))
   ctx.lat = { g: lattice, myVec: vecOf(mySeeds), vecOf: interests => vecOf(new Map((interests || []).map(c => [Rec.canon(c), 1]))), feedback: fb }
+  // Resonance (layers 1-4, 9): null when the model isn't ready, and then the lattice alone decides
+  const mySides = sidesFor(me.id)
+  // fairness: if anyone here was JUST added and isn't read yet, rank everyone with the lattice alone this time (a second
+  // later the sync finishes and pushes a refresh). Never score some people with meaning and others without.
+  const unread = mReady && users.some(u => (J(u.interests, []) || []).some(i => { const c = Rec.canon(i); return c && !mvec.has('i:' + c) }))
+  if (unread) meaningSoon()
+  if (mySides.length && !unread) {
+    ctx.res = id => resonanceFor(me.id, id)
+    ctx.fit = key => { const v = mvec.get(key); if (!v) return null; const f = Mean.fit(mySides, v.vec); if (!f || !f.claim) return f && { fit: f.fit, line: '' }; const k = f.claim.own[0]; return { fit: f.fit, line: k && k !== key ? 'Close to ' + describe(k, true) : '' } }
+  }
   const out = { people: {}, rooms: {}, posts: {}, events: {}, inferred: myInferred }
   for (const p of people.values()) out.people[p.id] = Rec.scorePerson(ctx, p)
   // diversity + exploration slots over the top 20 (server/lattice.js rerank); hidden ("not for me") people go last
@@ -366,7 +488,7 @@ app.post('/api/signup', (req, res) => {
   if (Age.bandOfDob(req.body.dob) === 'child') return fail(res, 403, 'You need to be 13 or older to use hellosame.')
   if (one('SELECT 1 x FROM users WHERE id=?', id)) return fail(res, 409, 'That handle is taken.')
   const salt = crypto.randomBytes(16).toString('hex')
-  run('INSERT INTO users(id,name,bio,interests,salt,hash,created_at,onboarded,dob) VALUES(?,?,?,?,?,?,?,0,?)', id, name, clip(req.body.bio, 300), JSON.stringify(cleanInterests(req.body.interests)), salt, hashPw(pw, salt), now(), String(req.body.dob).trim())
+  run('INSERT INTO users(id,name,bio,interests,salt,hash,created_at,onboarded,dob,accent) VALUES(?,?,?,?,?,?,?,0,?,\'#ff8a6b\')', id, name, clip(req.body.bio, 300), JSON.stringify(cleanInterests(req.body.interests)), salt, hashPw(pw, salt), now(), String(req.body.dob).trim())
   startSession(req, res, id); latticeSoon(); changed(allUsers()); res.json({ ok: true })
 })
 app.post('/api/login', (req, res) => {
@@ -430,6 +552,32 @@ app.put('/api/me/vibes', auth((req, res, me) => {
   latticeSoon(); changed([me.id]); res.json({ ok: true, facets })
 }))
 // "Not for me" / "More like this" on a recommended person
+// ---- v19 layer 9: content -> people, content -> content, by meaning. Only for something the viewer can already see. ----
+app.get('/api/meaning/near', auth((req, res, me) => {
+  const kind = String(req.query.kind || ''), id = String(req.query.id || '')
+  if (kind !== 'post') return res.status(400).json({ error: 'kind' })
+  const p = visiblePost(me, id); if (!p) return res.status(404).json({ error: 'not found' })
+  const it = mvec.get('p:' + id)
+  if (!mReady || !it) return res.json({ ready: mReady, people: [], posts: [] })
+  const blocked = blockedSet(me.id)
+  const ok = uid => uid !== me.id && uid !== p.author && !blocked.has(uid) && canReach(me, uid)
+  const people = q('SELECT id FROM users WHERE banned=0').map(u => u.id).filter(ok)
+    .map(uid => { const f = Mean.fit(sidesFor(uid), it.vec); return f && f.claim ? { id: uid, fit: f.fit, k: f.claim.own[0] } : null }).filter(Boolean)
+    .sort((a, b) => b.fit - a.fit).slice(0, 6)
+    .map(x => ({ id: x.id, why: x.k && x.k !== 'p:' + id ? cap(describe(x.k, false)) : '' }))
+  const pool = [...mvec].filter(([k, v]) => v.kind === 'post' && k !== 'p:' + id && !blocked.has(v.owner) && (v.owner === me.id || canReach(me, v.owner))).map(([k, v]) => ({ id: k.slice(2), vec: v.vec }))
+  const posts = Mean.near(it.vec, pool, 6, Mean.PARAMS.shown).filter(x => visiblePost(me, x.id)).map(x => x.id)
+  res.json({ ready: true, people, posts })
+}))
+// "don't match me on this": switch one of your sides off (or back on). Stores only that side's direction, for you.
+app.post('/api/me/sides/mute', auth((req, res, me) => {
+  const i = Number(req.body.i), on = !!req.body.on, sides = sidesFor(me.id)
+  if (!Number.isInteger(i) || !sides[i]) return res.status(400).json({ error: 'side' })
+  const c = sides[i].c
+  if (on) run('INSERT INTO meaning_mute(user_id, vec, label, t) VALUES(?,?,?,?)', me.id, Mean.toBlob(c), '', now())
+  else for (const r of q('SELECT rowid, vec FROM meaning_mute WHERE user_id=?', me.id)) if (Mean.dot(Mean.fromBlob(r.vec), c) >= 0.8) run('DELETE FROM meaning_mute WHERE rowid=?', r.rowid)
+  sideCache.delete(me.id); changed([me.id]); res.json({ ok: true })
+}))
 app.post('/api/recs/feedback', auth((req, res, me) => {
   const id = lc(clip(req.body.id, 24)); if (id === me.id || !canReach(me, id)) return fail(res, 400, 'Cannot do that.')
   const v = req.body.verdict

@@ -8,3 +8,7 @@ data/
 .ai-collab/.last-*.txt
 .ai-collab/session.json
 .ai-collab/.codex-*
+.models/
+
+# python wheels downloaded for local tooling, never part of the site
+*.whl

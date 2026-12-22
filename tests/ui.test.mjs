@@ -10,6 +10,7 @@ import path from 'node:path'
 const PORT = 3202, BASE = 'http://localhost:' + PORT
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kindred-ui-'))
 const srv = spawn('node', ['server/index.js'], { env: { ...process.env, PORT, KINDRED_DATA: dir }, stdio: 'ignore' })
+process.on('exit', () => { try { srv.kill() } catch {} }) // never leave a server holding the port after a crash
 const wait = ms => new Promise(r => setTimeout(r, ms))
 let failed = 0
 const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) failed++ }
@@ -55,18 +56,22 @@ try {
   submit(f)
   ok(await until(() => !$('#authWrap') && !d.body.classList.contains('booting')), 'sign-up through the form signs you in')
   // onboarding: interests -> location -> photo/bio
-  ok(await until(() => !!$('#hsOnboard') && /What are you into/.test($('#hsOnboard').textContent)), 'a new account gets the setup steps, starting with interests')
-  ok($('[data-hs2="ob-next"]').disabled, 'Continue is disabled until at least one interest is picked')
-  click($('[data-hs2="ob-int"][data-t="Music"]')); await wait(30)
+  ok(await until(() => !!$('#hsOnboard') && /talk about for hours/.test($('#hsOnboard').textContent)), 'a new account gets the setup steps, starting with what you love in your own words')
+  ok(!$('[data-hs2="ob-int"][data-t="Music"]') && !$('[data-hs2="ob-int"][data-t="Basketball"]'), 'no preset category list: on an empty site there are no made-up suggestions')
+  click($('[data-hs2="ob-next"]')); await wait(30)
+  ok(!!$('#hsOnboard') && /Write a line about what you love/.test($('#obErr').textContent), 'Continue needs your own words or one specific thing')
+  setv('#obAdd', 'Music'); $('[data-hs2form="ob-add"]').dispatchEvent(new w.Event('submit', { bubbles: true, cancelable: true })); await wait(30)
+  ok(/is a big one. Which music\?/.test($('#hsOnboard').textContent), 'a broad word gets a friendly "which one?" nudge (still allowed)')
+  setv('#obBio', 'Here for walks and records')
   setv('#obAdd', 'Film'); $('[data-hs2form="ob-add"]').dispatchEvent(new w.Event('submit', { bubbles: true, cancelable: true })); await wait(30)
-  ok(/2 interests picked/.test($('#hsOnboard').textContent) && !$('[data-hs2="ob-next"]').disabled, 'picking a suggestion and typing your own both count')
+  ok($('#obBio').value === 'Here for walks and records' && $$('.hs-ob-mine .chip').length === 2, 'adding things keeps what you wrote; both things are shown')
   click($('[data-hs2="ob-next"]')); await wait(50)
   ok(/Where are you/.test($('#hsOnboard').textContent) && !!$('#obCountry'), 'step 2 asks for a location')
   click($('[data-hs2="ob-next"]')); await wait(50)
   ok(/Choose a country/.test($('#obErr').textContent), 'sharing a location without a country is refused with a clear message')
   $('input[name=obShare][value=none]').checked = true; click($('[data-hs2="ob-next"]')); await wait(50)
   ok(/Put a face to the name/.test($('#hsOnboard').textContent) && !!$('[data-hs2="ob-cam"]'), 'step 3 offers the camera or an upload for a profile picture')
-  setv('#obBio', 'Here for walks and records'); click($('[data-hs2="ob-next"]'))
+  click($('[data-hs2="ob-next"]'))
   ok(await until(() => !$('#hsOnboard') && G('state').profile.onboarded === true), 'Finish saves and closes the setup')
   ok(G('state').profile.interests.join(',') === 'Music,Film' && G('state').profile.bio === 'Here for walks and records', 'interests and bio from the setup are saved')
   ok(await until(() => /Nobody is live right now|Connecting/.test(text())), 'Home is empty of people until someone goes live (no fake profiles)')
@@ -174,6 +179,7 @@ try {
   // block flow
   await goto('person-detail', { id: 'ben' }); click($('[data-k="block"]'))
   ok(await until(() => !G('people').some(p => p.id === 'ben')), 'blocking removes the person from Ana\u2019s world')
+  await until(() => /Talk to someone|Start a room/.test(text())) // Block finishes by going Home; wait for that, like a person would, before moving on
   await goto('settings-blocked'); ok(/Ben/.test(text()) && !!$('[data-k="unblock"]'), 'blocked list shows Ben with an Unblock button')
   click($('[data-k="unblock"]')); ok(await until(() => G('people').some(p => p.id === 'ben')), 'unblocking restores him')
 

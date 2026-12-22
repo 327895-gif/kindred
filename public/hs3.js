@@ -4,6 +4,8 @@
 //   2. Posts lead to people: "People into this" + "Start a room about this" on every post.
 //   3. Settings > Discovery > Your interests: what you said, what hellosame inferred (confidence + evidence, Add / Not me),
 //      what you said isn't you (Undo), and vibe tags on your own interests (the user-approved links the lattice learns from).
+//   4. v19 Resonance: "People into this" + "More like this" by MEANING (server/meaning.js, GET /api/meaning/near), and
+//      Settings > "What hellosame understands about you": your sides, with "Don't match me on this".
 // CLUE: nothing here computes scores. The server sends K.recs.people[id] = { s, rank, slot, why, hidden, feedback } and
 //       state.interestModel. This file only shows them and sends the person's corrections back.
 ;(function () {
@@ -49,6 +51,35 @@
       ${into.length ? into.map(x => `<button class="hs-pp" data-person="${esc(x.p.id)}"><img src="${img('avatar:' + x.p.id, x.p.name)}" alt=""><span><b>${esc(x.p.name)}</b><small>${esc((x.p.interests || []).filter(i => topics.has(lc(i))).slice(0, 2).join(' · '))}</small></span></button>`).join('')
         : `<p class="hs-fine">Nobody else lists ${esc(room.join(' or ') || 'this')} yet.</p>`}
       ${room.length ? `<button class="button small" data-hs3="room-about" data-topic="${esc(room.join(', '))}" data-name="${esc('Talking about ' + (p.title || room[0]).slice(0, 60))}">Start a room about this</button>` : ''}</div>`)
+    meaningNear(p)
+  }
+  const nearCache = (window.hsNearCache = new Map())
+  async function meaningNear(p) {
+    let r = nearCache.get(p.id)
+    if (!r) { try { r = await api('GET', '/api/meaning/near?kind=post&id=' + encodeURIComponent(p.id)) } catch { return } if (r.ready) { nearCache.set(p.id, r); setTimeout(() => nearCache.delete(p.id), 15e3) } }
+    const box = $('#hsPostPeople'); if (!box || route !== 'post-detail' || params.id !== p.id || !r.ready) return
+    const ppl = (r.people || []).map(x => ({ x, p: personById(x.id) })).filter(y => y.p)
+    if (ppl.length) {
+      box.querySelectorAll('.hs-pp, .hs-fine').forEach(n => n.remove())
+      box.querySelector('h3').insertAdjacentHTML('afterend', ppl.map(({ x, p: q }) => `<button class="hs-pp" data-person="${esc(q.id)}"><img src="${img('avatar:' + q.id, q.name)}" alt=""><span><b>${esc(q.name)}</b><small>${esc(x.why || (q.interests || []).slice(0, 2).join(' \u00b7 '))}</small></span></button>`).join(''))
+    }
+    const more = (r.posts || []).map(id => basePosts.find(x => x.id === id)).filter(Boolean)
+    if (more.length && !$('#hsMoreLike')) box.insertAdjacentHTML('afterend', `<div id="hsMoreLike" class="hs-postpeople"><h3>More like this</h3>
+      ${more.map(m => `<button class="hs-ml" data-post="${esc(m.id)}"><b>${esc((window.hsRealTitle ? window.hsRealTitle(m) : m.title) || String(m.body || '').slice(0, 70) || 'Post')}</b><small>${esc((personById(m.author) || {}).name || (m.author === K.me?.id ? 'You' : ''))}</small></button>`).join('')}</div>`)
+  }
+
+  // ---------- 4. Settings: what hellosame understands about you (your sides) ----------
+  const KIND = { interest: 'Interest', bio: 'Bio', post: 'Post', room: 'Room', event: 'Event', community: 'Community' }
+  function sidesPanel() {
+    const host = $('#hsInterests'), m = state.meaning || {}; if (!host || $('#hsSides') || !m.on) return
+    const sides = m.sides || []
+    host.insertAdjacentHTML('beforebegin', `<div class="setting-block" id="hsSides"><h3>What hellosame understands about you</h3>
+      <p class="hs-fine">Read only from what you've published: your interests, bio, public posts, rooms, events and communities. Never your messages or calls. Each group is one side of you; people are matched side to side.</p>
+      ${!m.ready ? '<p class="hs-fine">Still reading. This takes a few seconds after you post or edit your profile.</p>'
+        : !sides.length ? '<p class="hs-fine">Nothing yet. Add interests, a bio or a post.</p>'
+        : `<ul class="hs-sides">${sides.map(sd => `<li class="${sd.muted ? 'muted' : ''}"><div><b>${esc(sd.label)}</b><small>${sd.share}% of what you publish${sd.muted ? ' \u00b7 not used for matching' : ''}</small>
+            <ul>${sd.items.map(it => `<li><span class="hs-inf-lvl">${esc(KIND[it.kind] || '')}</span> ${esc(it.text)}</li>`).join('')}</ul></div>
+            <button class="button small ${sd.muted ? '' : 'subtle'}" data-hs3="side-mute" data-i="${sd.i}" data-on="${sd.muted ? '' : '1'}">${sd.muted ? 'Match me on this again' : "Don't match me on this"}</button></li>`).join('')}</ul>`}</div>`)
   }
 
   // ---------- 3. Settings > Discovery > Your interests ----------
@@ -92,15 +123,16 @@
       }
       else if (a === 'int-add') { await api('POST', '/api/me/interests/feedback', { concept: b.dataset.c, verdict: 'add' }); await K.refresh(); toast('Added to your profile.') }
       else if (a === 'int-reject') { await api('POST', '/api/me/interests/feedback', { concept: b.dataset.c, verdict: 'reject' }); await K.refresh(); toast('Removed. hellosame won\u2019t learn that again.') }
+      else if (a === 'side-mute') { b.disabled = true; await api('POST', '/api/me/sides/mute', { i: Number(b.dataset.i), on: !!b.dataset.on }); await K.refresh(); toast(b.dataset.on ? 'Okay. Nobody will be matched to you on that.' : 'Back on.') }
       else if (a === 'int-undo') { await api('POST', '/api/me/interests/feedback', { concept: b.dataset.c, verdict: 'undo' }); await K.refresh() }
     } catch (x) { toast(x.message || 'Something went wrong.'); b.disabled = false }
   }, true)
-  function rerenderPanel() { $('#hsInterests')?.remove(); interestsPanel() }
+  function rerenderPanel() { $('#hsInterests')?.remove(); $('#hsSides')?.remove(); interestsPanel(); sidesPanel() }
 
   const _render = window.render
   window.render = function () {
     _render()
-    try { if (route === 'post-detail') postPeople(); if (route === 'settings-discovery') interestsPanel() } catch (e) { console.error('hs3', e) }
+    try { if (route === 'post-detail') postPeople(); if (route === 'settings-discovery') { interestsPanel(); sidesPanel() } } catch (e) { console.error('hs3', e) }
   }
   if (K.ready) render()
 })()

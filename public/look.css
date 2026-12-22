@@ -1,0 +1,83 @@
+/* hellosame look (v19). Loaded LAST. One switchable layer: delete the <link> to go back.
+   Identity: "hello, same" = the moment two people recognise something they share.
+   - Mark: two overlapping circles, the overlap lit. Used as the logo and as the glyph on every "why" line.
+   - Colour: warm coral is hellosame's own colour (--brand). Each person's chosen accent (--accent / --pa) still colours
+     their buttons, profile and cards: room for every aesthetic.
+   - Type: Fraunces (people, headings) + Figtree (everything else), self-hosted in /fonts.
+   - Size follows meaning (docs/DESIGN_SYSTEM.md "the meaning scale"). */
+:root{
+  --brand:#ff8a6b; --brand-soft:#ff8a6b24;
+  --display:'Fraunces',Georgia,'Times New Roman',serif;
+  --sans:'Figtree',system-ui,-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;
+  --bg:#0f0e10; --panel:#18171a; --panel2:#211f23; --line:#2b292e; --line2:#3e3b41;
+  --text:#f4f1ec; --muted:#aaa5a0; --quiet:#7b7672;
+  --same:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 26 18'%3E%3Cdefs%3E%3CclipPath id='a'%3E%3Ccircle cx='9' cy='9' r='7.5'/%3E%3C/clipPath%3E%3C/defs%3E%3Ccircle cx='9' cy='9' r='7.5' fill='none' stroke='%23000' stroke-width='2'/%3E%3Ccircle cx='17' cy='9' r='7.5' fill='none' stroke='%23000' stroke-width='2'/%3E%3Ccircle cx='17' cy='9' r='7.5' clip-path='url(%23a)'/%3E%3C/svg%3E");
+}
+html,body{background:var(--bg)}
+body{font-family:var(--sans);color:var(--text);-webkit-font-smoothing:antialiased;font-feature-settings:"ss01"}
+button,input,textarea,select{font-family:inherit}
+
+/* ---------- brand ---------- */
+.brand{display:flex;align-items:center;gap:9px;font:600 27px/1 var(--display);letter-spacing:-.02em;font-optical-sizing:auto}
+.brand .hs-mark{width:34px;height:24px;color:var(--text);flex:none}
+.brand .hs-mark .lit{fill:var(--brand)}
+.brand em{font-style:italic;font-weight:500;color:var(--brand)}
+.brand b{display:none}
+
+/* ---------- type: headings and people in Fraunces ---------- */
+h1,h2,.page-head h1,.hs-section-head h2,.hs-phead h1,.hs-person h3,.hs-room h3,.hs-ebody h3,.hs-talk h3,.hs-pcard h3,.hs-post-text h3,.hs-side-prof h3,.hs-studio-head h2,.hs-ob h2,.hs-room-hero h1,.hs-ehero h1{font-family:var(--display);font-optical-sizing:auto;letter-spacing:-.01em}
+.page-head h1,.hs-page-title,.page>h1:first-child{font-size:var(--t-page);font-weight:600}
+.hs-section-head h2{font-size:26px;font-weight:600}
+.hs-phead h1{font-weight:600}
+.hs-person h3,.hs-room h3{font-weight:600}
+.hs-pcard h3{font-size:19px;font-weight:600}
+.hs-top-who b{font-family:var(--display);font-weight:600;font-size:24px}
+/* eyebrows in sentence case, not tracked capitals */
+.hs-kicker{text-transform:none;letter-spacing:0;font-size:15px;font-weight:600;color:var(--text)}
+
+/* ---------- the "same" glyph on every reason ---------- */
+.hs-why::before,.hs-phead-why::before,.hs-top-who small.hs-top-why::before{content:'';flex:none;display:inline-block;width:20px;height:14px;margin-right:7px;vertical-align:-2px;background:var(--brand);-webkit-mask:var(--same) center/contain no-repeat;mask:var(--same) center/contain no-repeat}
+.hs-why{align-items:center}
+.hs-ice b::before{content:'';display:block;width:40px;height:28px;margin:0 auto 8px;background:var(--brand);-webkit-mask:var(--same) center/contain no-repeat;mask:var(--same) center/contain no-repeat}
+
+/* ---------- surfaces ---------- */
+.hs-person,.hs-pcard,.hs-ecard,.post-card.hs-post,.hs-pc,.setting-block{background:var(--panel);border-color:#ffffff12}
+.hs-person,.hs-pc,.post-card.hs-post{border-radius:20px}
+.hs-person:hover,.hs-pc:hover{border-color:color-mix(in srgb,var(--pa,var(--brand)) 55%,transparent)}
+.sidebar{background:var(--bg)}
+.top-search input,.search-box input,header input[type=search]{font-size:16px}
+
+/* ---------- buttons: one clear primary ---------- */
+.button{border-radius:999px;font-weight:600}
+.button.primary{box-shadow:0 6px 20px -8px color-mix(in srgb,var(--accent) 70%,transparent)}
+
+/* ---------- live: green means a real person is there right now ---------- */
+.availability,.hs-live-badge{font-weight:600}
+.hs-ob-brand.brand,.hs-auth-brand{font-size:26px;margin:0 0 22px}
+.hs-ob-brand.brand{margin:0}
+/* events: the date block in hellosame colour, filters wrap tidily */
+.hs-edate{background:var(--brand-soft)}
+.hs-edate small{color:var(--brand)}
+/* signed out: hellosame colour until the person picks their own */
+:root{--accent:#ff8a6b}
+body #authWrap{gap:clamp(32px,7vw,110px);background:radial-gradient(900px 600px at 15% 20%,#ff8a6b1f,transparent 60%),radial-gradient(700px 500px at 90% 90%,#b8a0f214,transparent 60%),var(--bg)}
+body #authBox h1{font:600 34px/1.1 var(--display);margin:0 0 8px}
+body #authBox p.sub{font-size:15px}
+body #authBox .swap,body #authBox .swap button{font-size:14px}
+.hs-welcome{max-width:460px}
+.hs-welcome-mark{width:92px;height:65px;color:var(--text);margin-bottom:26px}
+.hs-welcome-mark .lit{fill:var(--brand)}
+.hs-welcome h2{font:600 clamp(36px,4.2vw,56px)/1.04 var(--display);letter-spacing:-.02em;margin:0 0 28px}
+.hs-welcome h2 em{color:var(--brand);font-weight:500}
+.hs-welcome ul{list-style:none;padding:0;margin:0;display:grid;gap:16px}
+.hs-welcome li{font-size:17px;line-height:1.45;color:var(--muted);padding-left:30px;position:relative}
+.hs-welcome li::before{content:'';position:absolute;left:0;top:5px;width:20px;height:14px;background:var(--brand);-webkit-mask:var(--same) center/contain no-repeat;mask:var(--same) center/contain no-repeat}
+.hs-welcome li b{color:var(--text);font-weight:600}
+@media(max-width:860px){#authWrap{flex-direction:column;justify-content:flex-start;padding-top:36px}.hs-welcome{max-width:400px}.hs-welcome-mark{display:none}.hs-welcome h2{font-size:32px;margin-bottom:16px}.hs-welcome ul{display:none}.hs-auth-brand{display:none}}
+/* setup: your own words first */
+.hs-ob-love textarea{font-size:17px;line-height:1.5;min-height:96px}
+.hs-ob-love label,.hs-ob .form-field>label{font-weight:600;font-size:15px}
+.hs-ob-nudge{background:var(--brand-soft);border:1px solid #ff8a6b44;color:var(--text);border-radius:12px;padding:10px 14px;font-size:15px;margin:4px 0 12px}
+.hs-ob-suglabel{margin:14px 0 6px}
+.hs-ob-mine{margin-bottom:6px}
+.hs-ob-top .hs-textlink{white-space:nowrap}

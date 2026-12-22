@@ -7,7 +7,7 @@ import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'
 const { chromium } = createRequire(import.meta.url)(process.env.PW_PATH || 'playwright')
 const PORT = 3208, BASE = 'http://localhost:' + PORT
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hs-disc-'))
-const srv = spawn('node', ['server/index.js'], { env: { ...process.env, PORT, KINDRED_DATA: dir, SIGNUP_LIMIT: '100' }, stdio: 'ignore' })
+const srv = spawn('node', ['server/index.js'], { env: { ...process.env, PORT, KINDRED_DATA: dir, SIGNUP_LIMIT: '100' }, stdio: process.env.DBG ? ['ignore', 'inherit', 'inherit'] : 'ignore' })
 const wait = ms => new Promise(r => setTimeout(r, ms))
 let failed = 0; const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) failed++ }
 for (let i = 0; i < 40; i++) { try { await fetch(BASE + '/api/health'); break } catch { await wait(100) } }
@@ -62,9 +62,30 @@ try {
   ok(true, 'Undo works')
   await A.page.evaluate(async id => { await K.api('POST', `/api/posts/${id}/like`, { on: false }); await K.api('POST', `/api/posts/${id}/like`, { on: true }) }, pid)
   await A.page.evaluate(() => K.refresh()); await A.page.evaluate(() => go('settings-discovery')); await A.page.waitForSelector('#hsInterests')
-  const synths = await A.page.$('.hs-inf li:has-text("Synths") [data-hs3="int-add"]')
-  if (synths) { await synths.click(); await A.page.waitForFunction(() => state.profile.interests.includes('Synths')); ok(true, '"Add to profile" adds the inferred interest to your profile') }
+  const synthsL = A.page.locator('.hs-inf li:has-text("Synths") [data-hs3="int-add"]') // a locator re-finds the button if the panel re-renders (new meaning results arrive)
+  const synths = await synthsL.first().waitFor({ timeout: 8000 }).then(() => true, () => false)
+  if (synths) { await synthsL.first().click(); await A.page.waitForFunction(() => state.profile.interests.includes('Synths')); ok(true, '"Add to profile" adds the inferred interest to your profile') }
   else ok(false, 'Synths should be inferred too (from liking/following Max)')
+  // ---- v19 Resonance on screen ----
+  await B.page.evaluate(async () => { await K.api('PATCH', '/api/me', { name: 'Max', bio: 'I record the hum of empty train stations at night.', interests: ['Ambient', 'Synths'] }) })
+  const p2 = await E.page.evaluate(async () => (await K.api('POST', '/api/posts', { body: 'Sat on an empty night platform recording the hum of the last train.' })).id)
+  await A.page.waitForFunction(() => state.meaning && state.meaning.ready && (state.meaning.sides || []).length > 0, null, { timeout: 20000 }).catch(() => {})
+  await A.page.evaluate(() => go('settings-discovery')); await A.page.waitForSelector('#hsSides', { timeout: 10000 }).catch(() => {})
+  const sidesTxt = (await A.page.textContent('#hsSides').catch(() => '')) || ''
+  ok(/What hellosame understands about you/.test(sidesTxt) && /Never your messages or calls/.test(sidesTxt) && /Silent Hill 3|Photography/.test(sidesTxt), 'Settings shows your own sides and says what is (and is never) read')
+  const muteL = A.page.locator('#hsSides [data-hs3="side-mute"][data-on="1"]').first()
+  const mute = await muteL.waitFor({ timeout: 8000 }).then(() => true, () => false)
+  if (mute) { await muteL.click(); await A.page.waitForFunction(() => (state.meaning.sides || []).some(s => s.muted), null, { timeout: 8000 }).catch(() => {}) }
+  ok(await A.page.evaluate(() => (state.meaning.sides || []).some(s => s.muted)) && /Match me on this again/.test(await A.page.textContent('#hsSides')), '"Don\u2019t match me on this" works and can be undone')
+  await A.page.click('#hsSides [data-hs3="side-mute"]:not([data-on="1"])'); await A.page.waitForFunction(() => !(state.meaning.sides || []).some(s => s.muted), null, { timeout: 8000 }).catch(() => {})
+  // the new post is read in the background (~1-2s): wait until the server knows it, then open the post fresh
+  for (let i = 0; i < 40; i++) { if (await D.page.evaluate(async ([id, p2]) => ((await K.api('GET', '/api/meaning/near?kind=post&id=' + id)).posts || []).includes(p2), [pid, p2])) break; await wait(500) }
+  if (process.env.DBG) console.log('DBG near', JSON.stringify(await D.page.evaluate(async id => K.api('GET', '/api/meaning/near?kind=post&id=' + id), pid)), 'p2', p2)
+  await D.page.evaluate(async () => { window.hsNearCache.clear(); await K.refresh() }); await D.page.evaluate(id => go('post-detail', { id }), pid)
+  await D.page.waitForSelector('#hsMoreLike .hs-ml', { timeout: 15000 }).catch(() => {})
+  ok(await D.page.$eval('#hsMoreLike', el => el.textContent).catch(() => '').then(t => /last train/.test(t)), '"More like this" on a post finds a post that means the same thing in other words')
+  const pp = (await D.page.textContent('#hsPostPeople')) || ''
+  ok(/Eve|Max/.test(pp), '"People into this" now finds people by meaning: ' + pp.replace(/\s+/g, ' ').slice(0, 120))
   // ---- phone ----
   const P = await person('pip', ['Ambient'], { width: 390, height: 844 })
   for (const r of ['explore-people', 'settings-discovery']) {
