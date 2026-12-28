@@ -100,7 +100,7 @@ try {
   for (const P of [A, C]) { if (await P.page.$('[data-hs2="af-close"]')) await P.page.click('[data-hs2="af-close"]'); await P.page.evaluate(() => go('home')); await live(P.page, 'random'); await P.page.click('input[name=hsRandStart][value=video]'); await P.page.waitForSelector('#hsRandom #hsPreview') }
   await A.page.click('[data-live="random-go"]'); await A.page.waitForSelector('#hsRandom .hs-rand-wait')
   ok((await A.page.textContent('#hsRandom')).includes('Looking for someone'), 'Talk to someone: pressing Start shows "Looking for someone…" with your camera preview')
-  await C.page.click('input[name=hsRandMode][value=shared]'); await C.page.click('[data-live="random-go"]')
+  await C.page.click('input[name=hsRandMode][value=foryou]'); await C.page.click('[data-live="random-go"]')
   await A.page.waitForSelector('#liveOverlay #remoteVideo'); await C.page.waitForSelector('#liveOverlay #remoteVideo')
   t = 0; while (t++ < 60 && !((await flowing(A.page, '#remoteVideo')) && (await flowing(C.page, '#remoteVideo')))) await wait(200)
   ok(await flowing(A.page, '#remoteVideo') && await flowing(C.page, '#remoteVideo'), 'two strangers are matched at random and both see each other\u2019s live video')

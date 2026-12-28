@@ -96,7 +96,7 @@ try {
   await A.page.click('[data-hstheme="light"]')
   ok(await A.page.evaluate(() => document.documentElement.dataset.theme) === 'light', 'Settings > Appearance: choosing Light switches straight away')
   await A.page.reload(); await A.page.waitForSelector('#view'); await wait(300)
-  ok(await A.page.evaluate(() => document.documentElement.dataset.theme) === 'light' && await A.page.evaluate(() => getComputedStyle(document.documentElement).backgroundColor) === 'rgb(223, 232, 238)', '...and it is still light after a reload')
+  ok(await A.page.evaluate(() => document.documentElement.dataset.theme) === 'light' && await A.page.evaluate(() => getComputedStyle(document.documentElement).backgroundColor) === 'rgb(255, 255, 255)', '...and it is still light after a reload')
   if (await A.page.$('[data-hs2="af-close"]')) await A.page.click('[data-hs2="af-close"]')
   await A.page.evaluate(() => go('settings-appearance')); await A.page.waitForSelector('#hsTheme')
   await snap(A.page, 'g6-appearance-light')

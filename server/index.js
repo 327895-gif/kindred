@@ -426,7 +426,7 @@ function feedFor(me, learn, users, posts, shelves, things, groups, ctx, unread) 
   // CLUE: a post is judged by its OWN words, never by its author's interests (that is what made old reasons wrong)
   const items = posts.map(p => ({ id: p.id, owner: p.author, name: p.title || p.body, boards: boards.get(p.id) || new Set(), topics: topicOf.get(p.community) ? [topicOf.get(p.community)] : [], words: Feed.wordsOf(p.title + ' ' + p.body), community: p.community, t: when.get(p.id) || 0, ownerNew: isNew(p.author) }))
   const kept = q('SELECT id, created_at FROM things'), tAt = new Map(kept.map(r => ['t:' + r.id, r.created_at]))
-  for (const [k, { s, i, t }] of first) items.push({ id: k, owner: s.owner, name: i.title || t.words || i.note, boards: boards.get(k), topics: [], words: Feed.wordsOf([i.title, i.note, t.words].join(' ')), community: '', t: tAt.get(k) || 0, ownerNew: isNew(s.owner) })
+  for (const [k, { s, i, t }] of first) items.push({ id: k, owner: s.owner, name: i.title || t.words || i.note, boards: boards.get(k), topics: [], words: Feed.wordsOf([i.title, i.note, t.words].join(' ')), community: '', board: true, t: tAt.get(k) || 0, ownerNew: isNew(s.owner) })
   const mk = id => id.startsWith('i:') || id.startsWith('c:') ? id : 'p:' + id
   const meaning = !mReady || unread ? null : (a, b) => { const x = mvec.get(mk(a)), y = mvec.get(mk(b)); return x?.vec && y?.vec ? Math.max(0, Mean.cal(Mean.dot(x.vec, y.vec), a.startsWith('i:'), b.startsWith('i:'))) : 0 }
   const rows = q('SELECT item, kind, t FROM feed_acts WHERE user_id=?', me.id), at = new Map(rows.map(r => [r.item + '|' + r.kind, r.t])), acts = rows.filter(r => r.kind === 'more' || r.kind === 'stranger' || learn).filter(r => r.kind !== 'less').map(r => ({ id: r.item, kind: r.kind, t: r.t }))
@@ -1119,10 +1119,10 @@ function visibleThing(me, id) {
 app.post('/api/keep', auth((req, res, me) => {
   if (limited(req, 'keep:' + me.id, 60, 3600e3)) return fail(res, 429, 'You\u2019ve kept a lot in the last hour. Try again later.')
   const b = req.body || {}, note = clip(b.note, 200), title = clip(b.title, 100), band = Age.bandOf(me)
-  let shelf = b.shelfId ? myShelf(me, b.shelfId) : null; if (b.shelfId && !shelf) return fail(res, 404, 'That shelf is gone.')
-  const newName = shelf ? '' : clip(b.newShelf, 60); if (!shelf && !newName) return fail(res, 400, 'Choose a shelf, or name a new one.')
-  if (!shelf && one('SELECT COUNT(*) n FROM shelves WHERE owner=?', me.id).n >= Shelf.MAX_SHELVES) return fail(res, 400, `You have ${Shelf.MAX_SHELVES} shelves, which is the most. Clear one first.`)
-  if (shelf && one('SELECT COUNT(*) n FROM shelf_items WHERE shelf_id=?', shelf.id).n >= Shelf.MAX_THINGS) return fail(res, 400, `A shelf holds ${Shelf.MAX_THINGS} things. Take something off first, or start another shelf.`)
+  let shelf = b.shelfId ? myShelf(me, b.shelfId) : null; if (b.shelfId && !shelf) return fail(res, 404, 'That board is gone.')
+  const newName = shelf ? '' : clip(b.newShelf, 60); if (!shelf && !newName) return fail(res, 400, 'Choose a board, or name a new one.')
+  if (!shelf && one('SELECT COUNT(*) n FROM shelves WHERE owner=?', me.id).n >= Shelf.MAX_SHELVES) return fail(res, 400, `You have ${Shelf.MAX_SHELVES} boards, which is the most. Clear one first.`)
+  if (shelf && one('SELECT COUNT(*) n FROM shelf_items WHERE shelf_id=?', shelf.id).n >= Shelf.MAX_THINGS) return fail(res, 400, `A board holds ${Shelf.MAX_THINGS} things. Take something off first, or start another board.`)
   // what is being kept: something already on a shelf, a post, a link, a photo, or words
   let thing = null, fresh = null
   if (b.thingId) { thing = visibleThing(me, b.thingId); if (!thing) return fail(res, 404, 'That is gone.') }
@@ -1133,7 +1133,7 @@ app.post('/api/keep', auth((req, res, me) => {
   else return fail(res, 400, 'Add a link, a photo or some words.')
   if (fresh?.kind === 'link' && !title) return fail(res, 400, 'Give the link a short name, so people know what it is.')
   if (fresh?.key) thing = one('SELECT * FROM things WHERE key=?', fresh.key)
-  if (thing && shelf && one('SELECT 1 x FROM shelf_items WHERE shelf_id=? AND thing_id=?', shelf.id, thing.id)) return fail(res, 400, 'That is already on this shelf.')
+  if (thing && shelf && one('SELECT 1 x FROM shelf_items WHERE shelf_id=? AND thing_id=?', shelf.id, thing.id)) return fail(res, 400, 'That is already on this board.')
   if (!thing) {
     const media = fresh.kind === 'photo' ? saveImage(b.media, 5 * 1024 * 1024) : ''; if (media === null) return fail(res, 400, 'Photos must be PNG, JPEG, GIF or WebP under 5 MB.')
     const id = rid(7); run('INSERT INTO things(id,key,kind,link,media,words,post_id,owner,created_at) VALUES(?,?,?,?,?,?,?,?,?)', id, fresh.key || band + '|own:' + id, fresh.kind, fresh.link || '', media, fresh.words || '', fresh.post || null, fresh.key ? null : me.id, now())
@@ -1150,22 +1150,22 @@ app.post('/api/keep', auth((req, res, me) => {
   changed(allUsers()); res.json({ ok: true, shelfId: shelf.id, thingId: thing.id })
 }))
 app.patch('/api/shelves/:id', auth((req, res, me) => {
-  const s = myShelf(me, req.params.id); if (!s) return fail(res, 404, 'That shelf is gone.')
-  if ('name' in req.body) { const n = clip(req.body.name, 60); if (!n) return fail(res, 400, 'A shelf needs a name.'); run('UPDATE shelves SET name=? WHERE id=?', n, s.id) }
+  const s = myShelf(me, req.params.id); if (!s) return fail(res, 404, 'That board is gone.')
+  if ('name' in req.body) { const n = clip(req.body.name, 60); if (!n) return fail(res, 400, 'A board needs a name.'); run('UPDATE shelves SET name=? WHERE id=?', n, s.id) }
   if (Array.isArray(req.body.order)) {
     const want = req.body.order.map(String), have = new Set(q('SELECT thing_id t FROM shelf_items WHERE shelf_id=?', s.id).map(r => r.t))
-    if (want.length !== have.size || new Set(want).size !== want.length || want.some(t => !have.has(t))) return fail(res, 409, 'The shelf changed while you were arranging it. Try again.')
+    if (want.length !== have.size || new Set(want).size !== want.length || want.some(t => !have.has(t))) return fail(res, 409, 'The board changed while you were arranging it. Try again.')
     want.forEach((t, i) => run('UPDATE shelf_items SET pos=? WHERE shelf_id=? AND thing_id=?', i, s.id, t))
   }
   if (req.body.thingId && 'note' in req.body) run('UPDATE shelf_items SET note=? WHERE shelf_id=? AND thing_id=?', clip(req.body.note, 200), s.id, String(req.body.thingId))
   changed(allUsers()); res.json({ ok: true })
 }))
 app.delete('/api/shelves/:id', auth((req, res, me) => {
-  const s = myShelf(me, req.params.id); if (!s) return fail(res, 404, 'That shelf is gone.')
+  const s = myShelf(me, req.params.id); if (!s) return fail(res, 404, 'That board is gone.')
   dropShelf(s); changed(allUsers()); res.json({ ok: true })
 }))
 app.delete('/api/shelves/:id/things/:thing', auth((req, res, me) => {
-  const s = myShelf(me, req.params.id); if (!s) return fail(res, 404, 'That shelf is gone.')
+  const s = myShelf(me, req.params.id); if (!s) return fail(res, 404, 'That board is gone.')
   run('DELETE FROM shelf_items WHERE shelf_id=? AND thing_id=?', s.id, req.params.thing); tidyThing(req.params.thing)
   changed(allUsers()); res.json({ ok: true })
 }))
@@ -1413,6 +1413,9 @@ const RANDOM_WIDEN_MS = Number(process.env.RANDOM_WIDEN_MS) || 30e3 // a topic s
 const VIDEO_ASK_AGAIN_MS = 60e3
 const pairKey = (a, b) => a < b ? a + '|' + b : b + '|' + a
 function sharedOf(a, b) { const A = new Map([...a.interests, ...a.topics].map(x => [lc(x), x])); return [...new Set([...b.interests, ...b.topics].map(lc))].filter(x => A.has(x)).map(x => A.get(x)).slice(0, 4) }
+// "Near me" pairs two people only when BOTH chose to show their town. Nobody learns a town that wasn't already shown to them.
+const town = u => { const p = placeOf(u); return p.city && p.country ? Rec.canon(p.city) + '|' + p.country : '' }
+const sameTown = (a, b) => !!town(a) && town(a) === town(b)
 function randomEligible(a, b) {
   if (a === b || a.user.id === b.user.id || a.partner || b.partner || a.room || b.room) return false
   const ua = userRow(a.user.id), ub = userRow(b.user.id)
@@ -1421,7 +1424,8 @@ function randomEligible(a, b) {
   if (now() - (recentPair.get(pairKey(a.user.id, b.user.id)) || 0) < RANDOM_COOLDOWN_MS) return false
   const qa = randomQ.get(a.id), qb = randomQ.get(b.id); if (!qa || !qb) return false
   const t = now(), shared = sharedOf(a, b).length > 0, linked = qa.mode === 'topic' || qb.mode === 'topic' ? talkLink(a, b) : null
-  return [qa, qb].every(x => Talk.accepts(x, { linked, shared, waited: t - x.at, widenMs: RANDOM_WIDEN_MS }))
+  const near = qa.mode !== 'near' && qb.mode !== 'near' ? false : sameTown(ua, ub)
+  return [qa, qb].every(x => Talk.accepts(x, { linked, shared, near, waited: t - x.at, widenMs: RANDOM_WIDEN_MS }))
 }
 // what someone published, for matching against a line (muted sides left out)
 const thingsOf = uid => sidesFor(uid).filter(s => !s.muted).flatMap(s => s.own).map(k => ({ key: k, vec: mvec.get(k)?.vec })).filter(x => x.vec)
@@ -1433,7 +1437,9 @@ function randomMatch(me) {
   const cands = [...randomQ.entries()].filter(([cid]) => cid !== me.id).map(([cid, e]) => ({ c: conns.get(cid), at: e.at })).filter(x => x.c && randomEligible(me, x.c))
   if (!cands.length || !randomQ.has(me.id)) return false
   const topic = randomQ.get(me.id).mode === 'topic' // only a topic search is ordered by closeness; everyone else: longest wait first
-  for (const x of cands) x.s = topic ? talkLink(me, x.c)?.s || 0 : 0
+  // "For you": whoever fits you both best, by the same score as Home. Waiting counts too, so nobody is left standing.
+  const fit = (e, uid) => e.mode === 'foryou' ? e.fit?.[uid]?.s || 0 : 0, qme = randomQ.get(me.id), t0 = now()
+  for (const x of cands) x.s = topic ? talkLink(me, x.c)?.s || 0 : qme.mode === 'foryou' ? fit(qme, x.c.user.id) + fit(randomQ.get(x.c.id), me.user.id) + Math.min(2, (t0 - x.at) / 30e3) : 0
   cands.sort((x, y) => y.s - x.s || x.at - y.at)
   const o = cands[0].c, qm = randomQ.get(me.id), qo = randomQ.get(o.id), lk = talkLink(me, o)
   const text = qm.start === 'text' || qo.start === 'text'
@@ -1536,7 +1542,9 @@ wss.on('connection', (ws, req, user) => {
         me.topics = cleanInterests(m.topics).slice(0, 6); me.headline = clip(m.headline, 80)
         me.live = false; clearOutgoing(me); declineAll(me, 'declined')
         const say = clip(String(m.say || '').replace(/\s+/g, ' '), 140)
-        const entry = { mode: m.mode === 'topic' && say ? 'topic' : m.mode === 'shared' ? 'shared' : 'anyone', at: now(), say, vec: null, reading: false, start: m.start === 'text' ? 'text' : 'video' }
+        if (m.mode === 'near' && !town(u)) return send(me, { type: 'random-denied', reason: 'town' })
+        const entry = { mode: m.mode === 'topic' && say ? 'topic' : ['shared', 'foryou', 'near'].includes(m.mode) ? m.mode : 'anyone', at: now(), say, vec: null, reading: false, start: m.start === 'text' ? 'text' : 'video' }
+        if (entry.mode === 'foryou') try { entry.fit = bootstrap(u).recs.people } catch (e) { console.error('for you', e) }
         me.queue = entry.mode; randomQ.set(me.id, entry); broadcastPresence()
         if (say && embedder && mReady) {
           entry.reading = true

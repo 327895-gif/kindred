@@ -56,7 +56,7 @@ try {
   submit(f)
   ok(await until(() => !$('#authWrap') && !d.body.classList.contains('booting')), 'sign-up through the form signs you in')
   // onboarding: interests -> location -> photo/bio
-  ok(await until(() => d.readyState === 'complete' && /be the first one on/.test(text())) && !$('#hsOnboard'), 'a new account lands on Home, and setup is not forced')
+  ok(await until(() => d.readyState === 'complete' && /Nobody else is live right now/.test(text())) && !$('#hsOnboard'), 'a new account lands on Home, and setup is not forced')
   ok(!$('input[name=filter-interest]'), 'no preset interest list in the filter drawer')
   G('go')('explore'); click($('.app-header .brand')); await wait(30); ok(G('route') === 'home', 'the logo goes Home')
   w.hsOnboard()
@@ -78,7 +78,7 @@ try {
   click($('[data-hs2="ob-next"]'))
   ok(await until(() => !$('#hsOnboard') && G('state').profile.onboarded === true), 'Finish saves and closes the setup')
   ok(G('state').profile.interests.join(',') === 'Music,Film' && G('state').profile.bio === 'Here for walks and records', 'interests and bio from the setup are saved')
-  await goto('home'); ok(/be the first one on/.test(text()) && !$('#view [data-person]'), 'Home on an empty site shows no people and no posts (nothing made up), and says what to do')
+  await goto('home'); ok(/Nobody else is live right now/.test(text()) && !$('#view [data-person]'), 'Home on an empty site shows no people and no posts (nothing made up), and says what to do')
   ok(G('people').length === 1 && G('people')[0].id === 'ana', 'the only person in the system is Ana herself')
   ok(G('basePosts').length === 0 && G('groups').length === 0 && G('events').length === 0, 'no seeded posts, communities or events exist')
 
@@ -89,7 +89,7 @@ try {
   await goto('explore')
   ok(await until(() => /Four track experiments/.test(text())), 'Ben\u2019s post appears on Ana\u2019s Explore feed (live update, no reload)')
   await goto('communities')
-  ok(await until(() => [...$$('.cm-card')].some(x => /Tape Loops/.test(x.textContent) && /Ben/.test(x.querySelector('.cm-who')?.textContent || ''))), 'Ben\u2019s community appears with the person who is really in it')
+  ok(await until(() => [...$$('.cm-card')].some(x => /Tape Loops/.test(x.textContent) && !!x.querySelector('.cm-who [aria-label="Ben"]'))), 'Ben\u2019s community appears with the person who is really in it')
 
   // join -> detail -> chat
   click($(`[data-join="${bc.id}"]`))
@@ -111,8 +111,8 @@ try {
   ok(await until(() => /agreed/.test(text())), 'threaded reply posts under the comment')
   click($(`[data-like="${bp.id}"]`)); await wait(200)
   ok((await ben('GET', '/api/bootstrap')).j.basePosts.find(p => p.id === bp.id).likes === 1, 'like is stored on the server and visible to Ben')
-  click($(`[data-save="${bp.id}"]`)); await wait(150); await goto('saved')
-  ok(/Four track experiments/.test(text()), 'saved post appears on the Saved page')
+  await w.K.api('POST', `/api/posts/${bp.id}/save`, { on: true }); await w.K.refresh(false); await goto('saved')
+  ok(/Four track experiments/.test(text()), 'something saved before boards existed is still on the Saved page')
 
   // create a post (text) from the composer
   await goto('create-post'); setv('#postTitle', 'My first post'); setv('#postBody', 'Hello Kindred'); submit($('#newPostForm'))
@@ -162,13 +162,18 @@ try {
   await goto('edit-profile'); setv('#editCountry', 'GB'); $('#editCountry').dispatchEvent(new w.Event('change', { bubbles: true })); setv('#editCity', 'Leeds')
   $('input[name=editLocShare][value=city]').checked = true; submit($('#editProfileForm'))
   ok(await until(() => G('route') === 'profile' && /Leeds/.test(text()) && /United Kingdom/.test(text())), 'location saved from Edit profile and shown on the profile')
-  ok(!!$('[data-k="logout"]') && /Log out/.test(text()), 'the profile page has a Log out button')
+  ok(!!d.querySelector('#sidebar [data-k="logout"]'), 'Log out is in the menu behind your face')
   await goto('explore')
-  ok(await until(() => /Four track experiments/.test(text()) && !!$('[data-hs="place"][data-p="city"]')), 'Explore shows Anywhere / country / town chips once a location is set')
-  click($('[data-hs="place"][data-p="city"]'))
-  ok(await until(() => !/Four track experiments/.test(text()) && /My first post/.test(text())), 'filtering to Leeds hides Ben\u2019s post (Lyon) and keeps Ana\u2019s own')
-  click($('[data-hs="place"][data-p="anywhere"]'))
-  ok(await until(() => /Four track experiments/.test(text())), 'Anywhere shows everything again')
+  ok(await until(() => /Four track experiments/.test(text()) && !!$('[data-r3="explore"][data-v="near"]')), 'Explore has a Near me tab')
+  click($('[data-r3="explore"][data-v="near"]'))
+  ok(await until(() => !/Four track experiments/.test(text()) && /My first post/.test(text()) && /Leeds/.test(text())), 'Near me hides Ben\u2019s post (Lyon) and keeps Ana\u2019s own')
+  click($('[data-r3="explore"][data-v="for-you"]'))
+  ok(await until(() => /Four track experiments/.test(text())), 'For you shows everything again')
+  { const it = $('.r3-card[data-item="' + bp.id + '"]'); click(it.querySelector('[data-r3="dots"]')); await wait(20); click(d.querySelector('#r3Pop [data-r3="less"]'))
+    ok(await until(() => !/Four track experiments/.test(text())), '"Less of this" takes it off the page at once'); await w.K.api('DELETE', '/api/me/recs'); await goto('home'); await w.K.refresh(false); await goto('explore') }
+  { click($('.r3-card[data-item="' + bp.id + '"] [data-r3="save"]')); await wait(20); const f = d.querySelector('#r3Pop form'); f.elements.n.value = 'tapes'; submit(f)
+    ok(await until(() => G('state').shelves?.some(x => x.name === 'tapes') && $('.r3-card[data-item="' + bp.id + '"] .r3-save').textContent === 'Saved'), 'Save puts it on a new board without leaving the page')
+    await goto('profile'); ok(/tapes/.test($('.r3-board').textContent), 'and the board is on your profile') }
   await ben('POST', '/api/events', { title: 'Online quiz', description: 'Trivia night', mode: 'online', venue: 'a room' })
   await ben('POST', '/api/events', { title: 'Paris picnic', description: 'Bring food', mode: 'in-person', country: 'FR', city: 'Paris', venue: 'Parc' })
   await goto('events')

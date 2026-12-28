@@ -47,9 +47,9 @@
     const topics = lcSet(p.interests)
     const into = ranked().filter(x => x.p.id !== p.author && (x.p.interests || []).some(i => topics.has(lc(i)))).slice(0, 6)
     const room = (p.interests || []).slice(0, 3)
-    panel.insertAdjacentHTML('beforeend', `<div id="hsPostPeople" class="hs-postpeople"><h3>People into this</h3>
+    panel.insertAdjacentHTML('beforeend', `<div id="hsPostPeople" class="hs-postpeople"><h3 ${into.length ? '' : 'hidden'}>People into this</h3>
       ${into.length ? into.map(x => `<button class="hs-pp" data-person="${esc(x.p.id)}"><img src="${img('avatar:' + x.p.id, x.p.name)}" alt=""><span><b>${esc(x.p.name)}</b><small>${esc((x.p.interests || []).filter(i => topics.has(lc(i))).slice(0, 2).join(' · '))}</small></span></button>`).join('')
-        : `<p class="hs-fine">Nobody else lists ${esc(room.join(' or ') || 'this')} yet.</p>`}
+        : ''}
       ${room.length && K.liveOn ? `<button class="button small" data-hs3="room-about" data-topic="${esc(room.join(', '))}" data-name="${esc('Talking about ' + (p.title || room[0]).slice(0, 60))}">Start a room about this</button>` : ''}</div>`)
     meaningNear(p)
   }
@@ -61,7 +61,7 @@
     const ppl = (r.people || []).map(x => ({ x, p: personById(x.id) })).filter(y => y.p)
     if (ppl.length) {
       box.querySelectorAll('.hs-pp, .hs-fine').forEach(n => n.remove())
-      box.querySelector('h3').insertAdjacentHTML('afterend', ppl.map(({ x, p: q }) => `<button class="hs-pp" data-person="${esc(q.id)}"><img src="${img('avatar:' + q.id, q.name)}" alt=""><span><b>${esc(q.name)}</b><small>${esc(x.why || (q.interests || []).slice(0, 2).join(' \u00b7 '))}</small></span></button>`).join(''))
+      box.querySelector('h3').hidden = false; box.querySelector('h3').insertAdjacentHTML('afterend', ppl.map(({ x, p: q }) => `<button class="hs-pp" data-person="${esc(q.id)}"><img src="${img('avatar:' + q.id, q.name)}" alt=""><span><b>${esc(q.name)}</b><small>${esc(x.why || (q.interests || []).slice(0, 2).join(' \u00b7 '))}</small></span></button>`).join(''))
     }
     const more = (r.posts || []).map(id => basePosts.find(x => x.id === id)).filter(Boolean)
     if (more.length && !$('#hsMoreLike')) box.insertAdjacentHTML('afterend', `<div id="hsMoreLike" class="hs-postpeople"><h3>More like this</h3>

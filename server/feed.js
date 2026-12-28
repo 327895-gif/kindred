@@ -71,7 +71,7 @@ export function plan(ctx) {
   const lessIds = new Set(ctx.less.map(l => l.id)), less = ctx.less.filter(l => now - l.t < 60 * 86400e3 && items.has(l.id)).map(l => items.get(l.id))
   const seen = new Set(ctx.acts.map(a => a.id)), pool = [], tail = [], first = []
   for (const it of ctx.items) {
-    if (it.owner === meId) { (now - it.t < 3600e3 ? first : tail).push({ id: it.id, slot: 'own', why: '' }); continue }
+    if (it.owner === meId) { if (it.board) continue; /* on your own board already */ (now - it.t < 3600e3 && first.length < 2 ? first : tail).push({ id: it.id, slot: 'own', why: '' }); continue }
     if (lessIds.has(it.id)) continue
     const links = groups.map(g => ({ g, ...link(it, g, meaning) })).filter(l => l.v >= P.step).sort((a, b) => b.v * (0.4 + b.g.w) - a.v * (0.4 + a.g.w))
     // closer to something you said "less" about than to anything you picked: out of the way, at the very end
@@ -96,14 +96,14 @@ export function plan(ctx) {
   const find = {
     s: () => from(l => l.v >= P.near, 1.6), n: () => from(l => l.v < P.near, 2.5),
     o: () => from(l => l.v >= P.near && l.g.last && now - l.g.last > P.stale, 1.6),
-    p: () => best(left().filter(p => p.it.ownerNew), p => ({ s: p.base - crowd(p) })),
+    p: () => best(left().filter(p => p.it.ownerNew && !(p.links[0] && !room(p.links[0].g, p.links[0].v >= P.near))), p => ({ s: p.base - crowd(p), l: p.links[0] })),
     w: () => best(left().filter(p => !p.links.length), p => ({ s: rnd('wild' + ctx.seed + p.it.id) - crowd(p) }))
   }
   while (taken.size < pool.length) {
     const want = SCREEN[out.length % P.screen]; let got = null, slot = ''
     for (const k of [want, 's', 'n', 'w', 'p']) { got = find[k](); if (got) { slot = k; break } }
     if (!got) { got = best(left(), p => ({ s: p.base - crowd(p), l: p.links[0] })); slot = 'rest' } // only one kind of thing left: show it rather than nothing
-    const l = got.l, why = slot === 'p' ? 'New here' : slot === 'w' ? (groups.length ? 'Something different' : '') : l ? because(l, l.v < P.near) : ''
+    const l = got.l, why = slot === 'p' && !(l && l.v >= P.near) ? 'New here' : slot === 'w' ? (groups.length ? 'Something different' : '') : l ? because(l, l.v < P.near) : ''
     taken.add(got.p); out.push({ id: got.p.it.id, slot, why, g: l?.g, near: !!l && l.v >= P.near, it: got.p.it, owner: got.p.it.owner, community: got.p.it.community })
   }
   return { order: [...first, ...out.map(({ id, slot, why }) => ({ id, slot, why })), ...tail], groups }
@@ -116,7 +116,7 @@ export function communities(groups, comms, acts, meaning) {
     let s = 0, top = null
     for (const g of groups) { const l = [link(c.item, g, meaning), ...c.posts.map(p => link(p, g, meaning))].sort((a, b) => b.v - a.v).slice(0, 3), v = (l[0].v + 0.5 * (l[1]?.v || 0) + 0.25 * (l[2]?.v || 0)) / 1.75; if (l[0].v < P.step) continue; s += g.w * v; if (!top || g.w * l[0].v > top.s) top = { s: g.w * l[0].v, l: l[0] } }
     const ids = new Set(c.posts.map(p => p.id)), n = k => [...(kept.get(k) || [])].filter(x => ids.has(x)).length, sv = n('saved'), lk = n('liked')
-    out.set(c.id, { s: Math.round(s * 100) / 100, why: sv ? `You saved ${sv === 1 ? 'something' : sv + ' things'} from here` : lk ? `You liked ${lk === 1 ? 'something' : lk + ' things'} from here` : top && top.l.v >= P.near ? because(top.l, false) : top ? because(top.l, true) : '' })
+    out.set(c.id, { s: Math.round(s * 100) / 100, why: sv ? `You saved ${sv === 1 ? 'something' : sv + ' things'} from here` : lk ? `You liked ${lk === 1 ? 'something' : lk + ' things'} from here` : top && top.l.v >= P.near ? because(top.l, false) : '' })
   }
   return out
 }

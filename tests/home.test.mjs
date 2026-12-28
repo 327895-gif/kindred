@@ -24,7 +24,7 @@ try {
   const w = dom.window, d = w.document, $ = s => d.querySelector('#view ' + s), $$ = s => [...d.querySelectorAll('#view ' + s)]
   const until = async f => { for (let i = 0; i < 80; i++) { try { if (f()) return true } catch {} await wait(50) } return false }
   const text = () => { const c = d.querySelector('#view').cloneNode(true); c.querySelectorAll('footer,.footer').forEach(x => x.remove()); return c.textContent }
-  const home = async () => { await w.K.refresh(false); w.go('home'); await wait(30) }, tiles = () => $$('.hm-person'), names = () => tiles().map(x => x.querySelector('b').textContent)
+  const home = async () => { await w.K.refresh(false); w.go('home'); await wait(30) }, tiles = () => $$('.r3-tile'), names = () => tiles().map(x => x.querySelector('.r3-under b').textContent)
   const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
   const clean = n => {
     ok(!$('[data-go="create-room"],[data-room],[data-homefilter],[data-hs="place"],[data-hs="place-setup"]') && !/\b0 |\d+ (people )?live|quiet right now/i.test(text()), `${n}: no rooms, locations or live counter`)
@@ -36,13 +36,14 @@ try {
 
   // ---------- nobody shows themselves yet ----------
   await home(); clean('nobody')
-ok(!tiles().length && /be the first one on/.test(text()) && $('.button.primary').dataset.live === 'studio' && !!$('[data-live="random"]'), 'nobody: accounts with no photo and no words are not shown; the thing to do is go live, or meet someone')
+ok(!tiles().length && /Nobody else is live right now/.test(text()) && $('.button.primary').dataset.live === 'random' && $('.button.primary').dataset.mode === 'foryou' && !!$('[data-live="studio"]') && !!$('[data-live="home-cam"]') && !$('#hmSelf'), 'nobody: nobody is made up; you can start a random chat or go live, and your camera is off')
+  $('[data-r3="meet"][data-v="anyone"]').click(); await wait(20); ok($('.button.primary').dataset.mode === 'anyone', 'you choose who random chat finds'); $('[data-r3="meet"][data-v="foryou"]').click()
 
   // ---------- one person, in words, then with a photo ----------
   await ben.api('PATCH', '/api/me', { name: 'Ben', bio: 'Fixing up my first car.', interests: [] }); await home(); clean('one')
-  ok(names().join() === 'Ben' && /Fixing up my first car/.test($('.hm-said').textContent) && !$('.hm-art img'), 'without a photo, their own words are the picture')
+  ok(names().join() === 'Ben' && /Fixing up my first car/.test($('.hm-said').textContent) && !$('.r3-tile img'), 'without a photo, their own words are the picture')
   await ben.api('PATCH', '/api/me/appearance', { avatar: PNG }); await home()
-  ok($('.hm-art img')?.getAttribute('src').startsWith('/uploads/') && /Fixing up my first car/.test($('.hm-person .hs-desc').textContent), 'with a photo, the photo is large and their words are under the name')
+  ok($('.r3-tile img')?.getAttribute('src').startsWith('/uploads/') && /Fixing up my first car/.test($('.r3-tile .hs-desc').textContent), 'with a photo, the photo is large and their words are under the name')
   $('.hm-person').click(); await wait(60); ok(w.eval('route') === 'person-detail' && w.eval('params.id') === 'ben', 'pressing a tile opens that person')
 
   // ---------- communities and posts exist, and stay off Home ----------

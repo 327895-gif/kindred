@@ -2,6 +2,20 @@
 
 (Repo and some identifiers still say Kindred: kindred.js, learnFromKindred, kindred.db. The product is **hellosame**, always lowercase.)
 
+## v27, round three: the approved look and the Explore algorithm (2026-12-28). READ THIS ONE FIRST
+Owner approved the round three design ("looks 10x BETTER") and asked for the algorithm. Spec: docs/DESIGN.md. Tags: `cp-before-round-three` (before), `cp-algorithm`, `cp-round-three` (this).
+- **Look**: `public/shell.css` + `public/shell.js`, last loaded. Neutral greys, Roboto, pixel font only on the About/Terms bar, icon menu on the left (above the bar on a phone). Red = live or leave. A person's own colour shows only on their page; the sign-up default does not count as chosen. dusk.css/look.css are still under it.
+- **Home**: people only. Random chat (your half: camera off until pressed, off again when you leave; Start), Meet: For you / Anyone / Near me, then live people, then people not live and labelled so. Chips: For you, Near me, Groups, Following.
+- **Random chat modes** `foryou` (best score for both, plus waiting time) and `near` (only when BOTH show the same town). `shared` still works on the server but is no longer offered.
+- **Explore**: `server/feed.js` (pure) + `feedFor` in server/index.js + table `feed_acts`. Separate interests, boards as links, one step outward, set mix per 20, max 4 in 10 from one interest, 60 days of "Less of this". No likes or popularity. Card menu: More like this / More, but stranger / Less of this / Why. "Same mood" is NOT built (needs a picture model).
+- **NO TOPIC LISTS (owner's rule)**: the families, synonyms, vibe lexicon and pair list are deleted from recs.js and lattice.js. Interests are close when people write the same words, share a word, list them together, or the meaning model says so. tests/recs + tests/feed fail if a list comes back. Cost: with the meaning model off, "Jazz" and "Music" are no longer linked until real people list both.
+- **Boards** = the old shelves (200 things, 60 boards). Code, routes and tables still say shelf. Save on a card opens the board picker.
+- **Profile**: banner, face, words, then Boards / Posts / Communities. **Communities**: photos + faces, ordered by what you save; inside: posts, Around now, talk.
+- **Fixed**: the nudity check froze the page about 10 s at the start of a call on a slow machine; it now warms up before the call (`HSGuard.warm`), longest pause about 60 ms. The check itself is unchanged.
+- **Not built yet**: rooms inside a community (floor plan), Looks panel and shared table in calls, guestbook, Playing now, following a board, hello clips.
+- **Not measured**: every weight in feed.js is a starting point; no real person has used it.
+- **CLUE**: `npm run test:video` now ends with tests/random.browser.test.mjs. Run one browser suite at a time.
+
 ## v24, the look (2026-12-28): no more blue, a font for each job, the bar at the bottom
 - **Colours**: v22's evening blue and cream are gone. Near-black (dark) or warm off-white (light) with coral, from public/look.css. Accounts saved with the cream default are shown coral.
 - **Fonts, one job each** (tokens at the top of public/look.css, all self-hosted, all SIL OFL): **Roboto** for reading, titles and buttons (what YouTube uses for text; YouTube Sans is Google's own and not licensed to us); **Roboto Mono italic** (`--words`) for the text of posts; **Dela Gothic One** (`--sign`) for community names; **Pixelify Sans** (`--pixel`) for the bottom bar. Averia, Fraunces and Figtree files were removed.

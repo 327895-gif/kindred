@@ -25,5 +25,5 @@ export function link(a, b) {
   }
   return best
 }
-/** would x accept y? mode: 'anyone' | 'shared' | 'topic'. A topic search opens up to anyone after widenMs, and the screen says so first. */
-export const accepts = (x, { linked, shared, waited, widenMs }) => x.mode === 'topic' ? !x.reading && (linked || waited >= widenMs) : x.mode === 'shared' ? shared : true
+/** would x accept y? mode: 'anyone' | 'foryou' | 'near' | 'shared' | 'topic'. 'foryou' takes anyone but in order of fit (server/index.js randomMatch). A topic search opens up to anyone after widenMs, and the screen says so first. */
+export const accepts = (x, { linked, shared, near, waited, widenMs }) => x.mode === 'near' ? !!near : x.mode === 'topic' ? !x.reading && (linked || waited >= widenMs) : x.mode === 'shared' ? shared : true

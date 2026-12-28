@@ -4,7 +4,7 @@
 // Loaded after hs4.js. Styles: public/dusk.css (.sh-*). Clicks: data-shelf, data-thing, data-sh.
 ;(function () {
   'use strict'
-  const U = window.HSU, { me, img, personById, ICON } = U, MAX = 12
+  const U = window.HSU, { me, img, personById, ICON } = U, MAX = 200
   const shelves = () => state.shelves || [], thing = id => (state.things || {})[id]
   const shelfById = id => shelves().find(s => s.id === id), of = uid => shelves().filter(s => s.owner === uid)
   const nameOf = id => id === me().id ? me().name : personById(id)?.name || ''
@@ -36,7 +36,7 @@
   // ---------- a shelf ----------
   let editing = false
   function shelfPage() {
-    const s = shelfById(params.id); if (!s) return gone('This shelf is gone')
+    const s = shelfById(params.id); if (!s) return gone('This board is gone')
     const mine = s.owner === me().id, edit = mine && editing
     const card = (i, n) => { const t = thing(i.id), others = keepers(i.id).filter(k => k.shelf.owner !== s.owner)
       return `<article class="sh-item"><button class="sh-art" data-thing="${esc(i.id)}" data-from="${esc(s.id)}">${face(t, i)}</button>
@@ -44,8 +44,8 @@
         ${edit ? `<form data-sh-note="${esc(i.id)}"><input name="note" maxlength="200" value="${esc(i.note)}" placeholder="Why is it here?" aria-label="Why is it here?"><button class="button small">Save</button></form>
           <div class="sh-move"><button class="button small" data-sh="move" data-id="${esc(i.id)}" data-by="-1" ${n ? '' : 'disabled'}>Earlier</button><button class="button small" data-sh="move" data-id="${esc(i.id)}" data-by="1" ${n < s.items.length - 1 ? '' : 'disabled'}>Later</button><button class="button small k-danger" data-sh="take-off" data-id="${esc(i.id)}">Take off</button></div>`
           : i.note ? `<p class="hs-desc">${esc(i.note)}</p>` : ''}
-        ${!edit && others.length ? `<button class="sh-also" data-shelf="${esc(others[0].shelf.id)}">also on ${esc(nameOf(others[0].shelf.owner))}’s shelf <i>${esc(others[0].shelf.name)}</i></button>` : ''}</article>` }
-    const acts = mine ? `${s.items.length < MAX ? `<button class="button primary" data-sh="add" data-id="${esc(s.id)}">Put something on it</button>` : ''}<button class="button" data-sh="edit">${edit ? 'Done' : 'Arrange'}</button>${edit ? '<button class="button" data-sh="rename">Rename</button><button class="button k-danger" data-sh="clear">Take the shelf down</button>' : ''}`
+        ${!edit && others.length ? `<button class="sh-also" data-shelf="${esc(others[0].shelf.id)}">also on ${esc(nameOf(others[0].shelf.owner))}’s board <i>${esc(others[0].shelf.name)}</i></button>` : ''}</article>` }
+    const acts = mine ? `${s.items.length < MAX ? `<button class="button primary" data-sh="add" data-id="${esc(s.id)}">Add something</button>` : ''}<button class="button" data-sh="edit">${edit ? 'Done' : 'Arrange'}</button>${edit ? '<button class="button" data-sh="rename">Rename</button><button class="button k-danger" data-sh="clear">Delete board</button>' : ''}`
       : `<button class="hs-textlink" data-sh="report" data-id="${esc(s.id)}">Report</button>`
     return `<div class="page active sh-page"><header class="sh-head"><div><h1>${esc(s.name)}</h1>${who(s.owner)}</div><div class="sh-acts">${acts}</div></header>
       ${s.items.length ? `<div class="sh-grid">${s.items.map(card).join('')}</div>` : `<p class="hs-desc">${mine ? 'Nothing on it yet.' : 'Nothing on it right now.'}</p>`}</div>${footer()}`
@@ -53,7 +53,7 @@
 
   // ---------- the door: one thing, and the people behind it ----------
   function thingPage() {
-    const t = thing(params.id), ks = t ? keepers(t.id) : []; if (!t || !ks.length) return gone('This isn’t on anyone’s shelf now')
+    const t = thing(params.id), ks = t ? keepers(t.id) : []; if (!t || !ks.length) return gone('This isn’t on anyone’s board now')
     const p = post(t), lead = ks.find(k => k.shelf.id === params.from) || ks[0], title = titleOf(t, lead.item), have = ks.some(k => k.shelf.owner === me().id)
     // near this: what sits beside it on the same shelves. Things found on several of those shelves come first.
     const near = new Map(); for (const s of shelves()) if (s.items.some(i => i.id === t.id)) for (const i of s.items) if (i.id !== t.id) { const n = near.get(i.id) || { n: 0, i, s }; n.n++; near.set(i.id, n) }
@@ -62,10 +62,10 @@
       return `<li>${who(k.shelf.owner)}${k.item.note ? `<p class="hs-desc">${esc(k.item.note)}</p>` : ''}<div class="sh-row"><button class="sh-also" data-shelf="${esc(k.shelf.id)}">on <i>${esc(k.shelf.name)}</i></button>${mine ? '' : `<button class="hs-textlink" data-sh="say" data-id="${esc(k.shelf.owner)}">Say something</button>`}</div></li>` }
     return `<div class="page active sh-door"><div class="sh-stage"><main><div class="sh-big">${face(t, lead.item, true)}</div>
         ${title ? `<h1>${esc(title)}</h1>` : ''}
-        <div class="sh-acts"><button class="button ${have ? '' : 'primary'}" data-sh="keep" data-id="${esc(t.id)}" data-from="${esc(lead.shelf.id)}">${have ? 'Put it on another shelf' : 'Put it on my shelf'}</button>
+        <div class="sh-acts"><button class="button ${have ? '' : 'primary'}" data-sh="keep" data-id="${esc(t.id)}" data-from="${esc(lead.shelf.id)}">${have ? 'Save to another board' : 'Save to a board'}</button>
           ${t.link ? `<a class="button" href="${esc(t.link)}" target="_blank" rel="noopener noreferrer">Open ${esc(host(t.link))}</a>` : ''}${p ? `<button class="button" data-post="${esc(p.id)}">See the post</button>` : ''}</div></main>
-      <aside><h2>Kept by</h2><ul class="sh-keepers">${ks.map(row).join('')}</ul></aside></div>
-      ${beside.length ? `<h2 class="sh-near">Kept beside it</h2><div class="sh-grid">${beside.map(b => `<article class="sh-item"><button class="sh-art" data-thing="${esc(b.i.id)}" data-from="${esc(b.s.id)}">${face(thing(b.i.id), b.i)}</button><button class="sh-also" data-shelf="${esc(b.s.id)}">${esc(nameOf(b.s.owner))}, <i>${esc(b.s.name)}</i></button></article>`).join('')}</div>` : ''}</div>${footer()}`
+      <aside><h2>On these boards</h2><ul class="sh-keepers">${ks.map(row).join('')}</ul></aside></div>
+      ${beside.length ? `<h2 class="sh-near">Saved beside it</h2><div class="sh-grid">${beside.map(b => `<article class="sh-item"><button class="sh-art" data-thing="${esc(b.i.id)}" data-from="${esc(b.s.id)}">${face(thing(b.i.id), b.i)}</button><button class="sh-also" data-shelf="${esc(b.s.id)}">${esc(nameOf(b.s.owner))}, <i>${esc(b.s.name)}</i></button></article>`).join('')}</div>` : ''}</div>${footer()}`
   }
 
   // ---------- putting something on a shelf ----------
@@ -78,12 +78,12 @@
           : kind === 'link' ? '<label for="shLink">Link</label><input id="shLink" name="link" class="setting-field" type="url" maxlength="500" placeholder="https://" required>'
           : '<label for="shWords">Words</label><textarea id="shWords" name="words" maxlength="600" required placeholder="A line from a song, a thought, something you overheard"></textarea>'}</div>`
     const shelf = params.shelf && shelfById(params.shelf)
-    return `<div class="page active sh-form">${pageHead('Put something on a shelf', 'A shelf holds 12 things at most, so pick ones you would tell someone about.')}<form id="keepForm" class="form-layout">${pick}
+    return `<div class="page active sh-form">${pageHead('Add to a board')}<form id="keepForm" class="form-layout">${pick}
       ${t || p ? '' : `<div class="form-field"><label for="shTitle">What is it? ${kind === 'link' ? '' : '<span class="hs-fine">(optional)</span>'}</label><input id="shTitle" name="title" class="setting-field" maxlength="100" ${kind === 'link' ? 'required' : ''}></div>`}
       <div class="form-field"><label for="shNote">Why is it here? <span class="hs-fine">(optional)</span></label><input id="shNote" name="note" class="setting-field" maxlength="200" placeholder="One line, in your words"></div>
-      <div class="form-field"><label for="shWhich">Shelf</label><select id="shWhich" name="shelf" class="setting-field">${open.map(s => `<option value="${esc(s.id)}" ${shelf && shelf.id === s.id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}<option value="" ${open.length ? '' : 'selected'}>A new shelf</option></select></div>
-      <div class="form-field" id="shNewWrap" ${open.length ? 'hidden' : ''}><label for="shNew">Name the new shelf</label><input id="shNew" name="newShelf" class="setting-field" maxlength="60" placeholder="Something only you would call it"></div>
-      <button class="button primary hs-btn-xl">Put it there</button></form></div>${footer()}`
+      <div class="form-field"><label for="shWhich">Board</label><select id="shWhich" name="shelf" class="setting-field">${open.map(s => `<option value="${esc(s.id)}" ${shelf && shelf.id === s.id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}<option value="" ${open.length ? '' : 'selected'}>A new board</option></select></div>
+      <div class="form-field" id="shNewWrap" ${open.length ? 'hidden' : ''}><label for="shNew">Name the new board</label><input id="shNew" name="newShelf" class="setting-field" maxlength="60" placeholder="Something only you would call it"></div>
+      <button class="button primary hs-btn-xl">Save</button></form></div>${footer()}`
   }
 
   // ---------- on profiles: three shelves at a glance ----------
@@ -128,8 +128,8 @@
     else if (a === 'all') go(d.id === me().id ? 'profile' : 'person-detail', { id: d.id, shelves: 'all' })
     else if (a === 'report') { window.__report = { type: 'shelf', id: d.id }; go('report') }
     else if (a === 'say') { const what = window.hsThingName(params.id); messageTarget = d.id; if (!state.messageContacts.includes(d.id)) state.messageContacts.unshift(d.id); go('messages'); const i = document.querySelector('#view form input:not([type=hidden]),#view form textarea'); if (i && !i.value) { i.value = `About “${what}”: `; i.focus() } }
-    else if (a === 'rename') { const n = prompt('Name this shelf', s.name); if (n && n.trim()) act(async () => { await K.api('PATCH', '/api/shelves/' + s.id, { name: n }); await K.refresh() }) }
-    else if (a === 'clear') { if (confirm('Take this shelf down? Photos and words you added come down with it.')) act(async () => { await K.api('DELETE', '/api/shelves/' + s.id); editing = false; await K.refresh(false); go('profile') }) }
+    else if (a === 'rename') { const n = prompt('Name this board', s.name); if (n && n.trim()) act(async () => { await K.api('PATCH', '/api/shelves/' + s.id, { name: n }); await K.refresh() }) }
+    else if (a === 'clear') { if (confirm('Delete this board? Photos and words you added go with it.')) act(async () => { await K.api('DELETE', '/api/shelves/' + s.id); editing = false; await K.refresh(false); go('profile') }) }
     else if (a === 'take-off') act(async () => { await K.api('DELETE', `/api/shelves/${s.id}/things/${d.id}`); await K.refresh() })
     else if (a === 'move') { const ids = s.items.map(i => i.id), i = ids.indexOf(d.id), j = i + Number(d.by); if (j < 0 || j >= ids.length) return; [ids[i], ids[j]] = [ids[j], ids[i]]; act(async () => { await K.api('PATCH', '/api/shelves/' + s.id, { order: ids }); await K.refresh() }) }
   }, true)

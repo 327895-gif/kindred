@@ -45,5 +45,8 @@
   function snapshot(video) {
     try { if (!video || !video.videoWidth) return ''; const c = document.createElement('canvas'), w = Math.min(480, video.videoWidth); c.width = w; c.height = Math.round(w * video.videoHeight / video.videoWidth); c.getContext('2d').drawImage(video, 0, 0, c.width, c.height); return c.toDataURL('image/jpeg', 0.7) } catch { return '' }
   }
-  window.HSGuard = { watch, snapshot, preload: () => load(), RULES }
+  // the first check compiles the model and can freeze a slow computer for seconds: do that before a call, never during one
+  let warmed = null
+  const warm = () => warmed || (warmed = load().then(m => { if (!m) { warmed = null; return } const c = document.createElement('canvas'); c.width = c.height = 224; c.getContext('2d').fillRect(0, 0, 224, 224); return m.classify(c) }).catch(() => { warmed = null }))
+  window.HSGuard = { watch, snapshot, warm, preload: () => load(), RULES }
 })()

@@ -254,12 +254,12 @@ try {
 
   // ---------------- v16: recommendations learn from what people do ----------------
   const RU = {}
-  for (const [h, ints] of Object.entries({ kaa: ['Jazz', 'Cooking'], kbb: ['Music', 'Baking'], kcc: ['Chess'], kdd: ['Jazz'], kee: ['Chess'] })) {
+  for (const [h, ints] of Object.entries({ kaa: ['Jazz', 'Cooking'], kbb: ['Jazz piano', 'Baking'], kcc: ['Chess'], kdd: ['Jazz'], kee: ['Chess'] })) {
     RU[h] = user(); const su = await RU[h].api('POST', '/api/signup', { dob: '1995-05-05', handle: h, name: h.toUpperCase(), password: 'password123', interests: ints })
   }
   const recs = async (h, kind, id) => (await RU[h].api('GET', '/api/bootstrap')).j.recs[kind][id]
   ok((await recs('kaa', 'people', 'kdd')).why.includes('You both like Jazz') && (await recs('kaa', 'people', 'kbb')).why.some(w => /close to your/.test(w)), 'server sends scores with reasons (exact and close matches)')
-  ok((await recs('kaa', 'people', 'kdd')).s > (await recs('kaa', 'people', 'kbb')).s && (await recs('kaa', 'people', 'kbb')).s > (await recs('kaa', 'people', 'kcc')).s, 'ranking: Jazz fan > Music fan > Chess player for a jazz lover')
+  ok((await recs('kaa', 'people', 'kdd')).s > (await recs('kaa', 'people', 'kbb')).s && (await recs('kaa', 'people', 'kbb')).s > (await recs('kaa', 'people', 'kcc')).s, 'ranking: Jazz fan > jazz piano fan > Chess player for a jazz lover')
   const RW = {}; for (const h of Object.keys(RU)) RW[h] = await ws(RU[h]); await wait(150)
   async function call(a, b, ms, enderSide, how) {
     RW[a].send({ type: 'available' }); RW[b].send({ type: 'available' }); await wait(150)

@@ -64,6 +64,7 @@
     S.ws.onmessage = ev => { let m; try { m = JSON.parse(ev.data) } catch { return } onMsg(m) }
   }
   const RANDOM_DENIED = { age: 'Random video chat is for adults only.', 'age-required': 'Add your date of birth first.', busy: 'Leave your current conversation first.', slow: 'You have started a lot of chats in the last hour. Take a break and come back later.',
+    town: 'Add your town in Edit profile, and choose to show it, to meet people near you.',
     trust: 'Random video opens once you\u2019re set up:', cooldown: 'You\u2019re on a break from random video.' }
   const UNAVAILABLE = { busy: 'They have a full queue or are busy right now. Try again in a moment.', gone: 'They are no longer live.', shared: 'They are only taking requests from people with shared interests.', following: 'They are only taking requests from people they follow.' }
   function onMsg(m) {
@@ -131,8 +132,8 @@
     document.querySelectorAll('.hs-camoff-self').forEach(el => { el.hidden = S.camOn })
   }
   function releaseMedia(force) {
-    if (!force && (S.live || S.call || S.room || S.studio || S.lobby || S.random)) return
-    stopMeter(); S.stream?.getTracks().forEach(t => t.stop()); S.stream = null
+    if (!force && (S.live || S.call || S.room || S.studio || S.lobby || S.random || S.homeCam)) return
+    S.homeCam = false; stopMeter(); S.stream?.getTracks().forEach(t => t.stop()); S.stream = null
   }
   function allSenders() {
     const pcs = []; if (S.call?.pc) pcs.push(S.call.pc); if (S.room) for (const r of S.room.peers.values()) if (r.pc) pcs.push(r.pc)
@@ -310,13 +311,13 @@
     const video = R.start === 'video'
     if (!video && S.stream) { stopMeter(); releaseMedia(true) } // starting in text: the camera stays off
     const opt = (name, on, v, t, d) => `<label class="hs-radio"><input type="radio" name="${name}" value="${v}" ${on === v ? 'checked' : ''}><b>${t}</b><small>${d}</small></label>`
-    const who = R.mode === 'topic' && R.say ? 'Looking for someone close to what you wrote. If nobody fits within 30 seconds, you\u2019ll meet anyone who\u2019s looking.' : R.mode === 'shared' ? 'Only people who share at least one of your interests.' : 'Anyone who is looking right now.'
+    const who = R.mode === 'topic' && R.say ? 'Looking for someone close to what you wrote. If nobody fits within 30 seconds, you\u2019ll meet anyone who\u2019s looking.' : R.mode === 'near' ? 'Only people who show the same town as you.' : R.mode === 'foryou' ? 'Whoever is looking and fits you best.' : 'Anyone who is looking right now.'
     const right = R.waiting
       ? `<div class="hs-rand-wait" role="status" aria-live="polite"><span class="hs-rand-pulse" aria-hidden="true"></span><h3>Looking for someone…</h3>${R.say ? `<blockquote class="hs-say-quote">${esc(R.say)}</blockquote>` : ''}<p class="hs-fine">${who} ${video ? 'You start on video, unless they chose text.' : 'You start by typing. Cameras stay off until you both say yes.'}</p>
           ${R.say && canKeep(R.say) ? '<button type="button" class="button" data-live="say-keep">Add this to my profile</button><p class="hs-fine">So people can find you by it when you\u2019re not here.</p>' : ''}
           <button type="button" class="button hs-btn-xl" data-live="random-cancel">Stop looking</button></div>`
       : `<div class="hs-field hs-say"><label for="hsSay">What do you want to talk about right now?</label><textarea id="hsSay" maxlength="140" rows="2" placeholder="The more specific, the better the match">${esc(R.say)}</textarea><small class="hs-fine">Matched by meaning, not keywords. The person you meet sees it. It isn\u2019t saved to your profile.</small></div>
-        <fieldset class="hs-field hs-accept"><span>Who do you want to meet?</span>${opt('hsRandMode', R.mode, 'topic', 'Closest to what I wrote', 'Opens up to anyone if nobody fits within 30 seconds')}${opt('hsRandMode', R.mode, 'anyone', 'Anyone', 'A completely random person who is also looking')}${opt('hsRandMode', R.mode, 'shared', 'Someone who shares an interest', 'Still random, but you have at least one interest in common')}</fieldset>
+        <fieldset class="hs-field hs-accept"><span>Who do you want to meet?</span>${opt('hsRandMode', R.mode, 'foryou', 'For you', 'Whoever is looking and fits you best')}${opt('hsRandMode', R.mode, 'topic', 'Closest to what I wrote', 'Opens up to anyone if nobody fits within 30 seconds')}${opt('hsRandMode', R.mode, 'anyone', 'Anyone', 'A completely random person who is also looking')}${opt('hsRandMode', R.mode, 'near', 'Near me', 'Only people who show the same town as you')}</fieldset>
         <fieldset class="hs-field hs-accept hs-startpick"><span>How do you want to start?</span>${opt('hsRandStart', R.start, 'text', 'Typing', 'Cameras come on only if you both want to')}${opt('hsRandStart', R.start, 'video', 'On video', 'If they chose typing, you start with that')}</fieldset>
         <div class="hs-studio-go"><button type="button" class="button primary hs-btn-xl" data-live="random-go">${ic('shuffle')} Start</button></div>
         <p class="hs-fine">You can press Next at any time to meet someone else, and Report ends the conversation. You won't be matched with the same person again straight away, or ever with someone you've blocked. Calls aren't recorded.</p>`
@@ -341,8 +342,14 @@
     if (R.start === 'video' && !S.stream) return toast('Allow your camera and microphone first, or start by typing.')
     if (!S.wsOpen) return toast('Still connecting. Try again in a moment.')
     S.pref = { mode: R.mode, say: R.say, start: R.start }
-    R.waiting = true; R.note = ''; drawRandom()
+    R.waiting = true; R.note = ''; drawRandom(); if (R.start === 'video') window.HSGuard?.warm?.()
     tx({ type: 'random-join', mode: R.mode, say: R.say, start: R.start, topics: [] })
+  }
+  // your own half of the random chat on Home. Off until you press it, off again when you leave Home.
+  async function homeCam(on) {
+    if (!on) { S.homeCam = false; releaseMedia(); return rerender() }
+    S.camOn = true; if (!(await ensureStream())) return
+    S.homeCam = true; rerender(); attachSelf(); setTimeout(() => window.HSGuard?.warm?.(), 600) // your own picture first
   }
   function closeRandom(keepMedia) {
     if (S.random?.waiting) tx({ type: 'random-leave' })
@@ -704,7 +711,8 @@
     else if (a === 'hangup') { closeCall(true); stopLive(true); toast('Call ended.') }
     else if (a === 'next' && S.call?.random) { const mode = S.call.mode; closeCall(true, 'next', true); S.random = { ...S.pref, mode, waiting: false, note: '' }; drawRandom().then(startRandom) }
     else if (a === 'next') { closeCall(true, 'next'); toast('You are still live. The next request will show in your dock.') }
-    else if (a === 'random') openRandom()
+    else if (a === 'random') { const on = S.homeCam && S.stream; if (on) S.pref.start = 'video'; openRandom(b.dataset.mode || undefined); if (on && S.random) startRandom() } // camera already on: straight to looking
+    else if (a === 'home-cam') homeCam(!S.homeCam)
     else if (a === 'random-go') startRandom()
     else if (a === 'random-cancel') { tx({ type: 'random-leave' }); if (S.random) { S.random.waiting = false; drawRandom() } }
     else if (a === 'random-close') closeRandom()
@@ -761,7 +769,7 @@
   window.addEventListener('beforeunload', () => { try { S.ws?.close() } catch {} })
 
   // ======================= Home hooks =======================
-  window.HSLive = { state: () => ({ connected: S.wsOpen, live: S.live, people: S.livePeople, queue: S.queue, pendingOut: S.pendingOut, inCall: !!S.call, inRoom: !!S.room, random: S.random ? { ...S.random } : null, callRandom: !!S.call?.random }), openStudio, joinRoom, openRandom }
+  window.HSLive = { attachSelf, homeCam, state: () => ({ homeCam: !!S.homeCam && !!S.stream, connected: S.wsOpen, live: S.live, people: S.livePeople, queue: S.queue, pendingOut: S.pendingOut, inCall: !!S.call, inRoom: !!S.room, random: S.random ? { ...S.random } : null, callRandom: !!S.call?.random }), openStudio, joinRoom, openRandom }
   window.liveButton = () => `<button class="button small ${S.live ? '' : 'primary'}" data-live="${S.live ? 'stop' : 'studio'}">${S.live ? 'Stop being live' : 'Go live'}</button>`
   const DAY = 86400e3
   function rankedPeople() {
