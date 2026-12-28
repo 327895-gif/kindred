@@ -18,7 +18,8 @@
     stream: null, micOn: true, camOn: true, camId: '', micId: '',
     livePeople: [], queue: [], pendingOut: null, afterLive: null,
     call: null, room: null, studio: false, lobby: null, dockMin: false,
-    random: null // { mode: 'anyone'|'shared', waiting: bool, note } while the Talk-to-someone screen is open
+    random: null, // { mode: 'topic'|'anyone'|'shared', say, start: 'text'|'video', waiting, note } while the Talk-to-someone screen is open
+    pref: { mode: 'topic', say: '', start: 'text' } // last choices, this visit only
   }
   let mirror = true; try { mirror = localStorage.getItem(PREF) !== '0' } catch {}
   document.body.classList.toggle('hs-mirror', mirror)
@@ -77,10 +78,14 @@
       case 'declined': S.pendingOut = null; toast('They declined this time.'); rerender(); break
       case 'expired': S.pendingOut = null; toast('No answer. The request expired.'); rerender(); break
       case 'unavailable': S.pendingOut = null; toast(UNAVAILABLE[m.reason] || 'That person is not available right now.'); rerender(); break
-      case 'matched': if (m.random) { const r = S.random; closeRandom(true); startCall(m.partner, m.initiator, { random: true, shared: m.shared || [], mode: r ? r.mode : 'anyone' }) } else startCall(m.partner, m.initiator); break
+      case 'matched': if (m.random) { const r = S.random; closeRandom(true); startCall(m.partner, m.initiator, { random: true, shared: m.shared || [], mode: r ? r.mode : S.pref.mode, text: !!m.text, say: m.say, why: m.why, wide: m.wide }) } else startCall(m.partner, m.initiator); break
       case 'random-waiting': if (S.random) { S.random.waiting = true; drawRandom() } break
       case 'random-denied': if (S.random) { S.random.waiting = false; drawRandom() } toast((RANDOM_DENIED[m.reason] || 'Random chat is not available right now.') + (m.missing && m.missing.length ? ' ' + m.missing.join(' \u00b7 ') + '.' : '')); if (m.reason === 'age' || m.reason === 'age-required') closeRandom(); break
       case 'random-left': break
+      case 'video-asked': if (S.call?.text) { S.call.theyAsk = true; drawVideoAsk() } break
+      case 'video-unasked': if (S.call?.text) { S.call.theyAsk = false; drawVideoAsk() } break
+      case 'video-no': if (S.call?.text) { S.call.asked = false; releaseMedia(true); drawVideoAsk(); drawCallCtrls(); toast(`${S.call.partner.name} would rather keep typing for now.`) } break
+      case 'video-on': if (S.call?.text) goVideo(m.initiator); break
       case 'signal': onSignal(m.data); break
       case 'call-chat': if (S.call) { S.call.chat.push({ name: m.name, text: m.text }); if (S.call.panel !== 'chat') S.call.unread++; drawCallSide(); drawCallCtrls() } break
       case 'ended': if (S.call) { const wasRandom = S.call.random, mode = S.call.mode; toast(`${S.call.partner.name} left the conversation.`); closeCall(false, null, wasRandom); if (wasRandom) openRandom(mode, `${S.lastPartner || 'They'} moved on. Ready for someone new?`) } break
@@ -278,41 +283,64 @@
 
   // ======================= Talk to someone (random encounters) =======================
   // CLUE: the server picks the partner (server/index.js randomMatch): random among eligible adults, not ranked by recommendations.
-  //       "Shares an interest" is a filter, not a score. Next ends the call and goes straight back into the queue.
+  //       v21: say what you want to talk about (matched by meaning, server/talk.js) and start by typing; video needs a yes from both.
+  //       Next ends the conversation and goes straight back into the queue.
   function openRandom(mode, note) {
     if (S.call || S.room) return toast('Leave your current conversation first.')
     if ((state.profile || {}).ageBand !== 'adult') return toast(state.profile?.ageBand === 'teen' ? 'Random video chat is for adults only. Try a group room instead.' : 'Add your date of birth first.')
     if (S.live) stopLive(true)
     closeStudio(true)
-    S.random = { mode: mode || (S.random && S.random.mode) || 'anyone', waiting: false, note: note || '' }
+    S.random = { ...S.pref, mode: mode || S.pref.mode, waiting: false, note: note || '' }
     drawRandom(true)
   }
+  // keep what's typed and picked when the screen redraws
+  function readRandom() {
+    const R = S.random, t = $id('hsSay'); if (!R) return
+    if (t) R.say = t.value.replace(/\s+/g, ' ').trim()
+    R.mode = document.querySelector('input[name=hsRandMode]:checked')?.value || R.mode
+    R.start = document.querySelector('input[name=hsRandStart]:checked')?.value || R.start
+  }
+  const canKeep = say => { const bio = state.profile?.bio || ''; return say.length >= 8 && !bio.toLowerCase().includes(say.toLowerCase()) && bio.length + say.length + 2 <= 300 }
   async function drawRandom(first) {
     const R = S.random; if (!R) return
     let o = $id('hsRandom')
     if (!o) { o = document.createElement('div'); o.id = 'hsRandom'; o.className = 'hs-ov'; document.body.appendChild(o); document.body.classList.add('hs-noscroll') }
-    const opt = (v, t, d) => `<label class="hs-radio"><input type="radio" name="hsRandMode" value="${v}" ${R.mode === v ? 'checked' : ''} ${R.waiting ? 'disabled' : ''}><b>${t}</b><small>${d}</small></label>`
+    const video = R.start === 'video'
+    if (!video && S.stream) { stopMeter(); releaseMedia(true) } // starting in text: the camera stays off
+    const opt = (name, on, v, t, d) => `<label class="hs-radio"><input type="radio" name="${name}" value="${v}" ${on === v ? 'checked' : ''}><b>${t}</b><small>${d}</small></label>`
+    const who = R.mode === 'topic' && R.say ? 'Looking for someone close to what you wrote. If nobody fits within 30 seconds, you\u2019ll meet anyone who\u2019s looking.' : R.mode === 'shared' ? 'Only people who share at least one of your interests.' : 'Anyone who is looking right now.'
     const right = R.waiting
-      ? `<div class="hs-rand-wait" role="status" aria-live="polite"><span class="hs-rand-pulse" aria-hidden="true"></span><h3>Looking for someone…</h3><p class="hs-fine">${R.mode === 'shared' ? 'Only people who share at least one of your interests.' : 'Anyone who is looking right now.'} You'll be connected as soon as someone is free.</p>
+      ? `<div class="hs-rand-wait" role="status" aria-live="polite"><span class="hs-rand-pulse" aria-hidden="true"></span><h3>Looking for someone…</h3>${R.say ? `<blockquote class="hs-say-quote">${esc(R.say)}</blockquote>` : ''}<p class="hs-fine">${who} ${video ? 'You start on video, unless they chose text.' : 'You start by typing. Cameras stay off until you both say yes.'}</p>
+          ${R.say && canKeep(R.say) ? '<button type="button" class="button" data-live="say-keep">Add this to my profile</button><p class="hs-fine">So people can find you by it when you\u2019re not here.</p>' : ''}
           <button type="button" class="button hs-btn-xl" data-live="random-cancel">Stop looking</button></div>`
-      : `<fieldset class="hs-field hs-accept"><span>Who do you want to meet?</span>${opt('anyone', 'Anyone', 'A completely random person who is also looking')}${opt('shared', 'Someone who shares an interest', 'Still random, but you have at least one interest in common')}</fieldset>
+      : `<div class="hs-field hs-say"><label for="hsSay">What do you want to talk about right now?</label><textarea id="hsSay" maxlength="140" rows="2" placeholder="The more specific, the better the match">${esc(R.say)}</textarea><small class="hs-fine">Matched by meaning, not keywords. The person you meet sees it. It isn\u2019t saved to your profile.</small></div>
+        <fieldset class="hs-field hs-accept"><span>Who do you want to meet?</span>${opt('hsRandMode', R.mode, 'topic', 'Closest to what I wrote', 'Opens up to anyone if nobody fits within 30 seconds')}${opt('hsRandMode', R.mode, 'anyone', 'Anyone', 'A completely random person who is also looking')}${opt('hsRandMode', R.mode, 'shared', 'Someone who shares an interest', 'Still random, but you have at least one interest in common')}</fieldset>
+        <fieldset class="hs-field hs-accept hs-startpick"><span>How do you want to start?</span>${opt('hsRandStart', R.start, 'text', 'Typing', 'Cameras come on only if you both want to')}${opt('hsRandStart', R.start, 'video', 'On video', 'If they chose typing, you start with that')}</fieldset>
         <div class="hs-studio-go"><button type="button" class="button primary hs-btn-xl" data-live="random-go">${ic('shuffle')} Start</button></div>
-        <p class="hs-fine">You can press Next at any time to meet someone else, and Report ends the call. You won't be matched with the same person again straight away, or ever with someone you've blocked. Calls aren't recorded.</p>`
+        <p class="hs-fine">You can press Next at any time to meet someone else, and Report ends the conversation. You won't be matched with the same person again straight away, or ever with someone you've blocked. Calls aren't recorded.</p>`
     const lr = S.lastRandom, following = lr && (state.following || []).includes(lr.userId)
     const lastRow = lr ? `<div class="hs-rand-last"><span>You just talked to <b>${esc(lr.name)}</b></span><button type="button" class="button small ${following ? '' : 'primary'}" data-action="follow-person" data-id="${esc(lr.userId)}">${following ? 'Following' : 'Follow'}</button></div>` : ''
-    o.innerHTML = `<div class="hs-studio" role="dialog" aria-label="Talk to someone">
-      <header class="hs-studio-head"><div><span class="hs-kicker ${R.waiting ? 'on' : ''}"><i></i>${R.waiting ? 'Looking' : 'Random video chat'}</span><h2>Talk to someone new</h2>${R.note ? `<p class="hs-note">${esc(R.note)}</p>` : ''}</div><button class="hs-x" data-live="random-close" aria-label="Close">×</button></header>
-      <div class="hs-studio-grid"><div class="hs-studio-left">${mediaPanel()}</div><div class="hs-studio-right">${lastRow}${right}</div></div></div>`
+    o.innerHTML = `<div class="hs-studio ${video ? '' : 'hs-rand-text'}" role="dialog" aria-label="Talk to someone">
+      <header class="hs-studio-head"><div>${R.waiting ? '<span class="hs-kicker on"><i></i>Looking</span>' : ''}<h2>Talk to someone new</h2>${R.note ? `<p class="hs-note">${esc(R.note)}</p>` : ''}</div><button class="hs-x" data-live="random-close" aria-label="Close">×</button></header>
+      <div class="hs-studio-grid">${video ? `<div class="hs-studio-left">${mediaPanel()}</div>` : ''}<div class="hs-studio-right">${lastRow}${right}</div></div></div>`
+    if (!video) { if (first && !R.waiting && innerWidth > 820) $id('hsSay')?.focus(); return }
     if (S.stream) { attachSelf(); applyEnabled(); startMeter(); fillDevices() }
-    else if (first) { if (await ensureStream()) bindMedia(); else closeRandom() }
+    else if (await ensureStream()) { if (S.random === R) bindMedia(); else if (!S.call) releaseMedia() }
+    else if (S.random === R) { R.start = 'text'; R.waiting = false; drawRandom() } // no camera: typing still works
+  }
+  async function keepSay() {
+    const R = S.random, p = state.profile || {}; if (!R || !canKeep(R.say)) return
+    const bio = (p.bio || '').trim(), next = (bio ? bio + (/[.!?\u2026]$/.test(bio) ? ' ' : '. ') : '') + R.say
+    try { await K.api('PATCH', '/api/me', { name: p.name, bio: next, interests: p.interests || [] }); p.bio = next; toast('Added to your profile. You can edit it there any time.'); if (S.random?.waiting) drawRandom(); K.refresh && K.refresh() } catch (e) { toast(e.message || 'Could not save that.') }
   }
   function startRandom() {
     const R = S.random; if (!R) return
-    if (!S.stream) return toast('Allow your camera and microphone first.')
+    readRandom()
+    if (R.start === 'video' && !S.stream) return toast('Allow your camera and microphone first, or start by typing.')
     if (!S.wsOpen) return toast('Still connecting. Try again in a moment.')
-    R.mode = document.querySelector('input[name=hsRandMode]:checked')?.value || R.mode
+    S.pref = { mode: R.mode, say: R.say, start: R.start }
     R.waiting = true; R.note = ''; drawRandom()
-    tx({ type: 'random-join', mode: R.mode, topics: [] })
+    tx({ type: 'random-join', mode: R.mode, say: R.say, start: R.start, topics: [] })
   }
   function closeRandom(keepMedia) {
     if (S.random?.waiting) tx({ type: 'random-leave' })
@@ -378,14 +406,17 @@
   }
   function startCall(p, initiator, extra) {
     closeStudio(true); S.queue = []; S.pendingOut = null
-    S.call = { pc: null, partner: p, pending: [], chat: [], started: 0, unread: 0, panel: null, random: !!extra?.random, shared: extra?.shared || [], mode: extra?.mode || 'anyone' }
+    S.call = { pc: null, partner: p, pending: [], chat: [], started: 0, unread: 0, panel: null, random: !!extra?.random, shared: extra?.shared || [], mode: extra?.mode || 'anyone', text: !!extra?.text, say: extra?.say || null, wide: !!extra?.wide, asked: false, theyAsk: false }
+    if (S.call.text) { S.call.started = Date.now(); S.call.panel = 'chat' }
     S.lastPartner = p.name
     // meaning scale, tier 2: the reason you two are talking is the call's opening line (icebreaker), not their bio
-    const why = S.call.random ? (S.call.shared.length ? 'You both like ' + S.call.shared.join(', ') : '') : ((K.recs?.people?.[p.userId]?.why || []).find(w => !/^New to hellosame$/.test(w)) || '')
-    const sub = (S.call.random ? 'Random match' + (why ? ' \u00b7 ' : '') : '') + (why || (S.call.random ? '' : p.headline || 'One-to-one conversation'))
+    const why = S.call.random ? (extra.why || (S.call.say?.theirs ? `They want to talk about "${S.call.say.theirs}"` : S.call.shared.length ? 'You both like ' + S.call.shared.join(', ') : '')) : ((K.recs?.people?.[p.userId]?.why || []).find(w => !/^New to hellosame$/.test(w)) || '')
+    S.call.why = why
+    const byTopic = S.call.random && S.call.mode === 'topic' && !!S.call.say?.mine && !S.call.wide && !!why
+    const sub = byTopic ? why : (S.call.random ? 'Random match' + (why ? ' \u00b7 ' : '') : '') + (why || (S.call.random ? '' : p.headline || 'One-to-one conversation'))
     renderDock()
     $id('liveOverlay')?.remove()
-    const o = document.createElement('div'); o.id = 'liveOverlay'; o.className = 'hs-call'
+    const o = document.createElement('div'); o.id = 'liveOverlay'; o.className = 'hs-call' + (S.call.text ? ' hs-textcall' : '')
     o.innerHTML = `<header class="hs-top"><img src="${esc(avatarOf(p.userId, p.name, p.avatarUrl))}" alt=""><div class="hs-top-who"><b>${esc(p.name)}</b><small class="${why ? 'hs-top-why' : ''}">${esc(sub)}</small></div><span class="hs-timer" id="hsTimer">00:00</span><div class="hs-sp"></div>
       <button class="button small" data-live="call-panel" data-panel="profile">View profile</button><button class="button small subtle" data-live="call-report">Report</button></header><div id="hsBanner"></div>
       <div class="hs-main"><div class="hs-stage-wrap"><div class="hs-stage" id="hsStage"><video id="remoteVideo" autoplay playsinline></video><div class="hs-wait" id="liveWait">Connecting to ${esc(p.name)}…</div>${why ? `<div class="hs-ice" id="hsIce"><b>${esc(why)}</b><span>A good place to start.</span></div>` : ''}
@@ -394,7 +425,29 @@
       <footer class="hs-ctrls" id="hsCtrls"></footer>`
     document.body.appendChild(o); document.body.classList.add('hs-noscroll')
     if (why) setTimeout(() => $id("hsIce")?.classList.add("gone"), 20000) // the reason stays in the header afterwards
-    drawCallCtrls(); attachSelf()
+    drawCallCtrls()
+    if (S.call.text) drawCallSide(); else connectVideo(initiator)
+  }
+  // both said yes: the same conversation carries on, now with cameras
+  function goVideo(initiator) {
+    const c = S.call; c.text = c.asked = c.theyAsk = false
+    if (innerWidth <= 820) c.panel = null // the chat would cover the video on a phone
+    $id('liveOverlay')?.classList.remove('hs-textcall'); $id('hsBanner').innerHTML = ''; $id('hsIce')?.remove() // they've already read why they matched
+    drawCallSide(); drawCallCtrls(); connectVideo(initiator)
+  }
+  async function askVideo() {
+    const c = S.call; if (!c?.text || c.asked) return
+    if (!(await ensureStream())) return
+    if (S.call !== c || !c.text) { if (!S.call) releaseMedia(true); return } // it ended while the browser was asking
+    c.asked = !c.theyAsk; tx({ type: 'video-ask' }); if (!c.theyAsk) { drawVideoAsk(); drawCallCtrls() }
+  }
+  function drawVideoAsk() {
+    const c = S.call, el = $id('hsBanner'); if (!c || !el) return
+    el.innerHTML = c.theyAsk ? `<div class="hs-banner" role="alert"><span><b>${esc(c.partner.name)}</b> would like to turn cameras on.</span><button class="button small primary" data-live="video-ask">Turn on cameras</button><button class="button small" data-live="video-no">Not now</button></div>`
+      : c.asked ? `<div class="hs-banner" role="status"><span>Asked ${esc(c.partner.name)}. They can\u2019t see you unless they say yes.</span><button class="button small" data-live="video-no">Cancel</button></div>` : ''
+  }
+  function connectVideo(initiator) {
+    const p = S.call.partner; attachSelf()
     const rv = $id('remoteVideo')
     startGuard(rv, p)
     const fit = () => rv.classList.toggle('portrait', rv.videoHeight > rv.videoWidth)
@@ -409,6 +462,12 @@
   }
   function drawCallCtrls() {
     const c = $id('hsCtrls'); if (!c || !S.call) return
+    if (S.call.text) {
+      c.innerHTML = `<button class="hs-ctrl ${S.call.asked ? 'on' : ''}" data-live="video-ask" ${S.call.asked ? 'disabled' : ''}>${ic('cam')}<span>${S.call.asked ? 'Asked' : 'Turn on cameras'}</span></button>
+        <button class="hs-ctrl" data-live="next" title="End this conversation and meet someone new">${ic('next')}<span>Next</span></button>
+        <button class="hs-ctrl danger" data-live="hangup">${ic('leave')}<span>Leave</span></button>`
+      return
+    }
     c.innerHTML = `<button class="hs-ctrl ${S.micOn ? '' : 'off'}" data-live="mic">${ic(S.micOn ? 'mic' : 'micoff')}<span>${S.micOn ? 'Mute' : 'Unmute'}</span></button>
       <button class="hs-ctrl ${S.camOn ? '' : 'off'}" data-live="cam">${ic(S.camOn ? 'cam' : 'camoff')}<span>${S.camOn ? 'Stop video' : 'Start video'}</span></button>
       <button class="hs-ctrl ${S.call.panel === 'chat' ? 'on' : ''}" data-live="call-panel" data-panel="chat">${ic('chat')}<span>Chat${S.call.unread ? ` (${S.call.unread})` : ''}</span></button>
@@ -419,12 +478,14 @@
     const s = $id('hsSide'); if (!s || !S.call) return
     s.hidden = !S.call.panel; document.querySelector('#liveOverlay')?.classList.toggle('side-open', !!S.call.panel)
     if (!S.call.panel) return
-    const p = S.call.partner, prof = personOf(p.userId) || {}
+    const p = S.call.partner, prof = personOf(p.userId) || {}, inp0 = $id('hsChatInput'), draft = inp0 ? inp0.value : '' // a new message must not wipe what you're typing
     const tabs = `<div class="hs-side-tabs"><button class="${S.call.panel === 'chat' ? 'on' : ''}" data-live="call-panel" data-panel="chat">Chat</button><button class="${S.call.panel === 'profile' ? 'on' : ''}" data-live="call-panel" data-panel="profile">Profile</button><button class="hs-x small" data-live="call-panel" data-panel="" aria-label="Close panel">×</button></div>`
     if (S.call.panel === 'chat') {
-      s.innerHTML = tabs + `<div class="hs-chat" id="hsChat">${S.call.chat.map(m => `<div class="hs-msg ${m.me ? 'me' : ''}">${m.me ? '' : `<b>${esc(m.name)}</b>`}<span>${esc(m.text)}</span></div>`).join('') || '<p class="hs-fine">Messages here are only between you two and disappear when the call ends.</p>'}</div>
+      const y = S.call.say || {}, quoted = /^(They|You) want to talk about/.test(S.call.why || '') && (S.call.why || '').includes('\u2194')
+      const opener = S.call.random && (y.mine || y.theirs || S.call.why) ? `<div class="hs-opener">${S.call.wide ? '<p>Nobody was on your topic just now, so here\u2019s someone else who\u2019s looking.</p>' : ''}${y.theirs ? `<div><small>${esc(p.name)} wants to talk about</small><b>${esc(y.theirs)}</b></div>` : ''}${y.mine ? `<div><small>You want to talk about</small><b>${esc(y.mine)}</b></div>` : ''}${quoted ? `<p>${esc(S.call.why)}</p>` : !y.theirs && S.call.why ? `<div><b>${esc(S.call.why)}</b></div>` : ''}</div>` : ''
+      s.innerHTML = tabs + `<div class="hs-chat" id="hsChat">${opener}${S.call.chat.map(m => `<div class="hs-msg ${m.me ? 'me' : ''}">${m.me ? '' : `<b>${esc(m.name)}</b>`}<span>${esc(m.text)}</span></div>`).join('') || '<p class="hs-fine">Messages here are only between you two and disappear when the call ends.</p>'}</div>
         <form class="hs-chat-form" data-live-form="call-chat"><input id="hsChatInput" maxlength="500" placeholder="Write a message…" autocomplete="off"><button class="button small primary">Send</button></form>`
-      const ch = $id('hsChat'); ch.scrollTop = ch.scrollHeight; S.call.unread = 0; drawCallCtrls(); $id('hsChatInput')?.focus()
+      const ch = $id('hsChat'); ch.scrollTop = ch.scrollHeight; S.call.unread = 0; drawCallCtrls(); const inp1 = $id('hsChatInput'); if (inp1) { inp1.value = draft; inp1.focus() }
     } else {
       const following = state.following.includes(p.userId)
       s.innerHTML = tabs + `<div class="hs-side-prof"><div class="hs-side-cover"><img src="${esc(IMG['banner:' + p.userId] || '')}" alt=""></div><img class="hs-side-av" src="${esc(avatarOf(p.userId, p.name, p.avatarUrl))}" alt="">
@@ -639,12 +700,15 @@
     else if (a === 'mic') { if (S.call || S.room) { toggleMic(); S.call ? drawCallCtrls() : drawRoomCtrls() } else toggleMic() }
     else if (a === 'cam') { if (S.call || S.room) { toggleCam(); S.call ? drawCallCtrls() : drawRoomCtrls() } else toggleCam() }
     else if (a === 'hangup') { closeCall(true); stopLive(true); toast('Call ended.') }
-    else if (a === 'next' && S.call?.random) { const mode = S.call.mode; closeCall(true, 'next', true); S.random = { mode, waiting: false, note: '' }; drawRandom().then(startRandom) }
+    else if (a === 'next' && S.call?.random) { const mode = S.call.mode; closeCall(true, 'next', true); S.random = { ...S.pref, mode, waiting: false, note: '' }; drawRandom().then(startRandom) }
     else if (a === 'next') { closeCall(true, 'next'); toast('You are still live. The next request will show in your dock.') }
     else if (a === 'random') openRandom()
     else if (a === 'random-go') startRandom()
     else if (a === 'random-cancel') { tx({ type: 'random-leave' }); if (S.random) { S.random.waiting = false; drawRandom() } }
     else if (a === 'random-close') closeRandom()
+    else if (a === 'say-keep') keepSay()
+    else if (a === 'video-ask') askVideo()
+    else if (a === 'video-no') { const c = S.call; if (!c?.text) return; tx({ type: 'video-no' }); c.asked = c.theyAsk = false; releaseMedia(true); drawVideoAsk(); drawCallCtrls() }
     else if (a === 'call-panel') { if (!S.call) return; S.call.panel = b.dataset.panel && S.call.panel !== b.dataset.panel ? b.dataset.panel : (b.closest('.hs-side-tabs') && b.dataset.panel ? b.dataset.panel : null); drawCallSide(); drawCallCtrls() }
     else if (a === 'call-report') { if (S.call) callReport() }
     else if (a === 'guard-show') { $id('hsStage')?.classList.remove('hs-guard-blur'); S.guardShown = Date.now(); $id('hsGuardMsg')?.remove() }
@@ -688,6 +752,7 @@
   document.addEventListener('change', e => {
     const t = e.target
     if (t.id === 'hsMirror') { mirror = t.checked; document.body.classList.toggle('hs-mirror', mirror); try { localStorage.setItem(PREF, mirror ? '1' : '0') } catch {} }
+    if (t.name === 'hsRandStart') { readRandom(); drawRandom().then(() => document.querySelector('input[name=hsRandStart]:checked')?.focus()) }
     if (t.id === 'hsCamSel') switchDevice('video', t.value)
     if (t.id === 'hsMicSel') switchDevice('audio', t.value)
   })
@@ -724,8 +789,8 @@
     if (!S.wsOpen) return note('Connecting…', 'Connecting to hellosame\u2026')
     // meaning scale: meeting someone is the point, so the way to do it right now is the big thing when the grid is short
     const talk = (wide, quiet) => S.live || S.random?.waiting ? '' : `<article class="hs-person hs-talk ${wide ? 'wide' : ''}"><div class="hs-talk-in">
-      <span class="hs-kicker on"><i></i>${quiet ? 'Nobody is live right now' : 'Or meet someone at random'}</span><h3>Talk to someone</h3>
-      <p>A random video chat with another adult. Choose anyone, or only people who share one of your interests. Move on whenever you like.</p>
+      <span class="hs-kicker on"><i></i>${quiet ? 'Nobody is live right now' : 'Or meet someone new'}</span><h3>Talk to someone</h3>
+      <p>Say what’s on your mind and meet someone who wants to talk about it too. Start by typing, and turn cameras on if you both want to.</p>
       <div class="hs-talk-act"><button class="button primary" data-live="random">Start</button><button class="button" data-live="studio">Go live instead</button></div></div></article>`
     if (!S.livePeople.length) return S.live ? note('Nobody else is live right now', 'You are live, so others can find you.') : `<div class="hs-people">${talk(true, true)}</div>`
     const list = rankedPeople()

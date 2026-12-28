@@ -15,6 +15,7 @@ import * as Rec from './recs.js'
 import * as Age from './age.js'
 import * as Lat from './lattice.js'
 import * as Mean from './meaning.js'
+import * as Talk from './talk.js'
 import * as Safety from './safety.js'
 import * as ImageCheck from './imagecheck.js'
 import { fileURLToPath } from 'node:url'
@@ -245,6 +246,13 @@ function resonanceFor(meId, otherId) {
   if (ea && eb && ea.size && eb.size) { let n = 0; for (const x of ea) if (eb.has(x)) n++; beh = n ? n / (ea.size + eb.size - n) : 0 }
   return { score: r.score, thread: r.thread, common: r.common, line, ev: ev ? ev.sim : 0, beh }
 }
+// "the more you talk to someone, the more people like them you see": how much `otherId` is like the people I got on with, by meaning.
+// good = [[userId, 0..1 strength]]. Only published things are compared, both people's muted sides are left out, nothing of theirs is quoted.
+function likePeople(good, otherId) {
+  let best = null; const B = sidesFor(otherId); if (!B.length) return null
+  for (const [g, w] of good) { if (g === otherId) continue; const r = Mean.resonance(sidesFor(g), B); if (r && r.thread >= Mean.PARAMS.shown && (!best || r.score * w > best.s)) best = { s: r.score * w, id: g } }
+  return best
+}
 function mySidesView(uid) {
   const mutes = q('SELECT vec FROM meaning_mute WHERE user_id=?', uid).map(r => Mean.fromBlob(r.vec))
   return sidesFor(uid).map((s, i) => ({ i, share: Math.round(s.w * 100), muted: !!s.muted || mutes.some(m => Mean.dot(m, s.c) >= 0.8),
@@ -412,6 +420,10 @@ function computeRecs(me, users, posts, events, rooms, attendees, likeCounts, com
   if (mySides.length && !unread) {
     ctx.res = id => resonanceFor(me.id, id)
     ctx.fit = key => { const v = mvec.get(key); if (!v) return null; const f = Mean.fit(mySides, v.vec); if (!f || !f.claim) return f && { fit: f.fit, line: '' }; const k = f.claim.own[0]; return { fit: f.fit, line: k && k !== key ? 'Close to ' + describe(k, true) : '' } }
+  }
+  if (learn && mReady && !unread) {
+    const good = [...ctx.aff.p].filter(([id, w]) => w >= 1 && people.has(id)).sort((a, b) => b[1] - a[1]).slice(0, 8).map(([id, w]) => [id, Math.tanh(w / 2)])
+    if (good.length) ctx.like = id => likePeople(good, id)
   }
   const out = { people: {}, rooms: {}, posts: {}, events: {}, inferred: myInferred }
   for (const p of people.values()) out.people[p.id] = Rec.scorePerson(ctx, p)
@@ -1212,11 +1224,16 @@ function listLiveFor(viewer) {
     .map(p => ({ id: p.id, userId: p.user.id, name: p.name, about: p.about, interests: p.interests, created: p.created, headline: p.headline, topics: p.topics, avatarUrl: p.avatar, acceptFrom: p.acceptFrom }))
 }
 // ---------- random encounters ("Talk to someone") ----------
-// CLUE: this is deliberately NOT the recommender. Random means random among eligible people (same age group, adults only,
-//       not blocked, not just met). The only filter a person can add is "shares an interest with me". Longest wait goes first.
-const randomQ = new Map()        // connId -> { mode: 'anyone' | 'shared', at }
+// CLUE: this is deliberately NOT the recommender. "Anyone" is random among eligible people (same age group, adults only, not blocked,
+//       not just met), longest wait first. "shared" is a filter. "topic" (v21) pairs people by what they SAY they want to talk about
+//       (server/talk.js); what they type is kept in memory for this search only, and shown to the person they meet.
+// CLUE: a chat starts in text if either person asked for that. While it is text the server refuses to pass video signals (they
+//       contain IP addresses), and cameras only come on after BOTH have sent video-ask.
+const randomQ = new Map()        // connId -> { mode: 'anyone' | 'shared' | 'topic', at, say, vec, reading, start: 'text' | 'video' }
 const recentPair = new Map()     // 'a|b' -> time the two last met at random
 const RANDOM_COOLDOWN_MS = Number(process.env.RANDOM_COOLDOWN_MS) || 10 * 60e3
+const RANDOM_WIDEN_MS = Number(process.env.RANDOM_WIDEN_MS) || 30e3 // a topic search opens up to anyone after this
+const VIDEO_ASK_AGAIN_MS = 60e3
 const pairKey = (a, b) => a < b ? a + '|' + b : b + '|' + a
 function sharedOf(a, b) { const A = new Map([...a.interests, ...a.topics].map(x => [lc(x), x])); return [...new Set([...b.interests, ...b.topics].map(lc))].filter(x => A.has(x)).map(x => A.get(x)).slice(0, 4) }
 function randomEligible(a, b) {
@@ -1225,21 +1242,35 @@ function randomEligible(a, b) {
   if (!ua || !ub || !Age.canOneToOne(ua) || !Age.canOneToOne(ub) || !Age.sameBand(ua, ub)) return false
   if (blockedSet(a.user.id).has(b.user.id)) return false
   if (now() - (recentPair.get(pairKey(a.user.id, b.user.id)) || 0) < RANDOM_COOLDOWN_MS) return false
-  const ma = randomQ.get(a.id)?.mode, mb = randomQ.get(b.id)?.mode
-  if ((ma === 'shared' || mb === 'shared') && !sharedOf(a, b).length) return false
-  return true
+  const qa = randomQ.get(a.id), qb = randomQ.get(b.id); if (!qa || !qb) return false
+  const t = now(), shared = sharedOf(a, b).length > 0, linked = qa.mode === 'topic' || qb.mode === 'topic' ? talkLink(a, b) : null
+  return [qa, qb].every(x => Talk.accepts(x, { linked, shared, waited: t - x.at, widenMs: RANDOM_WIDEN_MS }))
+}
+// what someone published, for matching against a line (muted sides left out)
+const thingsOf = uid => sidesFor(uid).filter(s => !s.muted).flatMap(s => s.own).map(k => ({ key: k, vec: mvec.get(k)?.vec })).filter(x => x.vec)
+function talkLink(a, b) {
+  const qa = randomQ.get(a.id), qb = randomQ.get(b.id); if (!qa?.say && !qb?.say) return null
+  return Talk.link({ say: qa.say, vec: qa.vec, things: thingsOf(a.user.id) }, { say: qb.say, vec: qb.vec, things: thingsOf(b.user.id) })
 }
 function randomMatch(me) {
-  const cands = [...randomQ.entries()].filter(([cid]) => cid !== me.id).map(([cid, e]) => ({ c: conns.get(cid), at: e.at })).filter(x => x.c && randomEligible(me, x.c)).sort((x, y) => x.at - y.at)
-  if (!cands.length) return false
-  const o = cands[0].c
+  const cands = [...randomQ.entries()].filter(([cid]) => cid !== me.id).map(([cid, e]) => ({ c: conns.get(cid), at: e.at })).filter(x => x.c && randomEligible(me, x.c))
+  if (!cands.length || !randomQ.has(me.id)) return false
+  const topic = randomQ.get(me.id).mode === 'topic' // only a topic search is ordered by closeness; everyone else: longest wait first
+  for (const x of cands) x.s = topic ? talkLink(me, x.c)?.s || 0 : 0
+  cands.sort((x, y) => y.s - x.s || x.at - y.at)
+  const o = cands[0].c, qm = randomQ.get(me.id), qo = randomQ.get(o.id), lk = talkLink(me, o)
+  const text = qm.start === 'text' || qo.start === 'text'
+  // the reason each of them sees. A published thing is quoted; two lines are simply shown side by side
+  const extra = (mine, theirs, iAmA) => ({ text, say: { mine: mine.say, theirs: theirs.say }, wide: !lk && mine.mode === 'topic',
+    why: lk?.kind !== 'thing' ? '' : (lk.of === 'a') === iAmA ? `They want to talk about "${Mean.quote(theirs.say, 60)}" \u2194 ${describe(lk.key, true)}` : `You want to talk about "${Mean.quote(mine.say, 60)}" \u2194 ${describe(lk.key, false)}` })
+  for (const [c, x] of [[me, qm], [o, qo]]) { c.text = text; c.wantVideo = false; c.noVideoAt = 0; c.said = x.say }
   randomQ.delete(me.id); randomQ.delete(o.id); me.queue = o.queue = null
   me.partner = o.id; o.partner = me.id; me.callStart = o.callStart = now(); me.random = o.random = true
   recentPair.set(pairKey(me.user.id, o.user.id), now())
   recordMet(me.user.id, o.user.id, 'random', '')
   const card = c => ({ id: c.id, userId: c.user.id, name: c.name, avatarUrl: c.avatar, headline: c.headline })
-  send(o, { type: 'matched', random: true, shared: sharedOf(o, me), partner: card(me), initiator: true })
-  send(me, { type: 'matched', random: true, shared: sharedOf(me, o), partner: card(o), initiator: false })
+  send(o, { type: 'matched', random: true, shared: sharedOf(o, me), partner: card(me), initiator: true, ...extra(qo, qm, false) })
+  send(me, { type: 'matched', random: true, shared: sharedOf(me, o), partner: card(o), initiator: false, ...extra(qm, qo, true) })
   broadcastPresence(); return true
 }
 // people stay in the queue until someone eligible turns up, so look again every few seconds (cool-downs run out, blocks change)
@@ -1264,9 +1295,9 @@ function hangup(me, how = 'leave') {
   if (other) { other.partner = null; send(other, { type: 'ended' }) }
   if (other && me.callStart) {
     const secs = (now() - me.callStart) / 1000 / TS
-    for (const l of Rec.callLessons(secs, me.user.id, me.user.id, other.user.id, how)) learnAbout(l.user, l.about, l.person, l.interests, l.user === me.user.id ? other.topics : me.topics, 'call')
+    for (const l of Rec.callLessons(secs, me.user.id, me.user.id, other.user.id, how)) learnAbout(l.user, l.about, l.person, l.interests, [...(l.user === me.user.id ? other : me).topics, ...Rec.interestsInText((l.user === me.user.id ? other : me).said)], 'call')
   }
-  me.callStart = 0; me.random = false; if (other) { other.callStart = 0; other.random = false }
+  for (const c of [me, other]) if (c) { c.callStart = 0; c.random = c.text = c.wantVideo = false; c.said = '' }
 }
 function leaveRoom(me) {
   if (!me.room) return
@@ -1325,8 +1356,14 @@ wss.on('connection', (ws, req, user) => {
         me.name = u.name; me.about = u.bio; me.interests = J(u.interests, []); me.created = u.created_at; me.avatar = u.avatar ? '/uploads/' + u.avatar : ''
         me.topics = cleanInterests(m.topics).slice(0, 6); me.headline = clip(m.headline, 80)
         me.live = false; clearOutgoing(me); declineAll(me, 'declined')
-        me.queue = m.mode === 'shared' ? 'shared' : 'anyone'; randomQ.set(me.id, { mode: me.queue, at: now() })
-        broadcastPresence()
+        const say = clip(String(m.say || '').replace(/\s+/g, ' '), 140)
+        const entry = { mode: m.mode === 'topic' && say ? 'topic' : m.mode === 'shared' ? 'shared' : 'anyone', at: now(), say, vec: null, reading: false, start: m.start === 'text' ? 'text' : 'video' }
+        me.queue = entry.mode; randomQ.set(me.id, entry); broadcastPresence()
+        if (say && embedder && mReady) {
+          entry.reading = true
+          const done = v => { entry.vec = v; entry.reading = false; if (randomQ.get(me.id) === entry) randomMatch(me) } // they may have left meanwhile
+          embedder.embed([say]).then(v => done(v[0]), () => done(null))
+        }
         if (!randomMatch(me)) send(me, { type: 'random-waiting', mode: me.queue })
         break
       }
@@ -1357,7 +1394,24 @@ wss.on('connection', (ws, req, user) => {
         send(me, { type: 'matched', partner: { id: r.id, userId: r.user.id, name: r.name, avatarUrl: r.avatar, headline: r.headline }, initiator: false })
         broadcastPresence(); break
       }
-      case 'signal': if (me.partner && m.to === me.partner) send(conns.get(m.to), { type: 'signal', from: me.id, data: m.data }); break
+      case 'signal': if (me.partner && !me.text && m.to === me.partner) send(conns.get(m.to), { type: 'signal', from: me.id, data: m.data }); break
+      // cameras come on only when BOTH have asked. Saying no is quiet, and stops repeat asks for a minute
+      case 'video-ask': {
+        const o = me.partner && conns.get(me.partner); if (!o || !me.text) break
+        if (o.wantVideo) {
+          me.text = o.text = me.wantVideo = o.wantVideo = false
+          send(o, { type: 'video-on', initiator: true }); send(me, { type: 'video-on', initiator: false }); break
+        }
+        if (now() - (o.noVideoAt || 0) < VIDEO_ASK_AGAIN_MS) { send(me, { type: 'video-no' }); break }
+        if (!me.wantVideo) { me.wantVideo = true; send(o, { type: 'video-asked' }) }
+        break
+      }
+      case 'video-no': { // "not now" to their ask, or taking back your own
+        const o = me.partner && conns.get(me.partner); if (!o || !me.text) break
+        if (me.wantVideo) { me.wantVideo = false; send(o, { type: 'video-unasked' }) }
+        else if (o.wantVideo) { o.wantVideo = false; me.noVideoAt = now(); send(o, { type: 'video-no' }) }
+        break
+      }
       case 'call-chat': { const text = clip(m.text, 500); if (me.partner && text) send(conns.get(me.partner), { type: 'call-chat', name: me.name, text }); break }
       case 'hangup': hangup(me, m.reason === 'next' ? 'next' : 'leave'); broadcastPresence(); break
       case 'room-join': {

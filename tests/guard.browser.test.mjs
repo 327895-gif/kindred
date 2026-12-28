@@ -32,7 +32,7 @@ async function person(handle, name) {
 }
 const flowing = (page, sel) => page.evaluate(s => { const v = document.querySelector(s); return !!v && v.videoWidth > 0 && !v.paused }, sel)
 async function match(A, B) {
-  for (const P of [A, B]) { if (await P.page.$('[data-hs2="af-close"]')) await P.page.click('[data-hs2="af-close"]'); await P.page.evaluate(() => go('home')); await P.page.click('[data-live="random"]'); await P.page.waitForSelector('#hsRandom #hsPreview'); await P.page.click('[data-live="random-go"]') }
+  for (const P of [A, B]) { if (await P.page.$('[data-hs2="af-close"]')) await P.page.click('[data-hs2="af-close"]'); await P.page.evaluate(() => go('home')); await P.page.click('[data-live="random"]'); await P.page.click('input[name=hsRandStart][value=video]'); await P.page.waitForSelector('#hsRandom #hsPreview'); await P.page.click('[data-live="random-go"]') }
   // wait until BOTH see each other's live video (the call UI is drawn as soon as they're matched)
   let t = 0; while (t++ < 200 && !((await flowing(A.page, '#remoteVideo')) && (await flowing(B.page, '#remoteVideo')))) await wait(200)
 }

@@ -97,7 +97,7 @@ try {
   await B.page.waitForSelector('#liveOverlay', { state: 'detached' }); ok(true, 'host removes Bob and his room screen closes')
   A.page.once('dialog', d => d.accept()); await A.page.click('[data-live="room-end"]'); await A.page.waitForSelector('#liveOverlay', { state: 'detached' }); ok(true, 'host ends the room')
   // --- v17: Talk to someone (random video chat) ---
-  for (const P of [A, C]) { if (await P.page.$('[data-hs2="af-close"]')) await P.page.click('[data-hs2="af-close"]'); await P.page.evaluate(() => go('home')); await P.page.click('[data-live="random"]'); await P.page.waitForSelector('#hsRandom #hsPreview') }
+  for (const P of [A, C]) { if (await P.page.$('[data-hs2="af-close"]')) await P.page.click('[data-hs2="af-close"]'); await P.page.evaluate(() => go('home')); await P.page.click('[data-live="random"]'); await P.page.click('input[name=hsRandStart][value=video]'); await P.page.waitForSelector('#hsRandom #hsPreview') }
   await A.page.click('[data-live="random-go"]'); await A.page.waitForSelector('#hsRandom .hs-rand-wait')
   ok((await A.page.textContent('#hsRandom')).includes('Looking for someone'), 'Talk to someone: pressing Start shows "Looking for someone…" with your camera preview')
   await C.page.click('input[name=hsRandMode][value=shared]'); await C.page.click('[data-live="random-go"]')

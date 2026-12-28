@@ -184,12 +184,15 @@ export function scorePerson(ctx, u, opts = {}) {
       flags.res = Math.round(R.score * 100) / 100
     }
   }
+  // ---- v21: people like the people you've got on with, by meaning (server/index.js likePeople). Weight is a starting point, not measured yet.
+  const like = me.learn && ctx.like ? ctx.like(u.id) : null; if (like) s += 2.5 * like.s
   const a = me.learn ? 1.5 * tanh(affinityFor(aff, u.interests) / 4) : 0; s += a
   const pw = me.learn ? (aff.p.get(u.id) || 0) : 0; s += 2 * tanh(pw / 3)
   if (pw >= 1.5) why.push('You had a good chat before')
   if (latWhy) why.push(latWhy)
   else if (m.exact.length) why.push('You both like ' + listWords(m.exact.slice(0, 2).map(label)))
   else if (m.close.length) why.push(`Into ${label(m.close[0][0])}, close to your ${label(m.close[0][1])}`)
+  if (like && why.length < 2) { const n = ctx.people.get(like.id)?.name; if (n) why.push(`Into the same sort of thing as ${n}`) }
   if (ctx.follows.has(u.id)) s += 0.6
   const mutual = [...(ctx.followersOf.get(u.id) || [])].filter(x => ctx.follows.has(x) && x !== me.id)
   if (mutual.length) { s += 0.3 * Math.min(3, mutual.length); const n = ctx.people.get(mutual[0])?.name; if (n) why.push(`Followed by ${n}${mutual.length > 1 ? ` and ${mutual.length - 1} more you follow` : ''}`) }

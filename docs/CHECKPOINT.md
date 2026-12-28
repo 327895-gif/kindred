@@ -96,6 +96,19 @@ Built (v15): Moderation page (route #admin, sidebar link only for KINDRED_ADMINS
 - ChatGPT reviewed M2 (.ai-collab/illusions-review-m2.md): 2 points accepted + fixed (per-person NDCG, tie-breaking), 1 disproved with a test (PPR equals power iteration).
 - Directive docs: docs/PROJECT_VISION, CURRENT_ARCHITECTURE, PRODUCT_GAPS, RECOMMENDATION_ENGINE, DESIGN_SYSTEM, DEVELOPMENT_ROADMAP, ARCHITECTURE_DECISIONS, QA_REPORT.
 
+## v21 (2026-12-28): talk about something, start by typing, people like the people you get on with
+Ideas taken from looking at nightcap.chat (only its public write-ups; the site blocks automated reading). No design or code copied.
+- **Topic matching** (server/talk.js, queue in server/index.js): Talk to someone asks "What do you want to talk about right now?" (optional, 140 characters). Lines are compared by meaning with each other, and with what people published. Opens up to anyone after 30 s (`RANDOM_WIDEN_MS`), and says so before and after. "Anyone" stays unranked. The text is in memory only, never in the database.
+- **Bars measured** (scripts/talk-calibrate.mjs, 24 hand-written same-topic pairs, 1104 unrelated): at 0.30 finds 18/24, wrongly links 1.0%. Small set written by Claude, so re-measure when real lines exist. Fallback without the model: shared real words.
+- **Text first**: default start is typing, no camera prompt. If either person picks typing, it starts there. Cameras come on only when BOTH ask (video-ask / video-no / video-on); until then the server refuses to pass video signals (they contain IP addresses). "Not now" blocks repeat asks for 60 s.
+- **People like the people you get on with** (likePeople in server/index.js, used in recs.js scorePerson): someone you follow or had a good chat with lifts people whose published words mean similar things, with the reason "Into the same sort of thing as Fay". Off when "Learn from my activity" is off. Weight 2.5 is a starting point, NOT measured.
+- **Add this to my profile**: one press puts your line in your bio, so you can be found by it when offline.
+- Fixed: an incoming call message used to wipe what you were typing.
+- **Tests**: tests/talk.test.mjs (in `npm test`), tests/talk.browser.test.mjs (in `npm run test:video`; optional screenshot folder argument).
+- **Running tests**: server suites can run beside one browser suite, but never two browser suites at once: each loads the on-device camera checker and a 2-core machine stalls (seen 2026-12-28). OPEN: check whether that checker makes real calls stutter on slow phones. `live` has fixed 60 ms waits and can fail when the machine is busy.
+- **Not verified**: real phones, Safari/Firefox, how well matching feels with real people. Same trust gate as random video applies to text chats.
+- **Next ideas agreed with the owner**: background blur; later, live translation and a soft "near me".
+
 ## v20 (2026-12-22): launch safety + light/dark (design and sources: docs/SAFETY_DESIGN.md; going live: docs/LAUNCH.md)
 - **Adults only, trust levels, gates** (server/safety.js): production defaults ADULTS_ONLY / REQUIRE_EMAIL / TRUST_GATES on. new → verified (email) → trusted (photo, 24h, no strikes) for random video.
 - **Accounts**: email verification, password reset (Resend; dev keeps mail in memory at /api/dev/mail), Turnstile bot check when keys are set.
