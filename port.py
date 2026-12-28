@@ -162,7 +162,7 @@ assert '--sidebar:256px' in css, 'sidebar/top vars not found'
 
 # ---------- 4. write outputs ----------
 header = '// KINDRED: port of reference/kindred_full_prototype_v10.html with seeded data emptied. Search KINDRED-PATCH and see docs/CHECKPOINT.md.\n'
-html = ref.replace(m_style.group(0), '<meta name="theme-color" content="#101d33">\n<script src="/theme.js"></script>\n<link rel="stylesheet" href="/styles.css">\n<link rel="preload" href="/fonts/averia-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin>\n<link rel="preload" href="/fonts/figtree-latin.woff2" as="font" type="font/woff2" crossorigin>\n<link rel="stylesheet" href="/fonts/fonts.css">\n<link rel="stylesheet" href="/hs.css">\n<link rel="stylesheet" href="/look.css">\n<link rel="stylesheet" href="/dusk.css">')
+html = ref.replace(m_style.group(0), '<meta name="theme-color" content="#0f0e10">\n<script src="/theme.js"></script>\n<link rel="stylesheet" href="/styles.css">\n<link rel="preload" href="/fonts/roboto-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>\n<link rel="stylesheet" href="/fonts/fonts.css">\n<link rel="stylesheet" href="/hs.css">\n<link rel="stylesheet" href="/look.css">\n<link rel="stylesheet" href="/dusk.css">')
 html = html.replace(m_script.group(0), '<script src="/app.js"></script>\n<script src="/kindred.js"></script>\n<script src="/guard.js"></script>\n<script src="/live.js"></script>\n<script src="/hs.js"></script>\n<script src="/hs2.js"></script>\n<script src="/hs3.js"></script>\n<script src="/hs4.js"></script>\n<script src="/legal.js"></script>')
 html = html.replace('<body>', '<body class="booting">', 1)
 html = html.replace('Kindred prototype', 'Kindred').replace('Kindred · demo content', 'Kindred')
@@ -181,9 +181,13 @@ for _sel in ('::selection{', '.button.primary{', '.button.primary:hover{', '.cha
     while _i != -1:
         _j = css.index('}', _i); css = css[:_i] + css[_i:_j].replace('color:var(--on-text)', 'color:var(--on-accent)') + css[_j:]; _i = css.find(_sel, _j)
 import re as _re; css = _re.sub(r'color:var\(--accent\)([;}!])', r'color:var(--accent-text)\1', css) # accent as TEXT gets a readable shade in light mode
+css = _re.sub(r"font:(?:400 )?(\d+px(?:/[\d.]+)?) Georgia,(?:'Times New Roman',)?serif", r'font:700 \1 var(--display)', css) # the prototype's Georgia headings use the site's heading font
+assert 'Georgia' not in css, 'a Georgia heading was missed'
 pathlib.Path('public/styles.css').write_text(css, encoding='utf-8')
 # CLUE: hellosame coral (#ff8a6b) is the default accent and the first choice (public/look.css)
-js = js.replace("accent:'#b8a0f2'", "accent:'#efe2b0'").replace("['#b8a0f2','#84c7df'", "['#efe2b0','#b8a0f2','#84c7df'")
+js = js.replace("accent:'#b8a0f2'", "accent:'#ff8a6b'").replace("['#b8a0f2','#84c7df'", "['#ff8a6b','#b8a0f2','#84c7df'")
+for _a, _b in ((">About hellosame</button>", ">About<i> hellosame</i></button>"), (">Terms of Service</button><button data-go=\"privacy-policy\">Privacy Policy</button><button data-go=\"guidelines\">Community Guidelines</button><button data-go=\"safety\">Safety</button><span>", ">Terms<i> of Service</i></button><button data-go=\"privacy-policy\">Privacy<i> Policy</i></button><button data-go=\"guidelines\"><i>Community </i>Guidelines</button><button data-go=\"safety\">Safety</button><span>")):
+    assert js.count(_a) == 1, _a; js = js.replace(_a, _b) # the bottom bar uses the short names on a phone (public/dusk.css .footer)
 pathlib.Path('public/app.js').write_text(header + js, encoding='utf-8')
 pathlib.Path('index.html').write_text(html, encoding='utf-8')
 print('ported:', len(css), 'css chars,', len(js), 'js chars')

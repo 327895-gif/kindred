@@ -3,12 +3,16 @@
    - Mark: two overlapping circles, the overlap lit. Used as the logo and as the glyph on every "why" line.
    - Colour: warm coral is hellosame's own colour (--brand). Each person's chosen accent (--accent / --pa) still colours
      their buttons, profile and cards: room for every aesthetic.
-   - Type: Fraunces (people, headings) + Figtree (everything else), self-hosted in /fonts.
+   - Type: Roboto everywhere, bold for headings and people (owner, 2026-12-28: "the fonts youtube uses"). Self-hosted in /fonts.
    - Size follows meaning (docs/DESIGN_SYSTEM.md "the meaning scale"). */
 :root{
   --brand:#ff8a6b; --brand-soft:#ff8a6b24;
-  --display:'Fraunces',Georgia,'Times New Roman',serif;
-  --sans:'Figtree',system-ui,-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;
+  --display:'Roboto',Arial,sans-serif;
+  --sans:'Roboto',Arial,sans-serif;
+  /* different jobs, different fonts (owner, 2026-12-28). One job each, so the difference means something: */
+  --words:'Roboto Mono',ui-monospace,Menlo,Consolas,monospace; /* the text of a post, always italic */
+  --sign:'Dela Gothic One','Roboto',Arial,sans-serif;          /* a community's name, like the sign over a door */
+  --pixel:'Pixelify Sans','Roboto',Arial,sans-serif;           /* the site's own bar at the bottom of the screen */
   --bg:#0f0e10; --panel:#18171a; --panel2:#211f23; --line:#2b292e; --line2:#3e3b41;
   --text:#f4f1ec; --muted:#aaa5a0; --quiet:#88837e;
   --same:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 26 18'%3E%3Cdefs%3E%3CclipPath id='a'%3E%3Ccircle cx='9' cy='9' r='7.5'/%3E%3C/clipPath%3E%3C/defs%3E%3Ccircle cx='9' cy='9' r='7.5' fill='none' stroke='%23000' stroke-width='2'/%3E%3Ccircle cx='17' cy='9' r='7.5' fill='none' stroke='%23000' stroke-width='2'/%3E%3Ccircle cx='17' cy='9' r='7.5' clip-path='url(%23a)'/%3E%3C/svg%3E");
@@ -39,10 +43,10 @@ button,input,textarea,select{font-family:inherit}
 .brand{display:flex;align-items:center;gap:9px;font:600 27px/1 var(--display);letter-spacing:-.02em;font-optical-sizing:auto}
 .brand .hs-mark{width:34px;height:24px;color:var(--text);flex:none}
 .brand .hs-mark .lit{fill:var(--brand)}
-.brand em{font-style:italic;font-weight:500;color:var(--brand-text)}
+.brand em{font-style:normal;font-weight:700;color:var(--brand-text)}
 .brand b{display:none}
 
-/* ---------- type: headings and people in Fraunces ---------- */
+/* ---------- type: headings and people in bold Roboto ---------- */
 h1,h2,.page-head h1,.hs-section-head h2,.hs-phead h1,.hs-person h3,.hs-room h3,.hs-ebody h3,.hs-talk h3,.hs-pcard h3,.hs-post-text h3,.hs-side-prof h3,.hs-studio-head h2,.hs-ob h2,.hs-room-hero h1,.hs-ehero h1{font-family:var(--display);font-optical-sizing:auto;letter-spacing:-.01em}
 .page-head h1,.hs-page-title,.page>h1:first-child{font-size:var(--t-page);font-weight:600}
 .hs-section-head h2{font-size:26px;font-weight:600}
@@ -101,5 +105,5 @@ body #authBox .swap,body #authBox .swap button{font-size:14px}
 .hs-ob-top .hs-textlink{white-space:nowrap}
 .button.subtle{color:var(--text2)}
 /* search + community names: these two still fell back to the browser's serif instead of the display font */
-.section-title, .community-card h3 { font-family: Fraunces, Georgia, serif; }
+.section-title, .community-card h3 { font-family: var(--display); }
 .hs-search-close { margin-top: 40px; } .hs-search-kind { margin: 24px 0 14px; } .hs-empty .button { margin-top: 14px; }

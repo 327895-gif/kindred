@@ -2,6 +2,15 @@
 
 (Repo and some identifiers still say Kindred: kindred.js, learnFromKindred, kindred.db. The product is **hellosame**, always lowercase.)
 
+## v24, the look (2026-12-28): no more blue, a font for each job, the bar at the bottom
+- **Colours**: v22's evening blue and cream are gone. Near-black (dark) or warm off-white (light) with coral, from public/look.css. Accounts saved with the cream default are shown coral.
+- **Fonts, one job each** (tokens at the top of public/look.css, all self-hosted, all SIL OFL): **Roboto** for reading, titles and buttons (what YouTube uses for text; YouTube Sans is Google's own and not licensed to us); **Roboto Mono italic** (`--words`) for the text of posts; **Dela Gothic One** (`--sign`) for community names; **Pixelify Sans** (`--pixel`) for the bottom bar. Averia, Fraunces and Figtree files were removed.
+- **Bottom bar**: About, Terms, Privacy, Guidelines and Safety are fixed to the bottom of the screen (`.footer` in public/dusk.css), with short names on a phone. The sidebar's copy of those links is hidden.
+- **Home**: a post's title and its text are now two lines instead of one sentence.
+- **CLUE**: public/dusk.css is now only layout; the name is historical.
+- **CLUE**: tests/live.test.mjs runs with MEANING=off. It checks word-match reasons, and failed at random whenever the model finished loading halfway through. The model has its own test: node tests/meaning.test.mjs.
+- **CLUE**: server/notice.js (learning from what people do) is still not connected. That is Stage 3.
+
 ## v23, Stage 2 of docs/HELLOSAME_AI_BRIEF.md (2026-12-28): Home
 - **Home** (`window.homePage` in public/hs.js, styles `.hm-*` in public/dusk.css). Top to bottom: replies I haven't answered and posts by people I follow or have talked with (last 14 days); one community at full width with its purpose, latest posts and an input; up to three posts nobody has answered, from three different people; more communities, each through its real posts; the skippable setup card. Empty sections are not drawn, and no post appears twice.
 - **Data**: `home: { replies, news }` in bootstrap (`homeNews` in server/index.js), newest first, nothing scored. The unanswered posts are ordered by the existing post score, with no reason shown, because those reasons can be wrong until Stage 3 (topics are still copied from the author).

@@ -543,7 +543,7 @@ app.post('/api/signup', (req, res, next) => Safety.CONFIG.signupsOpen ? next() :
   if (netBanned(req)) return fail(res, 403, 'New accounts can\u2019t be made from this device.')
   if (one('SELECT 1 x FROM users WHERE id=?', id)) return fail(res, 409, 'That handle is taken.')
   const salt = crypto.randomBytes(16).toString('hex')
-  run('INSERT INTO users(id,name,bio,interests,salt,hash,created_at,onboarded,dob,accent) VALUES(?,?,?,?,?,?,?,0,?,\'#efe2b0\')', id, name, clip(req.body.bio, 300), JSON.stringify(cleanInterests(req.body.interests)), salt, hashPw(pw, salt), now(), String(req.body.dob).trim())
+  run('INSERT INTO users(id,name,bio,interests,salt,hash,created_at,onboarded,dob,accent) VALUES(?,?,?,?,?,?,?,0,?,\'#ff8a6b\')', id, name, clip(req.body.bio, 300), JSON.stringify(cleanInterests(req.body.interests)), salt, hashPw(pw, salt), now(), String(req.body.dob).trim())
   startSession(req, res, id); latticeSoon(); changed(allUsers())
   if (email) { run('UPDATE users SET email=? WHERE id=?', email, id); sendVerify(id, email).catch(e => console.error('verify mail', e.message)) }
   res.json({ ok: true })

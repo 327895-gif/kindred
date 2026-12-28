@@ -113,7 +113,7 @@
     if (p.kind === 'video' && p.mediaData) media = `<button class="hs-post-media" data-post="${esc(p.id)}" aria-label="Open post"><video src="${esc(p.mediaData)}" muted playsinline preload="metadata"></video><span class="play-mark"><svg viewBox="0 0 24 24"><use href="#i-play"/></svg></span></button>`
     else if (p.mediaData) media = `<button class="hs-post-media" data-post="${esc(p.id)}" aria-label="Open post"><img src="${esc(p.mediaData)}" alt="${esc(p.title || '')}" loading="lazy"></button>`
     else media = `<button class="hs-post-text" data-post="${esc(p.id)}" style="--h:${hueOf(p.id)}">${p.title ? `<h3>${esc(p.title)}</h3>` : ''}<p>${esc(p.body)}</p></button>`
-    const copy = p.mediaData && (p.title || p.body) ? `<p class="hs-post-copy">${p.title ? `<b>${esc(p.title)}</b> ` : ''}${esc(p.body)}</p>` : ''
+    const copy = p.mediaData && (p.title || p.body) ? `<p class="hs-post-copy">${p.title ? `<b>${esc(p.title)}</b> ` : ''}${p.body ? `<span class="hs-desc">${esc(p.body)}</span>` : ''}</p>` : ''
     const link = p.link ? `<a class="hs-link" href="${esc(p.link)}" target="_blank" rel="noopener noreferrer">${ICON('arrow')}<div style="min-width:0"><b>${esc(host(p.link))}</b><span>${esc(p.link)}</span></div></a>` : ''
     const kind = p.link && !p.mediaData ? 'Link' : p.kind === 'video' ? 'Video' : p.kind === 'photo' ? 'Photo' : 'Writing'
     const comm = p.community ? groups.find(g => g.id === p.community) : null
@@ -162,6 +162,8 @@
   let feat = null, adding = {} // the community on show stays put while you are on Home; adding = what you typed, per community
   const cut = (t, n) => { t = String(t || '').replace(/\s+/g, ' ').trim(); return t.length > n ? t.slice(0, n).replace(/\s+\S*$/, '') + '…' : t }
   const wordsOf = p => [realTitle(p), p.body].filter(Boolean).join(realTitle(p) && /[.!?]$/.test(realTitle(p)) ? ' ' : '. ') || (p.link ? host(p.link) : p.kind === 'video' ? 'A video' : 'A photo')
+  // a post on Home: its title, then its text in the description font (public/dusk.css .hs-desc)
+  const postWords = (p, n) => { const t = realTitle(p); return t && p.body ? `<span class="hm-words hm-title">${esc(cut(t, n))}</span> <span class="hm-words hs-desc">${esc(cut(p.body, n))}</span>` : `<span class="hm-words${p.body ? ' hs-desc' : ''}">${esc(cut(wordsOf(p), n))}</span>` }
   const whoOf = p => p.authorName || personById(p.author)?.name || p.author
   const groupOf = id => groups.find(g => g.id === id)
   const thumb = p => p.mediaData && p.kind !== 'video' ? `<img class="hm-pic" src="${esc(p.mediaData)}" alt="" loading="lazy">` : ''
@@ -189,11 +191,11 @@
           <textarea id="homeAdd" name="body" rows="3" maxlength="5000" placeholder="What are you working on, or stuck on?">${esc(adding[c.id] || '')}</textarea>
           <div><button class="button primary">Post</button>${mine ? '' : '<small>Posting also joins you to this community.</small>'}</div></form></div>
       <div class="hm-latest">${posts.length ? posts.map(p => `<article><button class="hm-who" data-person="${esc(p.author)}">${face(p.author, whoOf(p))}<span><b>${esc(whoOf(p))}</b><small>${esc(p.time)}</small></span></button>
-        <button class="hm-open" data-post="${esc(p.id)}">${thumb(p)}<span class="hm-words">${esc(cut(wordsOf(p), 220))}</span></button></article>`).join('') : '<p class="hm-first">Nobody has posted here yet. The first post is what the next person will see.</p>'}</div></section>`
+        <button class="hm-open" data-post="${esc(p.id)}">${thumb(p)}${postWords(p, 220)}</button></article>`).join('') : '<p class="hm-first">Nobody has posted here yet. The first post is what the next person will see.</p>'}</div></section>`
   }
   const unansweredCard = p => { const c = groupOf(p.community)
     return `<article class="hm-card"><button class="hm-who" data-person="${esc(p.author)}">${face(p.author, whoOf(p))}<span><b>${esc(whoOf(p))}</b><small>${c ? `In ${esc(c.name)} · ` : ''}${esc(p.time)}</small></span></button>
-      <button class="hm-open" data-post="${esc(p.id)}">${thumb(p)}<span class="hm-words">${esc(cut(wordsOf(p), 200))}</span><span class="hm-reply">${ICON('comment')}Reply</span></button></article>` }
+      <button class="hm-open" data-post="${esc(p.id)}">${thumb(p)}${postWords(p, 200)}<span class="hm-reply">${ICON('comment')}Reply</span></button></article>` }
   const communityTile = (c, posts) => `<article class="hm-card hm-comm"><h3><button data-community="${esc(c.id)}">${esc(c.name)}</button></h3><p>${esc(cut(c.description, 110))}</p>
       ${posts.map(p => `<button class="hm-line" data-post="${esc(p.id)}">${face(p.author, whoOf(p))}<span><b>${esc(whoOf(p))}</b> ${esc(cut(wordsOf(p), 90))}</span></button>`).join('')}</article>`
   const setupCard = () => me().onboarded === false && me().ageBand !== 'unknown'

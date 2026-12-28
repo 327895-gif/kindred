@@ -6,7 +6,7 @@ import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'
 
 const PORT = 3204, BASE = 'http://localhost:' + PORT
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hs-live-'))
-const srv = spawn('node', ['server/index.js'], { env: { ...process.env, PORT, KINDRED_DATA: dir, ROOM_EMPTY_MS: '900', ROOM_UNUSED_MS: '2500', KINDRED_ADMINS: 'fan', REC_TIME_SCALE: '0.01', SIGNUP_LIMIT: '100' }, stdio: 'ignore' })
+const srv = spawn('node', ['server/index.js'], { env: { ...process.env, PORT, KINDRED_DATA: dir, ROOM_EMPTY_MS: '900', ROOM_UNUSED_MS: '2500', KINDRED_ADMINS: 'fan', REC_TIME_SCALE: '0.01', SIGNUP_LIMIT: '100', MEANING: 'off' }, stdio: 'ignore' })
 const wait = ms => new Promise(r => setTimeout(r, ms))
 let failed = 0
 const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) failed++ }

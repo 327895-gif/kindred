@@ -1,24 +1,8 @@
-/* hellosame "dusk" (v22). Loaded LAST, on top of look.css. Remove the <link> to go back.
-   Where it comes from: a daytime moon in an evening sky, seen through leaves (the owner's reference).
-   Sky blue-black = the room. Moon cream = what you can do. Leaf green = somebody is here now. Paper = somebody's words.
-   Things sit straight on the sky: fewer boxes, fewer lines, more air. */
-:root{
-  --display:'Averia Serif Libre',Georgia,serif;
-  --brand:#efe2b0; --brand-soft:#efe2b01c; --accent:#efe2b0;
-  --bg:#101d33; --panel:#182844; --panel2:#203252; --line:#2a3c5d; --line2:#435779;
-  --text:#f3f0e6; --text2:#d5d9de; --muted:#aab6c8; --quiet:#93a1b7; --green:#b4cf74; --red:#ffaaa0;
-  --paper:#ece6d2; --paper-ink:#26251f;
-}
-:root[data-theme=light]{
-  --bg:#dfe8ee; --panel:#f6f8f7; --panel2:#e9eff1; --line:#c3d0d9; --line2:#9fb0bd;
-  --text:#16243b; --text2:#2f3f56; --muted:#47576c; --quiet:#50607a; --green:#44661a; --red:#a32c30;
-  --brand-text:#1f3f70; --brand-soft:#1f3f7016; --paper:#fbf7ea;
-}
-:root[data-theme=light][data-moon]{--accent:#1f3f70!important;--accent-text:#1f3f70;--on-accent:#fff}
-/* camera screens and words printed on photos stay dark in both themes */
-:root[data-theme=light] :is(.hs-call,.hs-ov,.hs-dock,.hs-rthumb,.hs-after-wrap,.availability,.room-chip,.hs-rstatus,.hs-rtype,.hs-face-note,.hs-hero,.hs-rthumb-art,.hs-adm-frame,.play-mark,.hs-creport){
-  --bg:#101d33;--panel:#182844;--panel2:#203252;--line:#2a3c5d;--line2:#435779;--text:#f3f0e6;--text2:#d5d9de;--muted:#aab6c8;--quiet:#93a1b7;--green:#b4cf74;--red:#ffaaa0;--brand-text:var(--brand)}
-:root[data-theme=light][data-moon] :is(.hs-call,.hs-ov,.hs-dock,.hs-after-wrap){--accent:#efe2b0!important;--accent-text:#efe2b0;--on-accent:#141114}
+/* hellosame layout layer (v22 pages, v23 Home). Loaded LAST, on top of look.css.
+   Colours and fonts come from look.css: near-black or warm off-white, coral, Roboto.
+   CLUE: v22 also turned the site evening blue with cream buttons and the Averia font. Rejected by the owner on 2026-12-28; do not bring it back. */
+:root{--paper:#ece6d2; --paper-ink:#26251f}
+:root[data-theme=light]{--paper:#fbf7ea}
 
 /* ---------- the background: one still colour. No glow, no colour taken from posts (owner, 2026-12-28) ---------- */
 html,body{background:var(--bg)}
@@ -34,9 +18,7 @@ html,body{background:var(--bg)}
 .searchbar input::placeholder{color:var(--muted)}
 button.brand{background:none;border:0;padding:4px 6px;margin-left:-6px;color:var(--text);cursor:pointer;border-radius:8px}
 .brand{font-weight:700;font-size:26px;letter-spacing:-.01em}
-.brand em{font-weight:400}
 .content{padding:0 clamp(20px,3.4vw,56px) 90px}
-.footer{border-top:0;opacity:.85}
 :focus-visible{outline:2px solid var(--accent-text);outline-offset:3px}
 
 /* ---------- type ---------- */
@@ -110,7 +92,7 @@ h1,h2,h3,.hs-section-head h2,.page-head h1{letter-spacing:-.005em}
 .hs-post-media{border-radius:6px;overflow:hidden}
 .hs-post-text,:root[data-theme=light] .hs-post-text{background:color-mix(in srgb,hsl(var(--h) 50% 74%) 26%,var(--paper));color:var(--paper-ink);border-radius:6px;padding:30px 28px}
 .hs-post-text h3{color:var(--paper-ink);font-weight:700}
-.hs-post-text p{color:var(--paper-ink);font-family:var(--display);font-size:19px;line-height:1.5}
+.hs-post-text p{color:var(--paper-ink)}
 .hs-post-body{padding:16px 2px 0}
 .hs-post .post-actions{border-top:0;padding-top:4px}
 .hs-post-kind{display:none}
@@ -126,16 +108,14 @@ h1,h2,h3,.hs-section-head h2,.page-head h1{letter-spacing:-.005em}
 .hs-composer{border-color:transparent;border-radius:10px;background:rgb(var(--ink) / .07)}
 
 /* ---------- the door: two moons crossing ---------- */
-body #authWrap,:root[data-theme=light] body #authWrap{background:#101d33;overflow:auto;isolation:isolate}
-#authWrap,:root[data-theme=light] #authWrap{--bg:#101d33;--panel:#14243f;--panel2:#1c2f50;--line:#2a3c5d;--line2:#435779;--text:#f3f0e6;--text2:#d5d9de;--muted:#b4bfcf;--quiet:#9aa8bd;--red:#ffaaa0;--ink:255 255 255;--brand-text:var(--brand);--accent-text:#efe2b0;--accent:#efe2b0;--on-accent:#141114;color:var(--text);color-scheme:dark}
+body #authWrap,:root[data-theme=light] body #authWrap{background:var(--bg);overflow:auto;isolation:isolate}
 body #authBox{background:none;border:0;box-shadow:none}
 body #authBox h1{font-weight:700}
 .hs-welcome{position:relative;max-width:560px}
 .hs-welcome h2{font-weight:700;font-size:clamp(40px,4.8vw,68px);line-height:1.06;margin-bottom:22px}
-.hs-welcome h2 em{font-weight:400}
 .hs-welcome p{font-size:20px;line-height:1.55;color:var(--text2);max-width:24em;margin:0}
-.hs-welcome-mark{display:block;width:min(300px,60%);height:auto;margin:0 0 40px;overflow:visible;color:#efe2b0}
-.hs-welcome-mark circle:not(.lit){stroke-width:.35;fill:#efe2b012}
+.hs-welcome-mark{display:block;width:min(300px,60%);height:auto;margin:0 0 40px;overflow:visible;color:var(--brand)}
+.hs-welcome-mark circle:not(.lit){stroke-width:.35;fill:var(--brand-soft)}
 .hs-ob-wrap{background:var(--bg)}
 @media(prefers-reduced-motion:no-preference){.hs-welcome-mark{animation:dkrise 1.6s cubic-bezier(.2,.7,.2,1) both}@keyframes dkrise{from{opacity:0;transform:translateY(46px)}}}
 
@@ -145,7 +125,6 @@ body #authBox h1{font-weight:700}
 /* buttons in a person's or room's own colour: the presets are all light, so the ink on them is always dark */
 .hs-profile .button.primary,.hs-room-actions .button.primary{--on-accent:#141114;color:#141114}
 :root:not([data-theme=light]) .button.k-danger{color:#ffc2ba!important}
-:root[data-theme=light][data-moon] .hs-profile:not([style*='#']) .button.primary{color:#fff}
 .hs-msg.me{background:color-mix(in srgb,var(--t) 28%,var(--panel2))}
 :root:not([data-theme=light]) .button.k-danger{color:#ffd0c9!important}
 /* live switch off (server/safety.js LIVE_ENABLED): pages leave these out themselves; this catches anything missed */
@@ -197,3 +176,27 @@ html[data-nolive] :is([data-live], [data-room], [data-go="create-room"], [data-h
 .app-header .nbadge{color:var(--on-accent)}
 /* community names used the older display font (public/look.css) */
 .section-title,.community-card h3{font-family:var(--display)}
+.hm-title{font-weight:700}
+
+/* the text of a post, everywhere: slightly slanted monospace (owner, 2026-12-28). Titles, names and buttons stay in Roboto. */
+.hs-desc,.hs-post-text p,.dk-body,.dk-page>span,.hm-words.hs-desc{font-family:var(--words);font-style:italic;font-weight:400;font-size:16px;line-height:1.6;letter-spacing:-.01em}
+.hm-words.hs-desc{color:var(--text2);margin-top:4px}
+.hs-post-copy b{display:block;margin-bottom:4px}
+.dk-page>span{font-size:clamp(17px,1.6vw,21px)}
+/* one word in colour is enough: no slant in the welcome line */
+.hs-welcome h2 em{font-style:normal;font-weight:700}
+/* a community's name, everywhere it is a heading */
+.hm-about h1,.hm-comm h3,.community-card h3,.community-info h3,.group-card h3,.community-compact-header h1{font-family:var(--sign);font-weight:400;letter-spacing:0}
+.hm-about h1{font-size:clamp(29px,3.1vw,44px);line-height:1.15}.hm-comm h3{font-size:22px;line-height:1.3}
+/* the bar: About, Terms, Privacy, Guidelines, Safety. Always on screen, never something you scroll to. */
+:root{--bar:46px}
+.footer{position:fixed;left:0;right:0;bottom:0;z-index:40;height:var(--bar);margin:0;padding:0 24px;display:flex;flex-wrap:nowrap;align-items:center;justify-content:center;gap:clamp(12px,2.6vw,38px);background:var(--bg);border-top:1px solid var(--line);font:400 17px/1 var(--pixel);color:var(--muted);white-space:nowrap}
+.footer i{font-style:normal}
+.footer button{font:inherit;color:var(--text2);background:none;border:0;min-height:var(--bar);padding:0 4px;cursor:pointer}
+.footer button:hover{color:var(--brand-text)}
+.footer span{color:var(--quiet)}
+.sidebar{bottom:var(--bar)}.side-footer{display:none}
+.toast,.hs-dock{bottom:calc(var(--bar) + 18px)}
+html{scroll-padding-bottom:var(--bar)}
+@media(max-width:1000px){.footer>span{display:none}}
+@media(max-width:760px){.footer{gap:0;padding:0 6px;justify-content:space-between;font-size:15px}.footer i{display:none}}

@@ -89,8 +89,8 @@
     })
     if (!signalsTimer) state.interestSignals = d.interestSignals || {}
     if (!messageTarget && d.messageContacts.length) messageTarget = d.messageContacts[0]
-    if (d.accent === '#ff8a6b') d.accent = state.accent = '#efe2b0' // the old default colour becomes the new one
-    document.documentElement.style.setProperty('--accent', d.accent); document.documentElement.toggleAttribute('data-moon', d.accent === '#efe2b0')
+    if (d.accent === '#efe2b0') d.accent = state.accent = '#ff8a6b' // v22's cream default goes back to coral
+    document.documentElement.style.setProperty('--accent', d.accent);
     for (const p of d.people) setPersonImgs(p)
     setPersonImgs({ id: d.profile.id, name: d.profile.name, avatarUrl: d.profile.avatarUrl, bannerUrl: d.profile.bannerUrl, bannerStyle: d.profile.bannerStyle })
     for (const g of d.groups) ensureImg(g.img)
@@ -294,7 +294,7 @@
       const id = d.rsvp, on = !state.rsvps.includes(id); state.rsvps = toggleIn(state.rsvps, id, on); render()
       try { await mut('POST', `/api/events/${id}/rsvp`, { on }); await refresh(); toast(on ? 'You are going' : 'RSVP removed') } catch (err) { await refresh(); throw err }
     })
-    if (d.color) return take(async () => { state.accent = d.color; document.documentElement.style.setProperty('--accent', d.color); document.documentElement.toggleAttribute('data-moon', d.color === '#efe2b0'); await mut('PATCH', '/api/me/accent', { accent: d.color }) })
+    if (d.color) return take(async () => { state.accent = d.color; document.documentElement.style.setProperty('--accent', d.color); await mut('PATCH', '/api/me/accent', { accent: d.color }) })
     if (d.action && actions[d.action]) return take(() => actions[d.action](b))
   }, true)
 
