@@ -6,10 +6,38 @@
 - **Colours**: v22's evening blue and cream are gone. Near-black (dark) or warm off-white (light) with coral, from public/look.css. Accounts saved with the cream default are shown coral.
 - **Fonts, one job each** (tokens at the top of public/look.css, all self-hosted, all SIL OFL): **Roboto** for reading, titles and buttons (what YouTube uses for text; YouTube Sans is Google's own and not licensed to us); **Roboto Mono italic** (`--words`) for the text of posts; **Dela Gothic One** (`--sign`) for community names; **Pixelify Sans** (`--pixel`) for the bottom bar. Averia, Fraunces and Figtree files were removed.
 - **Bottom bar**: About, Terms, Privacy, Guidelines and Safety are fixed to the bottom of the screen (`.footer` in public/dusk.css), with short names on a phone. The sidebar's copy of those links is hidden.
-- **Home**: a post's title and its text are now two lines instead of one sentence.
+- **Home is where people go live** (owner: "The home page is the place where people go live... based on what you do on the site it influences who you meet"; no communities on Home; laid out like YouTube's; "i do not want anything to feel like a forum at all"). `window.homePage` in public/hs.js: Go live and Meet someone now; then live people as large tiles, ordered by the existing person score, with Say hi; then "Not live right now" with everyone else (their photo, or their own words), so the page is never blank and nobody is shown as live who isn't. No posts, communities, locations or counts. Replaces Stage 2 below and the brief's Home; `homeNews` on the server is gone (replies are in Notifications).
+- **Safety on Home**: live is for adults only (`canLive`); under-18s see no trace of it. With LIVE_ENABLED off (the production default) Home is the people grid alone, and the brief's conditions for switching live on still stand.
+- **Fixed**: if the page's data arrived before live.js loaded, the live connection never started.
 - **CLUE**: public/dusk.css is now only layout; the name is historical.
 - **CLUE**: tests/live.test.mjs runs with MEANING=off. It checks word-match reasons, and failed at random whenever the model finished loading halfway through. The model has its own test: node tests/meaning.test.mjs.
 - **CLUE**: server/notice.js (learning from what people do) is still not connected. That is Stage 3.
+
+### v25, shelves (2026-12-28), stages 1 to 3 of docs/CONCEPT.md
+- **Built:** shelves of at most 12 things (photo, link, words, or a post), the page for one thing with who kept it and what sits beside it, shelves on profiles, Home and Explore, "Say something" starting with the thing, and matching on rare shared things ("You both kept ..."). Code: server/shelves.js, public/shelves.js, routes under "shelves" in server/index.js.
+- **Rules held by tests/shelves.test.mjs (25 checks):** age groups never mix, blocks and private communities hold, a photo leaves everywhere when its owner takes it down, moderators can see and remove a reported shelf, links are stored without tracking parts.
+- **Not measured:** the weight of a shared thing in scorePerson is a starting point. Nobody real has used it.
+- **Not built:** choosing three things on the first visit, posts judged by their own words, moments, personal pages, watching together.
+- ChatGPT (Codex, read-only) reviewed it: two real bugs and one loose check, all fixed; one claim was wrong (the title of an unreachable shelf was already blocked). His product point stands: shared taste does not prove two people will talk, and day 2 needs a reason to return.
+
+### v26, the frame and hierarchy (2026-12-28), docs/CONCEPT.md "Hierarchy"
+- `public/shell.js` + `public/shell.css`, loaded last (added in `port.py`). To go back: remove those two tags and run `python3 port.py`.
+- Sidebar gone: five places across the top, bottom of the screen on a phone; your own things behind your face (the old `#sidebar` element, reused).
+- A person's page takes the accent THEY chose. A community card shows its newest photos or words and the faces inside, not a member count.
+- Compared with screenshots of YouTube, Twitch, Neocities, itch.io, SoundCloud and Tumblr: list pages now start with content, not a giant title. Not seen: Are.na, Reddit, Letterboxd, Bandcamp (blocked), Pinterest past its login, Instagram, TikTok, Discord.
+- Not committed yet.
+
+### Is the matching useless? Measured on two sites it was never tuned on (scripts/bench-real.mjs, NDCG@10)
+| Ranking | coffee (54 people) | martialarts (145 people) |
+|---|---|---|
+| random | 0.003 | 0.011 |
+| shared interests only | 0.086 | 0.047 |
+| meaning model only | 0.028 | 0.034 |
+| full mix, what runs now | 0.087 | 0.052 |
+| full mix without the meaning model | 0.094 | 0.039 |
+| simply the most talkative people | 0.089 | 0.156 |
+
+Matching beats random. The meaning model shows no measurable gain here. Small samples from single-topic sites, not our users.
 
 ## v23, Stage 2 of docs/HELLOSAME_AI_BRIEF.md (2026-12-28): Home
 - **Home** (`window.homePage` in public/hs.js, styles `.hm-*` in public/dusk.css). Top to bottom: replies I haven't answered and posts by people I follow or have talked with (last 14 days); one community at full width with its purpose, latest posts and an input; up to three posts nobody has answered, from three different people; more communities, each through its real posts; the skippable setup card. Empty sections are not drawn, and no post appears twice.

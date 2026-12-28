@@ -14,6 +14,7 @@ import { db, DATA_DIR } from './db.js'
 import * as Rec from './recs.js'
 import * as Age from './age.js'
 import * as Lat from './lattice.js'
+import * as Shelf from './shelves.js'
 import * as Mean from './meaning.js'
 import { search } from './search.js'
 import * as Talk from './talk.js'
@@ -25,6 +26,7 @@ const PORT = process.env.PORT || 3001
 const ADMINS = (process.env.KINDRED_ADMINS || '').split(',').map(s => s.trim().toLowerCase()).filter(Boolean)
 const DEFAULT_SETTINGS = { discoverable: true, allowMessages: true, learnFromKindred: true, showMatchReasons: true, notifyMessages: true, notifyReplies: true, notifyEvents: false, cameraPreview: false }
 
+Shelf.schema(db)
 const J = (s, d = null) => { try { return JSON.parse(s) } catch { return d } }
 const now = () => Date.now()
 const rid = n => crypto.randomBytes(n || 6).toString('base64url')
@@ -284,19 +286,17 @@ function personShape(u, myInterests) {
   return { id: u.id, name: u.name, handle: '@' + u.id, img: 'banner:' + u.id, avatar: 'avatar:' + u.id, about: u.bio, interests, overlap: shared.slice(0, 3).join(' · '), created: u.created_at,
     ...placeOf(u), avatarUrl: u.avatar ? '/uploads/' + u.avatar : '', bannerUrl: u.banner ? '/uploads/' + u.banner : '', bannerStyle: J(u.banner_style, {}) || {}, accent: u.profile_accent || '' }
 }
-// Home's first section: replies I haven't answered, then what people I follow or have talked with posted. Newest first, last two weeks, nothing scored.
-function homeNews(me, name, posts) {
-  const since = now() - 14 * 86400e3, visible = new Map(posts.map(p => [p.id, p])), seen = new Set(), per = {}
-  const replies = q(`SELECT c.post_id post, c.author, c.text, c.created_at t, p.author owner FROM comments c JOIN posts p ON p.id=c.post_id LEFT JOIN comments pc ON pc.id=c.parent_id
-      WHERE c.author<>? AND (p.author=? OR pc.author=?) AND c.created_at>? AND NOT EXISTS (SELECT 1 FROM comments m WHERE m.post_id=c.post_id AND m.author=? AND m.created_at>=c.created_at)
-      ORDER BY c.created_at DESC LIMIT 60`, me.id, me.id, me.id, since, me.id)
-    .filter(r => name[r.author] && visible.has(r.post) && !seen.has(r.author + ' ' + r.post) && seen.add(r.author + ' ' + r.post)).slice(0, 4)
-    .map(r => ({ post: r.post, by: r.author, text: clip(r.text, 200), on: r.owner === me.id ? 'post' : 'comment', time: rel(r.t) }))
-  const known = new Set([...q('SELECT followee x FROM follows WHERE follower=?', me.id), ...q('SELECT other_id x FROM met WHERE user_id=?', me.id),
-    ...q('SELECT DISTINCT recipient x FROM dms WHERE sender=?', me.id)].map(r => r.x)) // people I wrote to: a stranger's message alone doesn't put them on my Home
-  const recent = new Set(q('SELECT id FROM posts WHERE created_at>?', since).map(r => r.id)), told = new Set(replies.map(r => r.post))
-  const news = posts.filter(p => !p.own && known.has(p.author) && recent.has(p.id) && !told.has(p.id) && (per[p.author] = (per[p.author] || 0) + 1) <= 2).slice(0, 4).map(p => p.id)
-  return { replies, news }
+// everyone's shelves this viewer may see. name = { id: name } of reachable people, postIds = posts they can open
+function shelvesFor(name, postIds) {
+  const things = {}, shelves = [], items = new Map()
+  for (const r of q('SELECT i.*, t.kind, t.link, t.media, t.words, t.post_id, t.owner FROM shelf_items i JOIN things t ON t.id=i.thing_id ORDER BY i.pos, i.created_at')) {
+    if ((r.post_id && !postIds.has(r.post_id)) || (r.owner && !name[r.owner])) continue
+    things[r.thing_id] ||= { id: r.thing_id, kind: r.kind, link: r.link, mediaUrl: r.media ? '/uploads/' + r.media : '', words: r.words, postId: r.post_id || '' }
+    ;(items.get(r.shelf_id) || items.set(r.shelf_id, []).get(r.shelf_id)).push({ id: r.thing_id, title: r.title, note: r.note })
+  }
+  for (const s of q('SELECT * FROM shelves ORDER BY created_at')) if (name[s.owner]) shelves.push({ id: s.id, owner: s.owner, name: s.name, items: items.get(s.id) || [] })
+  const used = new Set(shelves.flatMap(s => s.items.map(i => i.id))); for (const id of Object.keys(things)) if (!used.has(id)) delete things[id]
+  return { shelves, things }
 }
 function bootstrap(me) {
   const myInterests = new Set(J(me.interests, []).map(lc))
@@ -384,9 +384,10 @@ function bootstrap(me) {
   const notifications = q('SELECT * FROM notifications WHERE user_id=? ORDER BY id DESC LIMIT 50', me.id)
     .map(n => ({ id: n.id, kind: n.kind, title: n.title, text: n.text, ref: n.ref, time: rel(n.created_at), read: !!n.read }))
 
-  const recs = computeRecs(me, users, basePosts, events, rooms, eventAttendees, likeCounts, commentCounts)
+  const shelf = shelvesFor(name, postIds)
+  const recs = computeRecs(me, users, basePosts, events, rooms, eventAttendees, likeCounts, commentCounts, shelf.shelves)
   return {
-    recs, liveEnabled: LIVE, home: homeNews(me, name, basePosts),
+    recs, liveEnabled: LIVE, shelves: shelf.shelves, things: shelf.things,
     profile: { id: me.id, name: me.name, handle: me.id, bio: me.bio, interests: J(me.interests, []), avatarUrl: me.avatar ? '/uploads/' + me.avatar : '', bannerUrl: me.banner ? '/uploads/' + me.banner : '', bannerStyle: J(me.banner_style, {}) || {}, accent: me.profile_accent || '', city: LIVE ? me.city : '', country: LIVE ? me.country : '', locShare: LIVE ? me.loc_share : 'none', onboarded: !!me.onboarded, isAdmin: ADMINS.includes(me.id), ageBand: band === 'child' ? 'unknown' : band, email: me.email, emailVerified: !!me.email_verified, trust: trustFor(me), strikes: q('SELECT id, reason, action, created_at t FROM strikes WHERE user_id=? AND removed=0 ORDER BY id DESC LIMIT 10', me.id) },
     meaning: { on: !!embedder, ready: mReady, sides: mySidesView(me.id) }, // YOUR sides only; nobody else's are ever sent
     interestModel: { explicit: J(me.interests, []), inferred: recs.inferred || [], rejected: [...rejectedOf(me.id)].map(c => ({ concept: c, label: Rec.label(c) })), vibes: vibesOf(me.id), facets: Lat.FACETS },
@@ -412,7 +413,7 @@ function recordMet(a, b, kind, label) {
     ON CONFLICT(user_id,other_id) DO UPDATE SET kind=excluded.kind, label=excluded.label, last_at=excluded.last_at, times=times+1, hidden=0`, x, y, kind, clip(label, 80), now(), now())
 }
 // CLUE: scores are computed per viewer on every bootstrap. Fine for thousands of users; past that, cache per user.
-function computeRecs(me, users, posts, events, rooms, attendees, likeCounts, commentCounts) {
+function computeRecs(me, users, posts, events, rooms, attendees, likeCounts, commentCounts, shelves = []) {
   const learn = settingsOf(me).learnFromKindred
   const people = new Map(users.filter(u => u.id !== me.id).map(u => [u.id, { id: u.id, name: u.name, interests: J(u.interests, []) || [], created: u.created_at, ...placeOf(u) }]))
   const followRows = q('SELECT follower, followee FROM follows'), followersOf = new Map()
@@ -428,6 +429,10 @@ function computeRecs(me, users, posts, events, rooms, attendees, likeCounts, com
   const fb = new Map(q('SELECT other_id o, verdict v, t FROM rec_feedback WHERE user_id=?', me.id).map(r => [r.o, r]))
   ctx.lat = { g: lattice, myVec: vecOf(mySeeds), vecOf: interests => vecOf(new Map((interests || []).map(c => [Rec.canon(c), 1]))), feedback: fb }
   // Resonance (layers 1-4, 9): null when the model isn't ready, and then the lattice alone decides
+  // what you both chose to keep: rare things count most. Shelves are deliberate and public, so this doesn't depend on the learning switch.
+  const kin = Shelf.kinship(shelves.flatMap(s => s.items.map(i => ({ user: s.owner, thing: i.id }))), me.id, users.length)
+  const myTitles = new Map(shelves.filter(s => s.owner === me.id).flatMap(s => s.items.map(i => [i.id, i.title || i.note])))
+  if (kin.size) ctx.kept = id => { const k = kin.get(id); if (!k) return null; const t = Mean.quote(myTitles.get(k.things[0].id) || '', 40); return { s: k.s, line: `You both kept ${t ? '\u201c' + t + '\u201d' : 'the same thing'}${k.things.length > 1 ? ` and ${k.things.length - 1} more` : ''}` } }
   const mySides = sidesFor(me.id)
   // fairness: if anyone here was JUST added and isn't read yet, rank everyone with the lattice alone this time (a second
   // later the sync finishes and pushes a refresh). Never score some people with meaning and others without.
@@ -676,7 +681,7 @@ app.patch('/api/me/settings', auth((req, res, me) => {
   broadcastPresence(); res.json({ ok: true })
 }))
 // ---------- v20: every uploaded image is cleaned (location data removed) and checked BEFORE the route stores it. server/imagecheck.js ----------
-const UPLOADS = { '/api/me/appearance': [['avatar', 5 << 20, 'profile photo'], ['banner', 8 << 20, 'banner']], '/api/posts': [['media', 25 << 20, 'photo']], '/api/rooms': [['cover', 5 << 20, 'cover']] }
+const UPLOADS = { '/api/keep': [['media', 5 << 20, 'photo']], '/api/me/appearance': [['avatar', 5 << 20, 'profile photo'], ['banner', 8 << 20, 'banner']], '/api/posts': [['media', 25 << 20, 'photo']], '/api/rooms': [['cover', 5 << 20, 'cover']] }
 app.use(async (req, res, next) => {
   if (req.method !== 'POST' && req.method !== 'PATCH') return next()
   const key = /^\/api\/rooms(\/[^/]+)?$/.test(req.path) ? '/api/rooms' : req.path, fields = UPLOADS[key]
@@ -695,7 +700,7 @@ app.use(async (req, res, next) => {
 })
 // unsure: stored, and a moderator is asked to look. Refused: never stored; 3 in a day -> a moderator looks at the account.
 function uploadReview(me, key, roomId, what, nsfw) {
-  const [type, id] = key === '/api/posts' ? ['post', one('SELECT id FROM posts WHERE author=? ORDER BY rowid DESC LIMIT 1', me.id)?.id] : key === '/api/rooms' ? ['room', roomId || one('SELECT id FROM rooms WHERE host=? ORDER BY created_at DESC LIMIT 1', me.id)?.id] : ['person', me.id]
+  const [type, id] = key === '/api/keep' ? ['shelf', one('SELECT s.id FROM shelf_items i JOIN shelves s ON s.id=i.shelf_id WHERE s.owner=? ORDER BY i.rowid DESC LIMIT 1', me.id)?.id] : key === '/api/posts' ? ['post', one('SELECT id FROM posts WHERE author=? ORDER BY rowid DESC LIMIT 1', me.id)?.id] : key === '/api/rooms' ? ['room', roomId || one('SELECT id FROM rooms WHERE host=? ORDER BY created_at DESC LIMIT 1', me.id)?.id] : ['person', me.id]
   if (!id) return
   run('INSERT INTO reports(reporter,target_type,target_id,reason,details,created_at,snapshot,severity,evidence) VALUES(NULL,?,?,?,?,?,?,?,?)', type, id, 'sexual', `Automatic: the image check wasn\u2019t sure about a new ${what} (score ${nsfw.toFixed(2)}). It is visible; please look.`, now(), JSON.stringify(snapshotOf(type, id)), 2, '{}')
   modlog('system', 'image held for review', type + ':' + id, what + ' ' + nsfw.toFixed(2))
@@ -742,6 +747,7 @@ app.post('/api/me/password', auth((req, res, me) => {
 app.delete('/api/me', auth((req, res, me) => {
   if (!pwOk(me, req.body.password || '')) return fail(res, 403, 'Password is wrong.')
   for (const p of q("SELECT media FROM posts WHERE author=? AND media<>''", me.id)) fs.rmSync(path.join(DATA_DIR, 'uploads', p.media), { force: true })
+  for (const t of q("SELECT media FROM things WHERE owner=? AND media<>''", me.id)) rmFile(t.media)
   rmFile(me.avatar); rmFile(me.banner)
   for (const cid of [...(byUser.get(me.id) || [])]) conns.get(cid)?.ws.close()
   run('DELETE FROM users WHERE id=?', me.id)
@@ -959,6 +965,7 @@ function snapshotOf(type, id) {
   if (type === 'person' || type === 'user') { const u = one('SELECT id,name,bio,avatar,banner FROM users WHERE id=?', lc(id)); return u ? { name: u.name, bio: u.bio, avatar: u.avatar, banner: u.banner } : {} }
   if (type === 'post') { const p = one('SELECT author,title,body,media,kind,link FROM posts WHERE id=?', id); return p ? { author: p.author, title: p.title, body: p.body.slice(0, 600), media: p.media, kind: p.kind, link: p.link } : {} }
   if (type === 'room') { const r = one('SELECT host,name,description,cover FROM rooms WHERE id=?', id); return r ? { host: r.host, name: r.name, description: r.description, cover: r.cover } : {} }
+  if (type === 'shelf') { const s = one('SELECT owner,name FROM shelves WHERE id=?', id); return s ? { owner: s.owner, name: s.name, text: shelfText(id) } : {} }
   if (type === 'event') { const e = one('SELECT host,title,description FROM events WHERE id=?', id); return e ? { host: e.host, title: e.title, description: e.description.slice(0, 600) } : {} }
   return {}
 }
@@ -979,6 +986,10 @@ function reportView(r) {
   } else if (r.target_type === 'event') {
     const e = one('SELECT * FROM events WHERE id=?', r.target_id), s = e || snap; owner = s.host || ''
     target = { kind: 'event', live: !!e, name: s.title || '', description: (s.description || '').slice(0, 600) }
+  }
+  else if (r.target_type === 'shelf') {
+    const x = one('SELECT * FROM shelves WHERE id=?', r.target_id); owner = (x || snap).owner || ''
+    target = { kind: 'shelf', live: !!x, name: (x || snap).name || '', description: x ? shelfText(x.id) : snap.text || '', images: x ? q("SELECT t.media m FROM shelf_items i JOIN things t ON t.id=i.thing_id WHERE i.shelf_id=? AND t.media<>''", x.id).map(m => upl(m.m)) : [] }
   }
   const o = owner ? one('SELECT id,name,banned FROM users WHERE id=?', owner) : null
   return { id: r.id, type: r.target_type, targetId: r.target_id, reason: r.reason, details: r.details, time: rel(r.created_at), status: r.status, action: r.action,
@@ -1007,6 +1018,12 @@ app.delete('/api/admin/posts/:id', auth((req, res, me) => {
   rmFile(p.media); run('DELETE FROM posts WHERE id=?', p.id); closeReports('post', p.id, 'post removed', me.id)
   notify(p.author, 'moderation', 'A moderator removed one of your posts', p.title, ''); changed(allUsers()); res.json({ ok: true })
 }))
+app.delete('/api/admin/shelves/:id', auth((req, res, me) => {
+  if (!isAdmin(me)) return fail(res, 403, 'Not allowed.')
+  const s = one('SELECT * FROM shelves WHERE id=?', req.params.id); if (!s) return fail(res, 404, 'Shelf not found.')
+  dropShelf(s); closeReports('shelf', s.id, 'shelf removed', me.id); modlog(me.id, 'shelf removed', 'person:' + s.owner, s.name)
+  notify(s.owner, 'moderation', 'A moderator removed one of your shelves', s.name, ''); changed(allUsers()); res.json({ ok: true })
+}))
 app.delete('/api/admin/events/:id', auth((req, res, me) => {
   if (!isAdmin(me)) return fail(res, 403, 'Not allowed.')
   const e = one('SELECT * FROM events WHERE id=?', req.params.id); if (!e) return fail(res, 404, 'Event not found.')
@@ -1017,6 +1034,7 @@ app.post('/api/admin/users/:id/clear-images', auth((req, res, me) => {
   if (!isAdmin(me)) return fail(res, 403, 'Not allowed.')
   const u = one('SELECT * FROM users WHERE id=?', lc(req.params.id)); if (!u) return fail(res, 404, 'Account not found.')
   rmFile(u.avatar); rmFile(u.banner); run("UPDATE users SET avatar='', banner='' WHERE id=?", u.id); closeReports('person', u.id, 'profile images removed', me.id)
+  for (const t of q("SELECT id, media FROM things WHERE owner=? AND media<>''", u.id)) { rmFile(t.media); run('DELETE FROM things WHERE id=?', t.id) } // photos on their shelves too
   notify(u.id, 'moderation', 'A moderator removed your profile picture and banner', 'They broke the community guidelines.', ''); changed(allUsers()); res.json({ ok: true })
 }))
 app.post('/api/admin/users/:id/dob', auth((req, res, me) => {
@@ -1045,6 +1063,77 @@ app.delete('/api/admin/rooms/:id', auth((req, res, me) => {
   if (!ADMINS.includes(me.id)) return fail(res, 403, 'Not allowed.')
   const r = one('SELECT * FROM rooms WHERE id=?', req.params.id); if (!r) return fail(res, 404, 'Room not found.')
   closeRoom(r.id); closeReports('room', r.id, 'room closed', me.id); notify(r.host, 'room', 'A moderator closed your room', r.name, ''); res.json({ ok: true })
+}))
+
+// ---------- shelves (server/shelves.js, docs/CONCEPT.md) ----------
+const shelfText = id => q('SELECT i.title, i.note, t.words, t.link FROM shelf_items i JOIN things t ON t.id=i.thing_id WHERE i.shelf_id=? ORDER BY i.pos', id).map(r => [r.title, r.note, r.words, r.link].filter(Boolean).join(' / ')).join('\n').slice(0, 1500)
+const myShelf = (me, id) => one('SELECT * FROM shelves WHERE id=? AND owner=?', String(id || ''), me.id)
+// a photo or writing leaves with the last shelf of the person who added it; a link nobody keeps any more is just tidied away
+function tidyThing(id) {
+  const t = one('SELECT * FROM things WHERE id=?', id); if (!t) return
+  const kept = t.owner ? one('SELECT 1 x FROM shelf_items i JOIN shelves s ON s.id=i.shelf_id WHERE i.thing_id=? AND s.owner=?', id, t.owner) : one('SELECT 1 x FROM shelf_items WHERE thing_id=?', id)
+  if (!kept) { rmFile(t.media); run('DELETE FROM things WHERE id=?', id) }
+}
+function dropShelf(s) { const ids = q('SELECT thing_id t FROM shelf_items WHERE shelf_id=?', s.id).map(r => r.t); run('DELETE FROM shelves WHERE id=?', s.id); ids.forEach(tidyThing) }
+// can this person see this thing? only through a shelf of someone they can reach, their own shelves, or the post itself
+function visibleThing(me, id) {
+  const t = one('SELECT * FROM things WHERE id=?', String(id || '')); if (!t || (t.post_id && !visiblePost(me, t.post_id))) return null
+  const blocked = blockedSet(me.id)
+  if (t.owner && t.owner !== me.id && (blocked.has(t.owner) || !canReach(me, t.owner))) return null
+  return q('SELECT DISTINCT s.owner o FROM shelf_items i JOIN shelves s ON s.id=i.shelf_id JOIN users u ON u.id=s.owner WHERE i.thing_id=? AND u.banned=0', t.id).some(r => r.o === me.id || (!blocked.has(r.o) && canReach(me, r.o))) ? t : null
+}
+app.post('/api/keep', auth((req, res, me) => {
+  if (limited(req, 'keep:' + me.id, 60, 3600e3)) return fail(res, 429, 'You\u2019ve kept a lot in the last hour. Try again later.')
+  const b = req.body || {}, note = clip(b.note, 200), title = clip(b.title, 100), band = Age.bandOf(me)
+  let shelf = b.shelfId ? myShelf(me, b.shelfId) : null; if (b.shelfId && !shelf) return fail(res, 404, 'That shelf is gone.')
+  const newName = shelf ? '' : clip(b.newShelf, 60); if (!shelf && !newName) return fail(res, 400, 'Choose a shelf, or name a new one.')
+  if (!shelf && one('SELECT COUNT(*) n FROM shelves WHERE owner=?', me.id).n >= Shelf.MAX_SHELVES) return fail(res, 400, `You have ${Shelf.MAX_SHELVES} shelves, which is the most. Clear one first.`)
+  if (shelf && one('SELECT COUNT(*) n FROM shelf_items WHERE shelf_id=?', shelf.id).n >= Shelf.MAX_THINGS) return fail(res, 400, `A shelf holds ${Shelf.MAX_THINGS} things. Take something off first, or start another shelf.`)
+  // what is being kept: something already on a shelf, a post, a link, a photo, or words
+  let thing = null, fresh = null
+  if (b.thingId) { thing = visibleThing(me, b.thingId); if (!thing) return fail(res, 404, 'That is gone.') }
+  else if (b.postId) { const p = visiblePost(me, String(b.postId)); if (!p) return fail(res, 404, 'Post not found.'); fresh = { key: band + '|post:' + p.id, kind: 'post', post: p.id } }
+  else if (b.media) { fresh = { kind: 'photo' } }
+  else if (b.link) { const k = Shelf.linkKey(b.link); if (!k) return fail(res, 400, 'That doesn\u2019t look like a web link. It should start with https://'); fresh = { key: band + '|' + k, kind: 'link', link: Shelf.cleanLink(b.link) } }
+  else if (clip(b.words, 600)) fresh = { kind: 'words', words: clip(b.words, 600) }
+  else return fail(res, 400, 'Add a link, a photo or some words.')
+  if (fresh?.kind === 'link' && !title) return fail(res, 400, 'Give the link a short name, so people know what it is.')
+  if (fresh?.key) thing = one('SELECT * FROM things WHERE key=?', fresh.key)
+  if (thing && shelf && one('SELECT 1 x FROM shelf_items WHERE shelf_id=? AND thing_id=?', shelf.id, thing.id)) return fail(res, 400, 'That is already on this shelf.')
+  if (!thing) {
+    const media = fresh.kind === 'photo' ? saveImage(b.media, 5 * 1024 * 1024) : ''; if (media === null) return fail(res, 400, 'Photos must be PNG, JPEG, GIF or WebP under 5 MB.')
+    const id = rid(7); run('INSERT INTO things(id,key,kind,link,media,words,post_id,owner,created_at) VALUES(?,?,?,?,?,?,?,?,?)', id, fresh.key || band + '|own:' + id, fresh.kind, fresh.link || '', media, fresh.words || '', fresh.post || null, fresh.key ? null : me.id, now())
+    thing = one('SELECT * FROM things WHERE id=?', id)
+  }
+  if (!shelf) { const id = rid(7); run('INSERT INTO shelves(id,owner,name,created_at) VALUES(?,?,?,?)', id, me.id, newName, now()); shelf = one('SELECT * FROM shelves WHERE id=?', id) }
+  // kept from someone's shelf: keep their name for it unless you gave your own, and tell them, once
+  const from = b.from ? one('SELECT s.*, i.title t FROM shelves s JOIN shelf_items i ON i.shelf_id=s.id WHERE s.id=? AND i.thing_id=?', String(b.from), thing.id) : null
+  const okFrom = from && from.owner !== me.id && canReach(me, from.owner) && !blockedSet(me.id).has(from.owner) ? from : null
+  const first = !one('SELECT 1 x FROM shelf_items i JOIN shelves s ON s.id=i.shelf_id WHERE s.owner=? AND i.thing_id=?', me.id, thing.id)
+  const name = title || okFrom?.t || (thing.post_id ? clip(one('SELECT title FROM posts WHERE id=?', thing.post_id)?.title, 100) : '')
+  run('INSERT INTO shelf_items(shelf_id,thing_id,title,note,pos,created_at) VALUES(?,?,?,?,?,?)', shelf.id, thing.id, name, note, one('SELECT COALESCE(MAX(pos),-1)+1 n FROM shelf_items WHERE shelf_id=?', shelf.id).n, now())
+  if (okFrom && first) notify(okFrom.owner, 'shelf', `${me.name} put something of yours on \u201c${shelf.name}\u201d`, name, thing.id)
+  changed(allUsers()); res.json({ ok: true, shelfId: shelf.id, thingId: thing.id })
+}))
+app.patch('/api/shelves/:id', auth((req, res, me) => {
+  const s = myShelf(me, req.params.id); if (!s) return fail(res, 404, 'That shelf is gone.')
+  if ('name' in req.body) { const n = clip(req.body.name, 60); if (!n) return fail(res, 400, 'A shelf needs a name.'); run('UPDATE shelves SET name=? WHERE id=?', n, s.id) }
+  if (Array.isArray(req.body.order)) {
+    const want = req.body.order.map(String), have = new Set(q('SELECT thing_id t FROM shelf_items WHERE shelf_id=?', s.id).map(r => r.t))
+    if (want.length !== have.size || new Set(want).size !== want.length || want.some(t => !have.has(t))) return fail(res, 409, 'The shelf changed while you were arranging it. Try again.')
+    want.forEach((t, i) => run('UPDATE shelf_items SET pos=? WHERE shelf_id=? AND thing_id=?', i, s.id, t))
+  }
+  if (req.body.thingId && 'note' in req.body) run('UPDATE shelf_items SET note=? WHERE shelf_id=? AND thing_id=?', clip(req.body.note, 200), s.id, String(req.body.thingId))
+  changed(allUsers()); res.json({ ok: true })
+}))
+app.delete('/api/shelves/:id', auth((req, res, me) => {
+  const s = myShelf(me, req.params.id); if (!s) return fail(res, 404, 'That shelf is gone.')
+  dropShelf(s); changed(allUsers()); res.json({ ok: true })
+}))
+app.delete('/api/shelves/:id/things/:thing', auth((req, res, me) => {
+  const s = myShelf(me, req.params.id); if (!s) return fail(res, 404, 'That shelf is gone.')
+  run('DELETE FROM shelf_items WHERE shelf_id=? AND thing_id=?', s.id, req.params.thing); tidyThing(req.params.thing)
+  changed(allUsers()); res.json({ ok: true })
 }))
 
 app.post('/api/posts', auth((req, res, me) => {

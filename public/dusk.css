@@ -81,11 +81,6 @@ h1,h2,h3,.hs-section-head h2,.page-head h1{letter-spacing:-.005em}
 .dk-trail span{padding:4px 0;color:var(--text);max-width:32ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .dk-trail+.page{padding-top:0}
 
-/* ---------- setup, as an offer ---------- */
-.dk-setup{display:flex;align-items:center;justify-content:space-between;gap:16px 30px;flex-wrap:wrap;margin-top:54px;padding:20px 24px;border-radius:9px;background:rgb(var(--ink) / .07)}
-.dk-setup p{margin:0;font-size:16px;line-height:1.5;color:var(--text2);max-width:58ch}.dk-setup b{color:var(--text)}
-.dk-setup>div{display:flex;align-items:center;gap:18px}
-
 /* ---------- things people put up ---------- */
 .hs-masonry{columns:3 300px;column-gap:38px}
 .post-card.hs-post{background:none;border:0;border-radius:0;margin-bottom:52px;overflow:visible}
@@ -130,64 +125,34 @@ body #authBox h1{font-weight:700}
 /* live switch off (server/safety.js LIVE_ENABLED): pages leave these out themselves; this catches anything missed */
 html[data-nolive] :is([data-live], [data-room], [data-go="create-room"], [data-hs="place"], [data-hs="place-setup"]) { display: none !important; }
 
-/* ---------- Home (public/hs.js homePage): people first, one community you can write in, no empty boxes ---------- */
-.hm-home{padding-top:28px}
-.hm-home button:not(.button):not(.hs-textlink){background:none;border:0;padding:0;color:inherit;font:inherit;text-align:left;cursor:pointer}
-.hm-sec{margin-top:64px}.hm-home>:first-child{margin-top:0}
-.hm-sec>h2{font:700 clamp(24px,2.2vw,31px)/1.2 var(--display);margin:0 0 22px}
-.hm-face{width:52px;height:52px;border-radius:50%;object-fit:cover;flex:none}
-.hm-words{display:block;font:400 19px/1.5 var(--display);color:var(--text);overflow-wrap:anywhere}
-.hm-home small{font-size:14.5px;color:var(--muted)}
-.hm-newslist{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,400px),1fr));gap:28px clamp(28px,4vw,56px)}
-.hm-home .hm-news{display:flex;gap:16px;align-items:flex-start}
-.hm-news .hm-face{width:60px;height:60px}
-.hm-news>span{display:block;min-width:0}
-.hm-did{display:block;font-size:16px;color:var(--text2)}.hm-did b{color:var(--text)}
-.hm-news .hm-words{margin:3px 0 5px}
-.hm-news:hover .hm-words,.hm-open:hover .hm-words,.hm-line:hover span,.hm-home h1 button:hover,.hm-home h3 button:hover{text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:4px}
-.hm-feat{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(30px,4.4vw,72px);margin-top:56px;padding:clamp(24px,3.4vw,50px);border-radius:10px;background:var(--panel)}
-.hm-about{position:sticky;top:calc(var(--top) + 24px);align-self:start}
-.hm-about h1{font:700 clamp(32px,3.5vw,50px)/1.1 var(--display);margin:0 0 14px;overflow-wrap:anywhere}
-.hm-about>p{font-size:19px;line-height:1.55;color:var(--text2);margin:0 0 30px;overflow-wrap:anywhere}
-.hm-about label{display:block;font-size:16px;font-weight:600;margin-bottom:9px}
-.hm-about textarea{display:block;width:100%;min-height:112px;resize:vertical;padding:14px 16px;border:1px solid var(--line2);border-radius:9px;background:var(--bg);color:var(--text);font:400 17px/1.5 inherit;font-family:inherit}
-.hm-about textarea::placeholder{color:var(--muted);opacity:1}
-.hm-about form>div{display:flex;align-items:center;flex-wrap:wrap;gap:10px 16px;margin-top:13px}
-.hm-latest{display:flex;flex-direction:column;gap:30px;min-width:0}
-.hm-home .hm-who{display:flex;align-items:center;gap:13px;max-width:100%}
-.hm-who span{min-width:0}.hm-who b{display:block;font-size:17px;line-height:1.3}.hm-who small{display:block}
-.hm-home .hm-open{display:block;width:100%;margin-top:11px}
-.hm-pic{display:block;width:100%;max-height:260px;object-fit:cover;border-radius:6px;margin-bottom:12px}
-.hm-first{font:400 20px/1.5 var(--display);color:var(--text2);margin:0;align-self:center}
-.hm-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,400px),1fr));gap:20px}
-.hm-grid.three{grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr))}
-.hm-card{padding:24px;border-radius:10px;background:var(--panel);min-width:0}
-.hm-grid.three .hm-card{display:flex;flex-direction:column}.hm-home .hm-grid.three .hm-open{display:flex;flex-direction:column;flex:1;align-items:stretch}
-.hm-reply{display:inline-flex;align-items:center;gap:8px;margin-top:auto;padding-top:16px;font-size:16px;font-weight:600;color:var(--accent-text)}.hm-reply .ico{width:18px;height:18px}
-.hm-comm h3{font:700 25px/1.2 var(--display);margin:0 0 7px;overflow-wrap:anywhere}
-.hm-comm>p{font-size:16px;line-height:1.5;color:var(--text2);margin:0 0 6px;overflow-wrap:anywhere}
-.hm-home .hm-line{display:flex;gap:13px;align-items:flex-start;width:100%;margin-top:16px;font-size:16px;line-height:1.5;color:var(--text2)}
-.hm-line .hm-face{width:42px;height:42px}.hm-line span{min-width:0;overflow-wrap:anywhere}.hm-line b{color:var(--text)}
-.hm-none{max-width:700px;padding:clamp(30px,9vh,100px) 0}
-.hm-none h1{font:700 clamp(38px,5vw,64px)/1.08 var(--display);margin:0 0 18px}
-.hm-none p{font-size:20px;line-height:1.55;color:var(--text2);margin:0 0 28px}
-@media(max-width:1000px){.hm-feat{grid-template-columns:1fr}.hm-about{position:static}}
-@media(max-width:760px){.hm-home{padding-top:16px}.hm-sec{margin-top:48px}.hm-feat{margin-top:36px;padding:20px 18px}.hm-card{padding:18px}.hm-news .hm-face,.hm-face{width:46px;height:46px}.hm-words{font-size:18px}.hm-home .hm-news{gap:12px}}
+/* ---------- Home (public/hs.js homePage): a wall of people, spaced like YouTube's front page ---------- */
+.hm-home{padding-top:24px}
+.hm-people{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:36px 18px}
+.hm-person{display:flex;flex-direction:column;justify-content:flex-start;align-items:stretch;min-width:0;background:none;border:0;padding:0;color:inherit;font:inherit;text-align:left;cursor:pointer}
+.hm-art{display:block;flex:none;aspect-ratio:16/9;border-radius:12px;overflow:hidden;background:var(--panel2);margin-bottom:12px}
+.hm-art img{display:block;width:100%;height:100%;object-fit:cover;object-position:50% 28%}
+.hm-said{display:flex;align-items:center;width:100%;height:100%;padding:18px 22px;overflow:hidden;background:color-mix(in srgb,hsl(var(--h) 50% 74%) 26%,var(--paper));color:var(--paper-ink);font:italic 400 17px/1.45 var(--words);overflow-wrap:anywhere}
+.hm-person>b{display:block;font-size:18px;line-height:1.3}
+.hm-person>.hs-desc{display:block;font-size:15px;line-height:1.5;color:var(--text2);margin-top:3px;overflow-wrap:anywhere}
+.hm-person>small{display:block;font-size:14px;color:var(--muted);margin-top:4px}
+.hm-person:hover>b{text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:4px}
+.hm-live{display:flex;flex-direction:column;gap:12px;min-width:0}.hm-live>.button{align-self:flex-start;margin-top:auto}
+.hm-art{position:relative}.hm-on{position:absolute;left:10px;top:10px;padding:4px 9px;border-radius:6px;background:#c8322b;color:#fff;font:700 13px/1.2 var(--sans)}
+.hm-h{font:700 20px/1.3 var(--display);margin:44px 0 18px}.hm-acts{display:flex;flex-wrap:wrap;gap:10px}
+.hm-you{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:16px 30px;margin-bottom:34px;padding:22px 26px;border-radius:12px;background:var(--panel)}
+.hm-you h1{font:700 24px/1.25 var(--display);margin:0 0 5px}.hm-you p{margin:0;font-size:16px;line-height:1.5;color:var(--text2);max-width:56ch}
 .app-header .nbadge{color:var(--on-accent)}
 /* community names used the older display font (public/look.css) */
 .section-title,.community-card h3{font-family:var(--display)}
-.hm-title{font-weight:700}
 
 /* the text of a post, everywhere: slightly slanted monospace (owner, 2026-12-28). Titles, names and buttons stay in Roboto. */
-.hs-desc,.hs-post-text p,.dk-body,.dk-page>span,.hm-words.hs-desc{font-family:var(--words);font-style:italic;font-weight:400;font-size:16px;line-height:1.6;letter-spacing:-.01em}
-.hm-words.hs-desc{color:var(--text2);margin-top:4px}
+.hs-desc,.hs-post-text p,.dk-body,.dk-page>span{font-family:var(--words);font-style:italic;font-weight:400;font-size:16px;line-height:1.6;letter-spacing:-.01em}
 .hs-post-copy b{display:block;margin-bottom:4px}
 .dk-page>span{font-size:clamp(17px,1.6vw,21px)}
 /* one word in colour is enough: no slant in the welcome line */
 .hs-welcome h2 em{font-style:normal;font-weight:700}
 /* a community's name, everywhere it is a heading */
-.hm-about h1,.hm-comm h3,.community-card h3,.community-info h3,.group-card h3,.community-compact-header h1{font-family:var(--sign);font-weight:400;letter-spacing:0}
-.hm-about h1{font-size:clamp(29px,3.1vw,44px);line-height:1.15}.hm-comm h3{font-size:22px;line-height:1.3}
+.community-card h3,.community-info h3,.group-card h3,.community-compact-header h1{font-family:var(--sign);font-weight:400;letter-spacing:0}
 /* the bar: About, Terms, Privacy, Guidelines, Safety. Always on screen, never something you scroll to. */
 :root{--bar:46px}
 .footer{position:fixed;left:0;right:0;bottom:0;z-index:40;height:var(--bar);margin:0;padding:0 24px;display:flex;flex-wrap:nowrap;align-items:center;justify-content:center;gap:clamp(12px,2.6vw,38px);background:var(--bg);border-top:1px solid var(--line);font:400 17px/1 var(--pixel);color:var(--muted);white-space:nowrap}
@@ -200,3 +165,49 @@ html[data-nolive] :is([data-live], [data-room], [data-go="create-room"], [data-h
 html{scroll-padding-bottom:var(--bar)}
 @media(max-width:1000px){.footer>span{display:none}}
 @media(max-width:760px){.footer{gap:0;padding:0 6px;justify-content:space-between;font-size:15px}.footer i{display:none}}
+
+/* ---------- shelves (public/shelves.js) ---------- */
+.sh-page h1,.sh-strip>b,.sh-shelf>b,.sh-also i{font-family:var(--pixel);font-weight:400;font-style:normal;letter-spacing:0}
+.sh-page h1{font-size:clamp(32px,4.4vw,54px);line-height:1.1;margin:0 0 14px;overflow-wrap:anywhere}
+.sh-head{display:flex;align-items:flex-end;justify-content:space-between;flex-wrap:wrap;gap:18px 30px;margin:20px 0 34px}
+.sh-acts{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.sh-who{display:inline-flex;align-items:center;gap:10px;background:none;border:0;padding:0;color:var(--text);font:500 16px/1.3 var(--sans);cursor:pointer;text-align:left}
+.sh-who img{width:32px;height:32px;border-radius:50%;object-fit:cover;flex:none}.sh-who:hover span{text-decoration:underline;text-underline-offset:4px}
+.sh-grid{columns:4 250px;column-gap:20px}
+.sh-item{break-inside:avoid;display:block;margin:0 0 32px}
+.sh-item>b{display:block;font-size:17px;line-height:1.35;margin-top:10px;overflow-wrap:anywhere}.sh-item>.hs-desc{margin:8px 0 0;overflow-wrap:anywhere}.sh-item>.sh-who{margin-top:10px}
+.sh-art{display:block;width:100%;padding:0;border:0;background:none;color:inherit;cursor:pointer;border-radius:10px;overflow:hidden;text-align:left}
+.sh-art img,.sh-art video{display:block;width:100%;height:auto;max-height:560px;object-fit:cover}
+.sh-words{height:auto;min-height:150px}
+.sh-link{display:flex;flex-direction:column;justify-content:space-between;gap:20px;min-height:150px;padding:18px 20px;background:hsl(var(--h) 34% 24%);color:#fff;overflow-wrap:anywhere}
+.sh-link b{font:700 20px/1.3 var(--display)}.sh-link small{font:400 15px/1.3 var(--sans);color:#fff}
+.sh-also{display:block;background:none;border:0;padding:0;margin-top:8px;color:var(--text2);font:400 15px/1.45 var(--sans);text-align:left;cursor:pointer;overflow-wrap:anywhere}
+.sh-also i{color:var(--brand-text);font-size:17px}.sh-also:hover{text-decoration:underline;text-underline-offset:4px}
+.sh-item form{display:flex;gap:8px;margin-top:10px}.sh-item form input{flex:1;min-width:0;padding:9px 11px;border:1px solid var(--line2);border-radius:8px;background:var(--panel);color:var(--text);font:italic 400 15px/1.4 var(--words)}
+.sh-move{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.sh-stage{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:44px;margin-top:20px}
+.sh-big{border-radius:12px;overflow:hidden;background:var(--panel)}.sh-big img,.sh-big video{display:block;width:100%;max-height:72vh;object-fit:contain}
+.sh-big .sh-link,.sh-big .sh-words{min-height:min(52vh,420px);padding:36px 40px}.sh-big .sh-link b{font-size:clamp(28px,3.6vw,46px)}.sh-big .sh-words{font-size:clamp(20px,2.2vw,28px)}
+.sh-door h1{font:700 28px/1.25 var(--display);margin:20px 0 0;overflow-wrap:anywhere}.sh-door main .sh-acts{margin-top:20px}
+.sh-door h2,.sh-found h2,.sh-row3 h2{font:700 20px/1.3 var(--display);margin:0}.sh-near{margin:52px 0 20px!important}.sh-found{margin-top:56px}.sh-found h2{margin-bottom:20px}
+.sh-keepers{list-style:none;margin:18px 0 0;padding:0;display:grid;gap:26px}.sh-keepers p{margin:10px 0 0;overflow-wrap:anywhere}.sh-row{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 16px}
+.sh-row3{margin-bottom:44px}.sh-rowhead{display:flex;align-items:center;gap:16px;margin-bottom:18px}.sh-rowhead .button{margin-left:auto}
+.sh-shelves{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,210px),1fr));gap:24px 18px}
+.sh-shelf,.sh-strip{display:block;min-width:0;background:none;border:0;padding:0;color:var(--text);text-align:left;cursor:pointer}
+.sh-shelf>b{display:block;margin-top:10px;font-size:21px;line-height:1.25;overflow-wrap:anywhere}
+.sh-strip-art{display:grid;grid-template-columns:1fr 1fr;gap:3px;border-radius:10px;overflow:hidden}
+.sh-strip-art>span{display:block;aspect-ratio:4/3;overflow:hidden;background:var(--panel2)}.sh-strip-art>span:only-child{grid-column:1/-1}
+.sh-strip-art img,.sh-strip-art video{display:block;width:100%;height:100%;object-fit:cover}
+.sh-strip-art :is(.sh-link,.sh-words){min-height:0;height:100%;padding:9px 11px;font-size:14px;line-height:1.35}.sh-strip-art .sh-link b{font-size:14px}.sh-strip-art .sh-link small{display:none}
+.hm-with{display:flex;flex-direction:column;gap:14px;min-width:0}
+.sh-strip{display:flex;align-items:center;gap:12px}.sh-strip .sh-strip-art{flex:none;width:112px;grid-template-columns:repeat(4,1fr);border-radius:6px}.sh-strip .sh-strip-art>span{aspect-ratio:3/4}
+.sh-strip .sh-strip-art :is(.sh-link,.sh-words){padding:0;font-size:0}.sh-strip>b{font-size:18px;line-height:1.25;overflow-wrap:anywhere}.sh-strip:hover>b,.sh-shelf:hover>b{text-decoration:underline;text-underline-offset:4px}
+.sh-pick{max-width:320px;border-radius:10px;overflow:hidden;margin-bottom:20px}.sh-pick img,.sh-pick video{display:block;width:100%}.sh-kind{margin-top:20px}
+@media(max-width:900px){.sh-stage{grid-template-columns:1fr;gap:34px}}
+@media(max-width:560px){.sh-grid{columns:2 140px;column-gap:14px}.sh-link,.sh-words{padding:14px;font-size:15px}.sh-link b{font-size:17px}}
+
+/* a wall: someone's shelf standing in for a photo on Home, the same height as every other tile */
+.sh-wall .sh-strip-art{aspect-ratio:16/9;border-radius:12px;grid-auto-rows:minmax(0,1fr)}.sh-wall .sh-strip-art>span{aspect-ratio:auto;min-height:0}.sh-wall .sh-strip-art>span:nth-child(3):last-child{grid-column:1/-1}
+.sh-strip .sh-strip-art{display:flex;width:auto;height:46px}.sh-strip .sh-strip-art>span{width:34px;height:46px}.sh-strip .sh-strip-art>span,.sh-strip .sh-strip-art>span:only-child{aspect-ratio:auto;grid-column:auto}
+.sh-strip .sh-strip-art .sh-link b{font-size:0}.sh-found{margin:26px 0 56px}
+.hm-wall{gap:10px}

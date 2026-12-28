@@ -80,7 +80,7 @@
     setObj(communityMessagesSeed, {}); setObj(eventDiscussionSeed, {}); setObj(defaultMessages, {})
     const msgs = {}; for (const [k, v] of Object.entries(d.messages)) msgs[k] = v.map(m => [m[0], m[1], fmtTime(m[2])])
     Object.assign(state, {
-      home: d.home || { replies: [], news: [] },
+      shelves: d.shelves || [], things: d.things || {},
       profile: { ...d.profile }, settings: { ...d.settings }, accent: d.accent, joined: d.joined, following: d.following, followers: d.followers,
       rsvps: d.rsvps, met: d.met || [], likes: d.likes, saved: d.saved, conversationRequests: d.conversationRequests, blocked: d.blocked, messageContacts: d.messageContacts,
       notifications: d.notifications, messages: msgs, createdPosts: [], createdRooms: [], createdEvents: [], comments: {}, replies: {},
@@ -265,6 +265,7 @@
       else if (kind === 'event' || kind === 'event-reminder') go('event-detail', { id: ref })
       else if (kind === 'community') go('community-detail', { id: ref, tab: 'posts' })
       else if (kind === 'room') ref ? go('room-detail', { id: ref }) : go('home')
+      else if (kind === 'shelf') go('thing', { id: ref })
       else if (kind === 'moderation') go('settings')
       else go('person-detail', { id: ref })
     },

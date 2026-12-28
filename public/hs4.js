@@ -38,7 +38,7 @@
         <div class="reply-list">${replies.map(r => `<div class="reply-item"><strong>${esc(r[0])}</strong><p>${esc(r[1])}</p></div>`).join('')}</div>
         <div class="reply-box" id="replyBox-${i}" hidden><form data-reply-form data-index="${i}" data-post="${esc(p.id)}"><input name="replyText" placeholder="Write a reply…" aria-label="Reply" required><button>Reply</button></form></div></div>` }
     return `<div class="page active dk-post"><div class="dk-stage"><main class="dk-main">${art(p)}
-        <div class="dk-under"><div>${words(p, 'h1')}</div><div class="post-actions"><button class="${liked ? 'selected' : ''}" data-like="${esc(p.id)}" aria-label="Like" aria-pressed="${liked}">${ICON('heart')}${n || ''}</button><button class="${saved ? 'selected' : ''}" data-save="${esc(p.id)}">${ICON('bookmark')}${saved ? 'Saved' : 'Save'}</button><button data-share="${esc(p.id)}">${ICON('share')}Share</button></div></div>
+        <div class="dk-under"><div>${words(p, 'h1')}</div><div class="post-actions"><button class="${liked ? 'selected' : ''}" data-like="${esc(p.id)}" aria-label="Like" aria-pressed="${liked}">${ICON('heart')}${n || ''}</button><button class="${saved ? 'selected' : ''}" data-save="${esc(p.id)}">${ICON('bookmark')}${saved ? 'Saved' : 'Save'}</button><button data-sh="keep-post" data-id="${esc(p.id)}">${ICON('plus')}Shelve</button><button data-share="${esc(p.id)}">${ICON('share')}Share</button></div></div>
         <h2 class="dk-talk">${comments.length ? 'What people said' : 'Say the first thing'}</h2>
         <form id="commentForm" class="chat-compose"><input id="commentInput" placeholder="What does it make you think of?" aria-label="Write a comment"><button>Comment</button></form><div id="commentList">${comments.map(one).join('')}</div></main>
       <aside class="dk-rail info-panel">${by(p)}<button class="hs-textlink dk-report" data-action="report-post" data-id="${esc(p.id)}">Report post</button></aside></div></div>${footer()}`
@@ -50,6 +50,8 @@
     if (route === 'home') { trail = []; return }
     const at = route === 'post-detail' ? postOf(params.id) && { k: 'post', id: params.id, t: label(postOf(params.id)) }
       : route === 'person-detail' ? personById(params.id) && { k: 'person', id: params.id, t: personById(params.id).name }
+      : route === 'shelf' ? window.hsShelfName(params.id) && { k: 'shelf', id: params.id, t: window.hsShelfName(params.id) }
+      : route === 'thing' ? window.hsThingName(params.id) && { k: 'thing', id: params.id, t: window.hsThingName(params.id) }
       : route === 'room-detail' ? openRooms.find(r => r.id === params.id) && { k: 'room', id: params.id, t: openRooms.find(r => r.id === params.id).name } : null
     if (!at) return
     const i = trail.findIndex(x => x.k === at.k && x.id === at.id)
@@ -61,13 +63,6 @@
 
   // the filter drawer came with a preset interest list (and "Music" ticked). People are matched by meaning, never by a list.
   document.querySelector('input[name=filter-interest]')?.closest('.setting-block')?.remove()
-
-  document.addEventListener('click', e => {
-    const b = e.target.closest('[data-hs4]'); if (!b) return
-    const a = b.dataset.hs4
-    if (a === 'setup') window.hsOnboard()
-    if (a === 'setup-no') K.api('POST', '/api/me/onboarded').then(() => K.refresh()).catch(() => toast('Could not save that. Try again.'))
-  })
 
   const _render = window.render
   window.render = function () {

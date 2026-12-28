@@ -1,0 +1,120 @@
+/* hellosame shell (public/shell.js). Loaded last. Hierarchy, loudest first:
+   1. people and their things   2. the name of the place you are in   3. one action   4. everything else, quiet.
+   Flat colour only: no glow, no gradients, no blue. Boxes only where something is typed or pressed. */
+:root,html.side-collapsed{--sidebar:0px;--top:72px}
+.main{margin-left:0}.content{max-width:1560px;padding:0 clamp(18px,4vw,64px) 100px}
+#sidebarToggle{display:none}
+.app-header{padding:0 clamp(18px,4vw,64px);gap:clamp(12px,2vw,30px);background:var(--bg)}
+.brand-zone{width:auto;gap:0}
+.places{display:flex;gap:2px;flex:none}
+.places .nav-link{width:auto;height:44px;padding:0 13px;gap:0;border-radius:8px;background:none;color:var(--text2);font:500 16px/1 var(--sans);justify-content:center}
+.places .nav-link .ico{display:none}.places .nav-link:hover{color:var(--text)}
+.places .nav-link.active{background:none;color:var(--text);font-weight:700;box-shadow:inset 0 -3px 0 var(--brand);border-radius:0}
+.app-header .searchbar{margin:0 0 0 auto;width:auto;flex:0 1 280px;min-width:0}
+.header-actions{margin-left:0;flex:none;display:flex;align-items:center;gap:8px}.go-live{white-space:nowrap}
+/* behind your face */
+.sidebar.you-menu{display:none;left:auto;right:clamp(18px,4vw,64px);top:calc(var(--top) - 4px);bottom:auto;width:264px;max-height:calc(100vh - 150px);overflow:auto;padding:14px;background:var(--panel);border:1px solid var(--line2);border-radius:12px;z-index:60}
+.sidebar.you-menu.open{display:block}.you-menu .nav-label{padding-left:10px}.you-menu .nav-link{justify-content:flex-start;padding:0 10px}.you-menu .nav-group{margin:0 0 10px;padding:0}
+/* someone's own colour: flat, all the way to the edges */
+html[data-tint]{--bg:color-mix(in srgb,var(--tint) 24%,#0f0e10);--panel:color-mix(in srgb,var(--tint) 15%,#0f0e10);--panel2:color-mix(in srgb,var(--tint) 32%,#0f0e10);--line:color-mix(in srgb,var(--tint) 36%,#0f0e10);--line2:color-mix(in srgb,var(--tint) 48%,#0f0e10);--muted:#d3cdc7;--quiet:#c6c0ba}
+html[data-tint][data-theme=light]{--bg:color-mix(in srgb,var(--tint) 30%,#fff);--panel:color-mix(in srgb,var(--tint) 12%,#fff);--panel2:color-mix(in srgb,var(--tint) 40%,#fff);--line:color-mix(in srgb,var(--tint) 55%,#fff);--line2:color-mix(in srgb,var(--tint) 70%,#fff);--muted:#3f3a36;--quiet:#4a4540}
+/* nothing glows */
+.button.primary,:root[data-theme=light] .button.primary,:root[data-theme=light] .top-chipbar{box-shadow:none}
+#headerAvatar{width:36px;height:36px;aspect-ratio:1;object-fit:cover;flex:none;max-width:none}
+button[data-you-menu]{padding:0}.thread-window .chat-scroll{min-height:0;overflow:auto}
+.side-community>img{display:none}.side-community::before{content:'';flex:none;width:22px;height:22px;border-radius:4px;background:hsl(var(--h,20) 48% 34%)}.hs-pcard .side-community{display:flex;justify-content:flex-start;padding-left:0;font-size:17px;color:var(--text)}.hs-pcard .side-community span{display:block}
+/* the name of the place */
+html:is([data-page=explore],[data-page=communities],[data-page=events],[data-page=messages],[data-page=saved],[data-page=notifications]) :is(.page-head h1,.hs-h1){font:400 clamp(32px,3.4vw,50px)/1 var(--sign);letter-spacing:-.01em;margin:0}
+/* what people made starts high on the screen: a page title is a label, not a poster */
+html:is([data-page=explore],[data-page=communities],[data-page=events]) :is(.page-head,.hs-homebar){margin:20px 0 14px;align-items:center}
+html:is([data-page=explore],[data-page=communities]) .page-head p{display:none}
+html[data-page=explore] .page.active{display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:32px;align-items:center}
+html[data-page=explore] .page.active>*{grid-column:1/-1}
+html[data-page=explore] .page.active>.page-head{grid-column:1}
+html[data-page=explore] .page.active>.hs-composer:not(.open){grid-column:2;margin:12px 0;grid-template-columns:36px minmax(0,1fr);padding:4px 12px}
+html[data-page=explore] .hs-composer:not(.open)>img{width:36px;height:36px}
+.feed-toolbar{margin-bottom:18px}
+html[data-page=explore] :is(.sh-grid,.hs-masonry){columns:5 220px;column-gap:18px}
+.page-head{align-items:flex-end;margin:clamp(22px,3.4vw,46px) 0 30px;gap:20px}.page-head p{font-size:17px;color:var(--text2);margin-top:20px}.hs-homebar{margin:clamp(22px,3.4vw,46px) 0 24px;align-items:flex-end}
+/* Home: the first person is the biggest thing on the page */
+.hm-home{padding-top:clamp(16px,2.6vw,36px)}
+.hm-you{background:none;padding:0;border-radius:0;margin-bottom:clamp(28px,3.6vw,48px);align-items:flex-end}
+.hm-you h1{font:400 clamp(30px,4.3vw,60px)/1.06 var(--sign);letter-spacing:-.01em;max-width:22ch;margin-bottom:18px;text-wrap:balance}.hm-you p{font-size:18px;max-width:none;text-wrap:pretty}
+.hm-h{font:500 17px/1.3 var(--sans);color:var(--text2);margin:0 0 16px}.hm-people+.hm-h{margin-top:56px}
+.hm-people{grid-template-columns:repeat(4,minmax(0,1fr));gap:34px 22px}
+.hm-people>:first-child{grid-column:span 2;grid-row:span 2}
+.hm-people>:first-child>b,.hm-people>:first-child .hm-person>b{font-size:28px}.hm-people>:first-child .hm-said{font-size:clamp(22px,2.6vw,36px);padding:34px}
+.hm-people>:first-child :is(.hm-art,.sh-strip-art){aspect-ratio:16/10}.hm-person>b{font-size:19px}
+.hm-art{border-radius:6px}
+/* a shelf is a pile: you can see there is something behind the first thing */
+.sh-shelf .sh-strip-art{display:block;position:relative;aspect-ratio:4/3;overflow:visible;border-radius:0}
+.sh-shelf .sh-strip-art>span,.sh-wall .sh-strip-art>span:nth-child(3):last-child{position:absolute;aspect-ratio:auto;border-radius:6px;overflow:hidden;box-shadow:0 0 0 3px var(--bg);transition:transform .25s cubic-bezier(.2,.7,.2,1)}
+.sh-shelf .sh-strip-art>span:nth-child(1){inset:13% 15% 0 0;z-index:3}
+.sh-shelf .sh-strip-art>span:nth-child(2){inset:7% 6% 9% 14%;z-index:2;transform:rotate(3deg)}
+.sh-shelf .sh-strip-art>span:nth-child(3){inset:5% 2% 15% 26%;z-index:1;transform:rotate(5deg)}
+.sh-shelf .sh-strip-art>span:nth-child(4){display:none}.sh-shelf .sh-strip-art>span:only-child{inset:0}
+.sh-shelf:hover .sh-strip-art>span:nth-child(2){transform:rotate(5deg) translate(2%,-1%)}.sh-shelf:hover .sh-strip-art>span:nth-child(3){transform:rotate(8deg) translate(3%,-1%)}
+.sh-shelf .sh-strip-art :is(.sh-link,.sh-words){font-size:17px;padding:18px 20px}.sh-shelf .sh-strip-art .sh-link b{font-size:20px}
+.hm-people>:first-child .sh-strip-art :is(.sh-link b,.sh-words){font-size:26px}.hm-people>:first-child .sh-wall>b{font-size:32px}
+.sh-shelf>b{margin-top:14px}.sh-art{border-radius:6px}.sh-page h1{font-size:clamp(38px,5.6vw,80px)}
+@media(prefers-reduced-motion:reduce){.sh-shelf .sh-strip-art>span{transition:none}}
+/* communities: painted signs */
+.community-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,290px),1fr));gap:30px 18px}
+.cm-card{background:none;border:0;border-radius:0;padding:0;overflow:visible}
+.cm-sign{display:flex;flex-direction:column;justify-content:flex-end;gap:12px;width:100%;min-height:230px;padding:22px 24px;overflow:hidden;border:0;border-radius:6px;background:hsl(var(--h) 48% 28%);color:#fbf5ea;text-align:left;cursor:pointer}
+.community-card .cm-sign h3{font:400 clamp(28px,2.7vw,40px)/1.05 var(--sign);margin:0;color:inherit;overflow-wrap:anywhere}.community-card .cm-sign p{margin:0;font:400 17px/1.45 var(--sans);color:inherit}
+.cm-in{display:grid;grid-template-columns:2fr 1fr;grid-template-rows:repeat(2,84px);gap:3px;margin:-22px -24px 8px}
+.cm-in img{width:100%;height:100%;object-fit:cover;display:block;min-height:0}.cm-in img:first-child{grid-row:1/-1}
+.cm-in[data-n="1"]{grid-template-columns:1fr}.cm-in[data-n="2"]{grid-template-columns:1fr 1fr}.cm-in[data-n="2"] img{grid-row:1/-1}
+.cm-said{display:grid;gap:8px;margin-bottom:auto;padding-bottom:16px}.cm-said i{font:italic 400 17px/1.4 var(--words)}
+.cm-sign:hover h3{text-decoration:underline;text-decoration-thickness:3px;text-underline-offset:6px}
+.cm-foot{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:12px 0 0}
+.cm-who{display:flex;align-items:center;min-width:0;font-size:16px}.cm-who button{padding:0;border:0;background:none;flex:none;margin-right:-8px;cursor:pointer}.cm-who img{display:block;width:36px;height:36px;border-radius:50%;object-fit:cover;box-shadow:0 0 0 3px var(--bg)}.cm-who span{margin-left:20px;overflow-wrap:anywhere}
+/* the sign starts right under the header: no strip of background between them */
+.cm-page{padding-top:0;margin-top:0}.cm-top{margin:0 calc(-1 * clamp(18px,4vw,64px)) 0;padding:clamp(44px,8vw,110px) clamp(18px,4vw,64px) 34px;background:hsl(var(--h) 48% 28%);color:#fbf5ea}
+.cm-top h1{font:400 clamp(42px,8.4vw,124px)/.96 var(--sign);letter-spacing:-.02em;margin:0 0 .3em;overflow-wrap:anywhere}.cm-top p{font-size:20px;line-height:1.5;max-width:46ch;margin:0 0 28px}.cm-top .cm-who img{width:46px;height:46px;box-shadow:0 0 0 3px hsl(var(--h) 48% 28%)}
+.cm-bar{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px 24px;margin:18px 0 28px}.cm-bar .detail-tabs{border:0;margin:0}.cm-bar .detail-side{display:flex;flex-direction:row;align-items:center;flex-wrap:wrap;gap:10px 16px;margin:0}
+.cm-posts{display:block;columns:3 280px;column-gap:22px}.cm-posts>*{break-inside:avoid;margin-bottom:28px}
+.cm-chat{border:0;max-width:820px}.cm-chat .chat-scroll{min-height:200px;max-height:56vh;padding:0 0 16px}.cm-name{display:block;font-size:15px;margin-bottom:4px}
+.cm-people{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:30px 22px}.cm-people button{padding:0;border:0;background:none;color:inherit;text-align:left;cursor:pointer}.cm-people img{display:block;width:100%;aspect-ratio:1;object-fit:cover;border-radius:6px}.cm-people b{display:block;font-size:19px;margin-top:10px}.cm-about{font-size:19px;line-height:1.6;max-width:60ch}
+/* events: a printed programme, one line per evening */
+.hs-elist{gap:0}.hs-ecard,.hs-ecard:hover{background:none;border:0;border-top:2px solid var(--line2);border-radius:0;padding:26px 0;gap:clamp(18px,3vw,44px);align-items:start}
+.hs-edate{width:clamp(76px,10vw,136px);height:auto;background:none;border-radius:0;align-items:flex-start;padding:0}.hs-edate small{font-size:16px;letter-spacing:0;text-transform:none;color:var(--brand-text)}.hs-edate b{font:400 clamp(46px,6.4vw,88px)/.95 var(--sign)}
+.hs-etime{text-transform:none;letter-spacing:0;font-size:16px;color:var(--text2)}.hs-ebody h3{font:700 clamp(23px,2.5vw,34px)/1.15 var(--display)}
+.hs-ehero .hs-edate{background:none}.hs-rsvp button{border-radius:8px}
+/* messages: a conversation, not a mail client */
+.thread-layout{border:0;height:max(380px,calc(100vh - var(--top) - var(--bar) - 210px));min-height:0;gap:clamp(18px,3vw,44px)}
+.thread-list{border:0;padding:0;background:none}.thread-list h2{display:none}.thread-item{border-radius:10px;padding:12px}.thread-window{border:0;background:none;min-height:0}.thread-window .chat-head{border:0;padding:0 0 14px}.thread-window .chat-head strong{font-size:24px}.thread-window .chat-head small{display:none}.thread-window .chat-scroll{padding:0 0 16px}
+html[data-page=messages] .page-head{margin:22px 0 24px}html[data-page=messages] .page-head h1{font-size:clamp(34px,4vw,56px)}html[data-page=messages] .page-head p{display:none}html[data-page=messages] .content{padding-bottom:70px}
+.chat-line{margin-bottom:14px}.chat-bubble{border-radius:16px;padding:11px 16px;background:var(--panel2);border:0}.chat-line.mine .chat-bubble{background:var(--brand);color:#141114}
+.chat-compose{border:0;gap:10px}.chat-compose input{border-radius:10px}.chat-compose button{border-radius:10px;font-weight:600}
+/* a person: their name is the biggest thing, on their colour. No boxes around what they say about themselves. */
+.hs-cover,.hs-cover img{border-radius:6px}.hs-cover::after{display:none}.hs-cover{height:clamp(170px,26vw,340px)}
+.hs-profile[data-plain] .hs-cover{display:none}.hs-profile[data-plain] .hs-phead{margin-top:clamp(26px,4vw,56px)}.hs-profile[data-plain] .hs-phead>img{margin-top:0}
+.hs-phead,.hs-pstats{padding-left:0;padding-right:0}.hs-pstats{border:0}.hs-pgrid{padding-left:0;padding-right:0;grid-template-columns:280px minmax(0,1fr);gap:clamp(24px,4vw,64px)}
+.hs-phead h1{font:400 clamp(40px,7vw,104px)/1 var(--sign);letter-spacing:-.02em;margin:0 0 .16em;overflow-wrap:anywhere}.hs-phead>img{box-shadow:none;border:0}
+.hs-pcard{background:none;border:0;border-radius:0;padding:0;margin-bottom:34px}.hs-pcard h3{font:500 16px/1.3 var(--sans);color:var(--muted)}.hs-pcard p{font-size:19px;line-height:1.5;color:var(--text)}
+.hs-profile .hs-empty{border:0;padding:10px 0;text-align:left}
+@media(max-width:1240px){.app-header .searchbar{flex-basis:200px}.places .nav-link{padding:0 9px}}
+@media(max-width:1080px){.places .nav-link .ico{display:block;width:23px;height:23px}.places .nav-link span:not(.nbadge){display:none}.places .nav-link{padding:0 14px}.hm-people{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:760px){
+  :root,html.side-collapsed{--sidebar:0px;--top:62px;--bar:94px}
+  .app-header{padding:0 14px;gap:10px}.app-header .searchbar{flex:1 1 0;margin:0}.go-live{display:none}
+  .places{position:fixed;left:0;right:0;bottom:30px;z-index:45;height:64px;background:var(--bg);border-top:1px solid var(--line2);justify-content:space-around;gap:0;padding:0 4px}
+  .places .nav-link{flex:1;height:64px;flex-direction:column;gap:5px;padding:0;font-size:12px}.places .nav-link.active{box-shadow:inset 0 3px 0 var(--brand)}
+  .places .nav-link span:not(.nbadge){display:block}.places .nav-link .ico{width:22px;height:22px}
+  .content{padding:0 14px 130px}.footer{height:30px;border:0;font-size:14px;padding:0 10px}.footer button{min-height:30px}
+  .hs-pgrid{grid-template-columns:minmax(0,1fr)}.thread-layout{height:auto}
+  .sidebar.you-menu{right:10px;left:auto;width:min(264px,calc(100vw - 20px))}.you-menu .nav-link span,.you-menu .nav-label{display:block}.you-menu .side-community{display:flex}
+  .hm-people{gap:26px 14px}.hm-people>:first-child{grid-row:auto}.hm-said{padding:14px;font-size:15px}
+  .hs-ecard{grid-template-columns:auto minmax(0,1fr)}
+  html[data-page] .page-head{align-items:flex-start}
+  .post-actions{flex-wrap:wrap}html[data-page=explore] .post-actions button{font-size:0;gap:0}
+  html[data-page=explore] .page.active{display:block}
+  html[data-page=explore] :is(.sh-grid,.hs-masonry){columns:2 140px;column-gap:14px}
+  html[data-page=explore] .hs-composer textarea{white-space:nowrap;overflow:hidden}
+  .thread-layout{height:auto;gap:18px}.thread-list{max-height:26vh;overflow:auto}.thread-window{height:calc(100dvh - var(--top) - var(--bar) - 250px);min-height:300px}
+  html[data-page=messages] .page-head{margin:14px 0 12px}
+  .cm-bar .detail-tabs{gap:16px;min-width:0}
+  .cm-top{margin:0 -14px;padding-left:14px;padding-right:14px}
+}

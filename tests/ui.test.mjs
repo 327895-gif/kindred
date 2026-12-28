@@ -56,7 +56,7 @@ try {
   submit(f)
   ok(await until(() => !$('#authWrap') && !d.body.classList.contains('booting')), 'sign-up through the form signs you in')
   // onboarding: interests -> location -> photo/bio
-  ok(await until(() => d.readyState === 'complete' && /Start the first community/.test(text())) && !$('#hsOnboard'), 'a new account lands on Home, and setup is not forced')
+  ok(await until(() => d.readyState === 'complete' && /be the first one on/.test(text())) && !$('#hsOnboard'), 'a new account lands on Home, and setup is not forced')
   ok(!$('input[name=filter-interest]'), 'no preset interest list in the filter drawer')
   G('go')('explore'); click($('.app-header .brand')); await wait(30); ok(G('route') === 'home', 'the logo goes Home')
   w.hsOnboard()
@@ -78,7 +78,7 @@ try {
   click($('[data-hs2="ob-next"]'))
   ok(await until(() => !$('#hsOnboard') && G('state').profile.onboarded === true), 'Finish saves and closes the setup')
   ok(G('state').profile.interests.join(',') === 'Music,Film' && G('state').profile.bio === 'Here for walks and records', 'interests and bio from the setup are saved')
-  await goto('home'); ok(/Start the first community/.test(text()) && !$('#view [data-person]'), 'Home on an empty site shows no people and no posts (nothing made up), and says what to do')
+  await goto('home'); ok(/be the first one on/.test(text()) && !$('#view [data-person]'), 'Home on an empty site shows no people and no posts (nothing made up), and says what to do')
   ok(G('people').length === 1 && G('people')[0].id === 'ana', 'the only person in the system is Ana herself')
   ok(G('basePosts').length === 0 && G('groups').length === 0 && G('events').length === 0, 'no seeded posts, communities or events exist')
 
@@ -89,7 +89,7 @@ try {
   await goto('explore')
   ok(await until(() => /Four track experiments/.test(text())), 'Ben\u2019s post appears on Ana\u2019s Explore feed (live update, no reload)')
   await goto('communities')
-  ok(await until(() => /Tape Loops/.test(text()) && /1 member/.test(text())), 'Ben\u2019s community appears with a real member count')
+  ok(await until(() => [...$$('.cm-card')].some(x => /Tape Loops/.test(x.textContent) && /Ben/.test(x.querySelector('.cm-who')?.textContent || ''))), 'Ben\u2019s community appears with the person who is really in it')
 
   // join -> detail -> chat
   click($(`[data-join="${bc.id}"]`))
@@ -218,7 +218,7 @@ try {
   // route sweep + no leftover sample content anywhere
   const routes = ['home', 'explore', 'communities', 'events', 'messages', 'profile', 'saved', 'notifications', 'search', 'safety', 'about', 'terms', 'privacy-policy', 'guidelines', 'report', 'create-post', 'create-community', 'create-event', 'create-room', 'edit-profile', 'settings', 'settings-account', 'settings-privacy', 'settings-discovery', 'settings-connections', 'settings-notifications', 'settings-appearance', 'settings-blocked', 'settings-safety']
   const bad = []; const seeded = /moriya|void\.exe|valentine|sora\.wav|vhs\.val|Quiet Listening Room|Small Art Exchange|Old Web Preservation|Night Sky Club/i
-  for (const r of routes) { try { w.go(r, r === 'search' ? { q: 'a' } : {}); await wait(30); if (seeded.test(d.body.textContent)) bad.push(r + ':seeded'); if ((d.querySelector('#view')?.innerHTML.length || 0) < 150) bad.push(r + ':empty') } catch (e) { bad.push(r + ':' + e.message) } }
+  for (const r of routes) { try { w.go(r, r === 'search' ? { q: 'a' } : {}); await wait(30); await until(() => !$('#view [aria-busy="true"]')); if (seeded.test(d.body.textContent)) bad.push(r + ':seeded'); if ((d.querySelector('#view')?.innerHTML.length || 0) < 150) bad.push(r + ':empty') } catch (e) { bad.push(r + ':' + e.message) } }
   ok(bad.length === 0, 'all ' + routes.length + ' pages render with no errors and no sample content' + (bad.length ? ' -> ' + bad.join(', ') : ''))
   for (const id of ['events', 'communities']) { await goto(id); ok(!/undefined|NaN|\[object/.test(text()), id + ' page has no undefined/NaN text') }
 

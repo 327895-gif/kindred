@@ -120,7 +120,7 @@
     return `<article class="post-card hs-post">${media}<div class="hs-post-body">${exploreTab === 'for-you' && route === 'explore' ? whyLine(recOf('posts', p.id)) : ''}
       <button class="hs-post-author" data-person="${esc(p.author)}"><img src="${img('avatar:' + p.author, who)}" alt=""><span><strong>${esc(who)}</strong><small>${esc(p.time)}${comm ? ' · in ' + esc(comm.name) : ''}</small></span></button>
       ${copy}${link}
-      <div class="post-actions"><button class="${liked ? 'selected' : ''}" data-like="${esc(p.id)}" aria-label="Like"><svg class="ico"><use href="#i-heart"/></svg>${p.likes + (liked ? 1 : 0) || ''}</button><button data-post="${esc(p.id)}" aria-label="Comments"><svg class="ico"><use href="#i-comment"/></svg>${p.comments || ''}</button><button class="${saved ? 'selected' : ''}" data-save="${esc(p.id)}"><svg class="ico"><use href="#i-bookmark"/></svg>${saved ? 'Saved' : 'Save'}</button><button data-share="${esc(p.id)}"><svg class="ico"><use href="#i-share"/></svg>Share</button><span class="hs-post-kind">${kind}</span></div>
+      <div class="post-actions"><button class="${liked ? 'selected' : ''}" data-like="${esc(p.id)}" aria-label="Like"><svg class="ico"><use href="#i-heart"/></svg>${p.likes + (liked ? 1 : 0) || ''}</button><button data-post="${esc(p.id)}" aria-label="Comments"><svg class="ico"><use href="#i-comment"/></svg>${p.comments || ''}</button><button class="${saved ? 'selected' : ''}" data-save="${esc(p.id)}"><svg class="ico"><use href="#i-bookmark"/></svg>${saved ? 'Saved' : 'Save'}</button><button data-sh="keep-post" data-id="${esc(p.id)}"><svg class="ico"><use href="#i-plus"/></svg>Shelve</button><button data-share="${esc(p.id)}"><svg class="ico"><use href="#i-share"/></svg>Share</button><span class="hs-post-kind">${kind}</span></div>
     </div></article>`
   }
   window.hsPostCard = masonryCard
@@ -156,78 +156,43 @@
   }
 
   // ======================= HOME =======================
-  // CLUE: Home must be worth opening when nobody else is online (docs/HELLOSAME_AI_BRIEF.md, Stage 2). Top to bottom: replies and news from
-  //       people I know, one community with an input right there, posts nobody answered, more communities through their real posts.
-  // CLUE: an empty section is not there at all, and no member counts, likes or live numbers appear on this page.
-  let feat = null, adding = {} // the community on show stays put while you are on Home; adding = what you typed, per community
+  // CLUE: Home is where people go LIVE (owner, 2026-12-28), laid out like YouTube's front page. Live people first, in the order of the person
+  //       score, so what you do on the site decides who you meet. Under them, people who are not live, and the page says so: nobody is ever shown as live who isn't.
+  //       No communities, posts, locations or numbers here: it must not feel like a forum.
+  //       With LIVE_ENABLED off (production, for now) the live half is not there and Home is the people grid alone.
+  //       Someone with neither a photo nor a line about themselves is only here while live (otherwise they are in Explore > People).
   const cut = (t, n) => { t = String(t || '').replace(/\s+/g, ' ').trim(); return t.length > n ? t.slice(0, n).replace(/\s+\S*$/, '') + '…' : t }
-  const wordsOf = p => [realTitle(p), p.body].filter(Boolean).join(realTitle(p) && /[.!?]$/.test(realTitle(p)) ? ' ' : '. ') || (p.link ? host(p.link) : p.kind === 'video' ? 'A video' : 'A photo')
-  // a post on Home: its title, then its text in the description font (public/dusk.css .hs-desc)
-  const postWords = (p, n) => { const t = realTitle(p); return t && p.body ? `<span class="hm-words hm-title">${esc(cut(t, n))}</span> <span class="hm-words hs-desc">${esc(cut(p.body, n))}</span>` : `<span class="hm-words${p.body ? ' hs-desc' : ''}">${esc(cut(wordsOf(p), n))}</span>` }
-  const whoOf = p => p.authorName || personById(p.author)?.name || p.author
-  const groupOf = id => groups.find(g => g.id === id)
-  const thumb = p => p.mediaData && p.kind !== 'video' ? `<img class="hm-pic" src="${esc(p.mediaData)}" alt="" loading="lazy">` : ''
-  const face = (id, name) => `<img class="hm-face" src="${img('avatar:' + id, name)}" alt="">`
-  function newsRow(id, name, did, words, postId, small) {
-    return `<button class="hm-news" data-post="${esc(postId)}">${face(id, name)}<span><span class="hm-did"><b>${esc(name)}</b> ${esc(did)}</span><span class="hm-words">${esc(cut(words, 160))}</span><small>${esc(small)}</small></span></button>`
+  const strip = p => window.hsShelfStrip ? window.hsShelfStrip(p.id) : '' // public/shelves.js: the newest shelf under their name
+  const shows = p => !!(p.avatarUrl || String(p.about || '').trim() || strip(p))
+  function personTile(p) {
+    const about = String(p.about || '').trim(), why = (recOf('people', p.id)?.why || []).find(x => x !== 'New to hellosame') // on a new site that is everyone
+    // no photo of themselves, but a shelf: what they keep is the picture, and it opens the shelf
+    const wall = !p.avatarUrl && window.hsShelfWall ? window.hsShelfWall(p.id) : ''
+    if (wall) return `<article class="hm-with hm-wall">${wall}<button class="hm-person" data-person="${esc(p.id)}"><b>${esc(p.name)}</b>${about ? `<span class="hs-desc">${esc(cut(about, 90))}</span>` : ''}${why ? `<small>${esc(why)}</small>` : ''}</button></article>`
+    const shelf = strip(p), art = p.avatarUrl ? `<img src="${esc(p.avatarUrl)}" alt="" loading="lazy">` : `<span class="hm-said" style="--h:${hueOf(p.id)}">${esc(cut(about || p.name, 150))}</span>`
+    const wrap = x => shelf ? `<article class="hm-with">${x}${shelf}</article>` : x
+    return wrap(`<button class="hm-person" data-person="${esc(p.id)}"><span class="hm-art">${art}</span><b>${esc(p.name)}</b>${p.avatarUrl && about ? `<span class="hs-desc">${esc(cut(about, 90))}</span>` : ''}${why ? `<small>${esc(why)}</small>` : ''}</button>`)
   }
-  function homeNews() {
-    const H = state.home || { replies: [], news: [] }
-    const replies = H.replies.map(r => { const p = basePosts.find(x => x.id === r.post), n = personById(r.by)?.name || r.by; return p && newsRow(r.by, n, r.on === 'post' ? 'replied to your post' : 'replied to you', r.text, p.id, `On “${cut(wordsOf(p), 50)}” · ${r.time}`) })
-    const news = H.news.map(id => { const p = basePosts.find(x => x.id === id), c = p && groupOf(p.community); return p && newsRow(p.author, whoOf(p), 'posted', wordsOf(p), p.id, (c ? `In ${c.name} · ` : '') + p.time) })
-    return [...replies, ...news].filter(Boolean).slice(0, 6)
+  function liveTile(p) {
+    const why = (recOf('people', p.userId)?.why || []).find(x => x !== 'New to hellosame'), says = String(p.headline || p.about || '').trim(), asked = L().pendingOut === p.id
+    const art = p.avatarUrl ? `<img src="${esc(p.avatarUrl)}" alt="">` : `<span class="hm-said" style="--h:${hueOf(p.userId)}">${esc(cut(says || p.name, 150))}</span>`
+    return `<article class="hm-live"><button class="hm-person" data-person="${esc(p.userId)}"><span class="hm-art">${art}<span class="hm-on">Live</span></span><b>${esc(p.name)}</b>${p.avatarUrl && says ? `<span class="hs-desc">${esc(cut(says, 90))}</span>` : ''}${why ? `<small>${esc(why)}</small>` : ''}</button>
+      <button class="button" ${asked ? 'disabled' : `data-live="meet" data-id="${esc(p.id)}"`}>${asked ? 'Asked, waiting…' : 'Say hi'}</button></article>`
   }
-  const openTo = c => c.visibility === 'public' || state.joined.includes(c.id)
-  const postsIn = id => basePosts.filter(p => p.community === id) // newest first, like the server sends them
-  function communityOrder() { // somewhere with posts first, then ones I'm in, then whichever was written in last
-    const last = new Map(); basePosts.forEach((p, i) => { if (p.community && !last.has(p.community)) last.set(p.community, i) })
-    return groups.filter(openTo).map((c, i) => ({ c, k: [last.has(c.id) ? 0 : 1, state.joined.includes(c.id) ? 0 : 1, last.get(c.id) ?? 1e6, i] })).sort((a, b) => a.k.map((x, i) => x - b.k[i]).find(Boolean) || 0).map(x => x.c)
-  }
-  function featured(c, shownAbove) {
-    const all = postsIn(c.id), other = all.filter(p => !shownAbove.has(p.id)), posts = (other.length ? other : all).slice(0, 3), mine = state.joined.includes(c.id)
-    return `<section class="hm-feat" aria-label="${esc(c.name)}"><div class="hm-about">
-        <h1><button data-community="${esc(c.id)}">${esc(c.name)}</button></h1><p>${esc(c.description)}</p>
-        <form data-hs="home-add" data-id="${esc(c.id)}"><label for="homeAdd">${posts.length ? 'Add to it' : 'Write the first post'}</label>
-          <textarea id="homeAdd" name="body" rows="3" maxlength="5000" placeholder="What are you working on, or stuck on?">${esc(adding[c.id] || '')}</textarea>
-          <div><button class="button primary">Post</button>${mine ? '' : '<small>Posting also joins you to this community.</small>'}</div></form></div>
-      <div class="hm-latest">${posts.length ? posts.map(p => `<article><button class="hm-who" data-person="${esc(p.author)}">${face(p.author, whoOf(p))}<span><b>${esc(whoOf(p))}</b><small>${esc(p.time)}</small></span></button>
-        <button class="hm-open" data-post="${esc(p.id)}">${thumb(p)}${postWords(p, 220)}</button></article>`).join('') : '<p class="hm-first">Nobody has posted here yet. The first post is what the next person will see.</p>'}</div></section>`
-  }
-  const unansweredCard = p => { const c = groupOf(p.community)
-    return `<article class="hm-card"><button class="hm-who" data-person="${esc(p.author)}">${face(p.author, whoOf(p))}<span><b>${esc(whoOf(p))}</b><small>${c ? `In ${esc(c.name)} · ` : ''}${esc(p.time)}</small></span></button>
-      <button class="hm-open" data-post="${esc(p.id)}">${thumb(p)}${postWords(p, 200)}<span class="hm-reply">${ICON('comment')}Reply</span></button></article>` }
-  const communityTile = (c, posts) => `<article class="hm-card hm-comm"><h3><button data-community="${esc(c.id)}">${esc(c.name)}</button></h3><p>${esc(cut(c.description, 110))}</p>
-      ${posts.map(p => `<button class="hm-line" data-post="${esc(p.id)}">${face(p.author, whoOf(p))}<span><b>${esc(whoOf(p))}</b> ${esc(cut(wordsOf(p), 90))}</span></button>`).join('')}</article>`
-  const setupCard = () => me().onboarded === false && me().ageBand !== 'unknown'
-    ? `<div class="dk-setup"><p><b>Look around first.</b> When you feel like it, add a thing you like and a photo so people can find you.</p><div><button class="button" data-hs4="setup">Add a bit about me</button><button class="hs-textlink" data-hs4="setup-no">No thanks</button></div></div>` : ''
   window.homePage = function () {
-    const news = homeNews(), above = new Set([...(state.home?.replies || []).map(r => r.post), ...(state.home?.news || [])]), list = communityOrder()
-    let c = list.find(x => x.id === feat); if (!c) { c = list[0]; feat = c ? c.id : null }
-    const s = p => (recOf('posts', p.id) || { s: -99 }).s, inFeat = new Set(c ? postsIn(c.id).slice(0, 3).map(p => p.id) : [])
-    const quiet = basePosts.filter(p => !p.own && !p.comments && !above.has(p.id) && !inFeat.has(p.id)).sort((a, b) => s(b) - s(a))
-      .filter((p, i, l) => l.findIndex(x => x.author === p.author) === i).slice(0, 3) // three different people
-    const shown = new Set([...above, ...inFeat, ...quiet.map(p => p.id)]), left = x => postsIn(x.id).filter(p => !shown.has(p.id)).slice(0, 2) // nothing appears twice on the page
-    const more = list.filter(x => x !== c && left(x).length).slice(0, 12)
-    const sec = (h, cls, inner) => `<section class="hm-sec"><h2>${h}</h2><div class="${cls}">${inner}</div></section>`
-    return `<div class="page active hm-home">${news.length ? sec('Replies and news', 'hm-newslist', news.join('')) : ''}
-      ${c ? featured(c, above) : `<section class="hm-none"><h1>Start the first community</h1><p>A community is a small group around one specific thing, like fixing up first cars or learning guitar from zero. There aren’t any here yet.</p><button class="button primary" data-go="create-community">Start one</button></section>`}
-      ${quiet.length ? sec('Nobody has answered these yet', 'hm-grid three', quiet.map(unansweredCard).join('')) : ''}
-      ${more.length ? sec('More communities', 'hm-grid', more.map(x => communityTile(x, left(x))).join('')) : ''}
-      ${c ? setupCard() : ''}</div>${footer()}`
+    const mine = me(), canLive = K.liveOn && mine.ageBand === 'adult' /* live is for adults only: nobody else sees a trace of it */, s = id => { const r = recOf('people', id); return r ? r.s : -99 }, gone = id => !!recOf('people', id)?.hidden
+    const live = canLive ? [...(L().people || [])].filter(p => p.userId !== mine.id && !gone(p.userId)).sort((a, b) => s(b.userId) - s(a.userId)) : [], on = new Set(live.map(p => p.userId))
+    const rest = people.filter(p => p.id !== mine.id && !on.has(p.id) && shows(p) && !gone(p.id)).sort((a, b) => !!b.avatarUrl - !!a.avatarUrl || s(b.id) - s(a.id)) // faces first, then the person score
+    const box = (h, p, acts) => `<section class="hm-you"><div><h1>${h}</h1><p>${p}</p></div>${acts}</section>`
+    const photo = kind => `<button class="button ${kind}" data-go="edit-profile">Add my photo</button>`
+    let top = ''
+    if (canLive) top = L().live ? box('You’re live', 'People can see you here and say hi. Requests show up in the corner.', '')
+      : box(live.length ? 'Go live too' : 'Go live and be the first one on', 'Turn your camera on and you show up here. You choose who you talk to.', `<div class="hm-acts"><button class="button" data-live="random">Meet someone now</button><button class="button primary" data-live="studio">Go live</button></div>`)
+    else if (!mine.avatarUrl) top = box(rest.length ? 'Show yourself' : 'Nobody is here yet. Go first.', 'Add a photo and a line about you, and you’ll be on other people’s Home like this.', photo('primary'))
+    else if (!rest.length) top = box('You’re the first one here', 'When other people add a photo or a line about themselves, you’ll see them here.', '')
+    return `<div class="page active hm-home">${top}${live.length ? `<div class="hm-people">${live.map(liveTile).join('')}</div>` : ''}
+      ${rest.length ? `${canLive ? '<h2 class="hm-h">Not live right now</h2>' : ''}<div class="hm-people">${rest.map(personTile).join('')}</div>` : ''}</div>${footer()}`
   }
-  document.addEventListener('input', e => { const f = e.target.closest('form[data-hs="home-add"]'); if (f) adding[f.dataset.id] = e.target.value })
-  document.addEventListener('submit', async e => {
-    const f = e.target; if (f.dataset.hs !== 'home-add') return
-    e.preventDefault()
-    const id = f.dataset.id, box = f.querySelector('textarea'), body = box.value.trim(), btn = f.querySelector('button'); if (!body) return toast('Write something first.')
-    btn.disabled = true
-    try {
-      if (!state.joined.includes(id)) await K.api('POST', `/api/communities/${encodeURIComponent(id)}/join`)
-      await K.api('POST', '/api/posts', { body, communityId: id })
-      delete adding[id]; if (box.isConnected) box.value = ''
-      await K.refresh(); toast('Posted.')
-    } catch (err) { btn.disabled = false; toast(err.message || 'Could not post.') }
-  })
 
   // image helpers (downscale on the client before upload)
   const readAsDataURL = f => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(f) })
@@ -540,7 +505,7 @@
 
   // after every render: fill live previews on the editor pages
   const _render = window.render
-  window.render = function () { if (!K.liveOn && ['create-room', 'room-detail', 'call'].includes(route)) { route = 'home'; params = {} } if (route !== 'home') feat = null; _render(); { const g = document.getElementById('sidebarCommunities')?.parentElement; if (g) g.hidden = !state.joined.length } try { if (route === 'create-room') drawCoverBox(); else { stopCoverCam(); if (cov) cov = null } if (route === 'edit-profile') { drawProfilePreview(); if (params.focus === 'location') document.getElementById('hsLocation')?.scrollIntoView({ block: 'center' }) } } catch (e) { console.error('hs afterRender', e) } }
+  window.render = function () { if (!K.liveOn && ['create-room', 'room-detail', 'call'].includes(route)) { route = 'home'; params = {} } _render(); { const g = document.getElementById('sidebarCommunities')?.parentElement; if (g) g.hidden = !state.joined.length } try { if (route === 'create-room') drawCoverBox(); else { stopCoverCam(); if (cov) cov = null } if (route === 'edit-profile') { drawProfilePreview(); if (params.focus === 'location') document.getElementById('hsLocation')?.scrollIntoView({ block: 'center' }) } } catch (e) { console.error('hs afterRender', e) } }
 
   // shared with public/hs2.js
   window.HSU = { whyLine, recOf, L, me, img, personById, plural, tags, placeLine, placeText, placeChips, flag, countryName, COUNTRIES, norm, cityOptions, masonryCard, downscale, ICON, myPlace, getPlace: () => place }

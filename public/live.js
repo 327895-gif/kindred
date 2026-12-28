@@ -40,7 +40,7 @@
   const ic = n => `<svg viewBox="0 0 24 24" class="hs-i" aria-hidden="true">${SVG[n]}</svg>`
   const tx = o => { if (S.ws && S.wsOpen) S.ws.send(JSON.stringify(o)) }
   const $id = id => document.getElementById(id)
-  const pageWantsRefresh = () => typeof route !== 'undefined' && ['room-detail', 'person-detail', 'profile'].includes(route) // not Home: nothing live is on it
+  const pageWantsRefresh = () => typeof route !== 'undefined' && ['home', 'room-detail', 'person-detail', 'profile'].includes(route)
   const rerender = () => { if (pageWantsRefresh() && window.K?.ready) render() }
   const personOf = uid => (typeof people !== 'undefined' ? people : []).find(p => p.id === uid)
   const avatarOf = (uid, name, url) => url || (IMG['avatar:' + uid]) || (window.K ? K.iniImg(name) : '')
@@ -799,4 +799,5 @@
     if (!list.length) { const pl = window.hsPlaceLabel ? window.hsPlaceLabel() : ''; return note(pl ? `Nobody live in ${esc(pl)} right now` : 'No matches', pl ? 'Try a wider area, or go live and be the first person here.' : 'Nobody live matches these filters right now.') }
     return `<div class="hs-people">${list.map(p => window.hsLiveCard ? window.hsLiveCard(p) : `<article class="person-card"><h3>${esc(p.name)}</h3><span>Live now</span><button data-live="meet" data-id="${esc(p.id)}">Meet</button></article>`).join('')}${list.length < 3 ? talk(list.length === 1, false) : ''}</div>`
   }
+  if (window.K?.ready) window.liveConnect() // the page's data can arrive before this file does; kindred.js then had nothing to call
 })()

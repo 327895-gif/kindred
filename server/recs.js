@@ -188,7 +188,9 @@ export function scorePerson(ctx, u, opts = {}) {
   const like = me.learn && ctx.like ? ctx.like(u.id) : null; if (like) s += 2.5 * like.s
   const a = me.learn ? 1.5 * tanh(affinityFor(aff, u.interests) / 4) : 0; s += a
   const pw = me.learn ? (aff.p.get(u.id) || 0) : 0; s += 2 * tanh(pw / 3)
+  const kept = ctx.kept ? ctx.kept(u.id) : null; if (kept) s += 0.6 + 1.5 * Math.min(4, kept.s) // the same things on both your shelves, rare ones most. Weight is a starting point, not measured yet.
   if (pw >= 1.5) why.push('You had a good chat before')
+  if (kept) why.push(kept.line)
   if (latWhy) why.push(latWhy)
   else if (m.exact.length) why.push('You both like ' + listWords(m.exact.slice(0, 2).map(label)))
   else if (m.close.length) why.push(`Into ${label(m.close[0][0])}, close to your ${label(m.close[0][1])}`)
