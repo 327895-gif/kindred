@@ -94,7 +94,7 @@
     let el = $('#hsOnboard')
     if (!ob) { el?.remove(); document.body.classList.remove('hs-noscroll'); return }
     if (!el) { el = document.createElement('div'); el.id = 'hsOnboard'; el.className = 'hs-ob-wrap'; document.body.appendChild(el); document.body.classList.add('hs-noscroll') }
-    if (ob.step === 1 && me().ageBand !== 'adult') ob.step = ob.back ? 0 : 2 // location is for adults only
+    if (ob.step === 1 && (!K.liveOn || me().ageBand !== 'adult')) ob.step = ob.back ? 0 : 2 // location is for adults only
     ob.back = false
     const steps = ['Been into anything lately?', 'Where are you?', 'Put a face to the name']
     const dots = steps.map((_, i) => `<i class="${i === ob.step ? 'on' : i < ob.step ? 'done' : ''}"></i>`).join('')
@@ -239,7 +239,7 @@
         <div class="form-field"><label for="newEventName">Event name</label><input id="newEventName" class="setting-field" required maxlength="100" placeholder="e.g. Sunday walk round the park"></div>
         <div class="form-field"><label for="newEventDescription">What's the plan?</label><textarea id="newEventDescription" required maxlength="1500" rows="4" placeholder="What will people do together? Who is it for?"></textarea></div>
         <div class="form-field"><label for="newEventDate">Date and time</label><input id="newEventDate" type="datetime-local" class="setting-field"></div>
-        <div class="form-field"><label>Where</label><div class="hs-seg" id="evModeSeg">${me().ageBand === 'adult' ? '<label class="hs-radio"><input type="radio" name="eventPlace" value="In person" checked><b>In person</b><small>Shows up in the nearby filters</small></label>' : ''}<label class="hs-radio"><input type="radio" name="eventPlace" value="Online" ${me().ageBand === 'adult' ? '' : 'checked'}><b>Online</b><small>A link or platform</small></label></div></div>
+        <div class="form-field"><label>Where</label><div class="hs-seg" id="evModeSeg">${me().ageBand === 'adult' ? '<label class="hs-radio"><input type="radio" name="eventPlace" value="In person" checked><b>In person</b><small>' + (K.liveOn ? 'Shows up in the nearby filters' : 'You choose the town and a public meeting point') + '</small></label>' : ''}<label class="hs-radio"><input type="radio" name="eventPlace" value="Online" ${me().ageBand === 'adult' ? '' : 'checked'}><b>Online</b><small>A link or platform</small></label></div></div>
         <div id="evInPerson" ${me().ageBand === 'adult' ? '' : 'hidden'}><div class="form-field"><label>Town and country</label><div class="hs-locrow"><select id="newEventCountry" class="setting-field"><option value="">Choose a country</option>${COUNTRIES.map(([k, n]) => `<option value="${k}" ${k === c ? 'selected' : ''}>${flag(k)} ${esc(n)}</option>`).join('')}</select>
           <input id="newEventCity" class="setting-field" maxlength="60" list="evCityList" placeholder="Town or city" value="${esc(city)}"><datalist id="evCityList">${cityOptions(c)}</datalist></div></div>
           <div class="form-field"><label for="newEventLocation">Meeting point</label><input id="newEventLocation" class="setting-field" maxlength="120" placeholder="A public place, e.g. the café by the park gates"><div class="form-help">Meet somewhere public. Don't put your home address here: anyone can see it.</div></div></div>
@@ -459,10 +459,11 @@
   window.render = function () {
     _render()
     if (after) drawAfter()
+    if (route === 'settings-privacy' && !K.liveOn) [...document.querySelectorAll('#view .setting-block')].find(b => b.querySelector('h3')?.textContent === 'Location')?.remove()
     if (route === 'settings-discovery' && !document.getElementById('hsRecReset')) {
       const host = document.querySelector('#view .setting-block:last-of-type') || document.querySelector('#view .page')
       host?.insertAdjacentHTML('afterend', `<div class="setting-block" id="hsRecReset"><h3>Start your recommendations over</h3>
-        <p style="color:var(--muted)">hellosame learns from what you do here: long calls, who you follow and message, rooms you stay in, posts you like and events you go to. Quick skips count too, but only for the person who skipped. It never reads or records what anyone says. This clears everything it has learned about you; your interests and profile stay.</p>
+        <p style="color:var(--muted)">hellosame learns from what you do here: ${K.liveOn ? 'long calls, rooms you stay in, ' : ''}who you follow and message, posts you like and events you go to. Quick skips count too, but only for the person who skipped. It never reads or records what anyone says. This clears everything it has learned about you; your interests and profile stay.</p>
         <button class="button" data-hs2="rec-reset">Reset my recommendations</button></div>`)
     }
     // the collapsed (phone) sidebar hides the text labels, so give every icon button its name for screen readers

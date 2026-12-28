@@ -276,7 +276,8 @@ function inferredOf(me) {
 // ---------- shaping rows into the prototype's shapes ----------
 // CLUE: location is typed in by the user (no GPS, no IP lookup) and only shared at the level they chose.
 //       Others never receive a city unless loc_share='city', nor a country unless loc_share is 'city' or 'country'.
-const placeOf = u => Age.bandOf(u) !== 'adult' ? { city: '', country: '' } : ({ city: u.loc_share === 'city' ? u.city : '', country: u.loc_share === 'city' || u.loc_share === 'country' ? u.country : '' })
+const LIVE = Safety.CONFIG.liveEnabled, LIVE_OFF = 'Live video, rooms and location are switched off for now.'
+const placeOf = u => !LIVE || Age.bandOf(u) !== 'adult' ? { city: '', country: '' } : ({ city: u.loc_share === 'city' ? u.city : '', country: u.loc_share === 'city' || u.loc_share === 'country' ? u.country : '' })
 function personShape(u, myInterests) {
   const interests = J(u.interests, [])
   const shared = interests.filter(i => myInterests.has(lc(i))).map(lc)
@@ -358,7 +359,7 @@ function bootstrap(me) {
   for (const id of eventIds) eventMessages[id] = q('SELECT * FROM (SELECT * FROM event_messages WHERE event_id=? ORDER BY id DESC LIMIT 200) ORDER BY id ASC', id).filter(m => name[m.author]).map(m => [name[m.author], m.text, m.created_at])
 
   const occ = occupancy()
-  const rooms = q('SELECT * FROM rooms ORDER BY created_at DESC LIMIT 100').filter(r => name[r.host] && (r.visibility === 'public' || r.host === me.id) && (band === 'adult' || r.type !== 'one'))
+  const rooms = !LIVE ? [] : q('SELECT * FROM rooms ORDER BY created_at DESC LIMIT 100').filter(r => name[r.host] && (r.visibility === 'public' || r.host === me.id) && (band === 'adult' || r.type !== 'one'))
     .map(r => roomShape(r, occ[r.id] || 0, name[r.host]))
 
   const dmRows = q('SELECT * FROM dms WHERE sender=? OR recipient=? ORDER BY id ASC', me.id, me.id)
@@ -371,8 +372,8 @@ function bootstrap(me) {
 
   const recs = computeRecs(me, users, basePosts, events, rooms, eventAttendees, likeCounts, commentCounts)
   return {
-    recs,
-    profile: { id: me.id, name: me.name, handle: me.id, bio: me.bio, interests: J(me.interests, []), avatarUrl: me.avatar ? '/uploads/' + me.avatar : '', bannerUrl: me.banner ? '/uploads/' + me.banner : '', bannerStyle: J(me.banner_style, {}) || {}, accent: me.profile_accent || '', city: me.city, country: me.country, locShare: me.loc_share, onboarded: !!me.onboarded, isAdmin: ADMINS.includes(me.id), ageBand: band === 'child' ? 'unknown' : band, email: me.email, emailVerified: !!me.email_verified, trust: trustFor(me), strikes: q('SELECT id, reason, action, created_at t FROM strikes WHERE user_id=? AND removed=0 ORDER BY id DESC LIMIT 10', me.id) },
+    recs, liveEnabled: LIVE,
+    profile: { id: me.id, name: me.name, handle: me.id, bio: me.bio, interests: J(me.interests, []), avatarUrl: me.avatar ? '/uploads/' + me.avatar : '', bannerUrl: me.banner ? '/uploads/' + me.banner : '', bannerStyle: J(me.banner_style, {}) || {}, accent: me.profile_accent || '', city: LIVE ? me.city : '', country: LIVE ? me.country : '', locShare: LIVE ? me.loc_share : 'none', onboarded: !!me.onboarded, isAdmin: ADMINS.includes(me.id), ageBand: band === 'child' ? 'unknown' : band, email: me.email, emailVerified: !!me.email_verified, trust: trustFor(me), strikes: q('SELECT id, reason, action, created_at t FROM strikes WHERE user_id=? AND removed=0 ORDER BY id DESC LIMIT 10', me.id) },
     meaning: { on: !!embedder, ready: mReady, sides: mySidesView(me.id) }, // YOUR sides only; nobody else's are ever sent
     interestModel: { explicit: J(me.interests, []), inferred: recs.inferred || [], rejected: [...rejectedOf(me.id)].map(c => ({ concept: c, label: Rec.label(c) })), vibes: vibesOf(me.id), facets: Lat.FACETS },
     settings: settingsOf(me), accent: me.accent, interestSignals: J(me.signals, {}),
@@ -404,7 +405,7 @@ function computeRecs(me, users, posts, events, rooms, attendees, likeCounts, com
   for (const f of followRows) (followersOf.get(f.followee) || followersOf.set(f.followee, new Set()).get(f.followee)).add(f.follower)
   const reports = new Map(q("SELECT target_id t, COUNT(DISTINCT reporter) n FROM reports WHERE target_type IN ('person','user') AND created_at > ? GROUP BY target_id", now() - 30 * 86400e3).map(r => [r.t, r.n]))
   const affCache = new Map(), affOf = id => affCache.get(id) || affCache.set(id, affinityOf(id)).get(id)
-  const ctx = { me: { id: me.id, interests: J(me.interests, []) || [], city: me.city, country: me.country, learn }, aff: learn ? affinityOf(me.id) : { i: new Map(), p: new Map() },
+  const ctx = { me: { id: me.id, interests: J(me.interests, []) || [], city: LIVE ? me.city : '', country: LIVE ? me.country : '', learn }, aff: learn ? affinityOf(me.id) : { i: new Map(), p: new Map() },
     follows: new Set(followRows.filter(f => f.follower === me.id).map(f => f.followee)), followersOf, people, reports, now: now(),
     affOf: id => { const u = users.find(x => x.id === id); return u && settingsOf(u).learnFromKindred ? affOf(id) : null } }
   // lattice: my seeds = explicit interests (1) + inferred ones at 0.6 x confidence, only while learning is on; others: explicit only
@@ -477,6 +478,8 @@ const ROOT = path.resolve('.')
 app.use(express.static(path.join(ROOT, 'public'), { maxAge: 0, etag: true, index: false }))
 app.get('/', (req, res) => res.sendFile(path.join(ROOT, 'index.html')))
 const fail = (res, code, error) => res.status(code).json({ error })
+// the live switch (server/safety.js): these stay refused while it is off. CLUE: must stay above every route it guards
+app.use(['/api/rooms', '/api/me/location', '/api/ice'], (req, res, next) => LIVE || (req.method === 'GET' && req.baseUrl !== '/api/ice') ? next() : fail(res, 403, LIVE_OFF))
 async function botCheck(req, res, next) { if (await Safety.turnstileOk(req.body && req.body.turnstile, Safety.clientIp(req))) return next(); fail(res, 403, 'Please complete the check that you\u2019re a person.') }
 const auth = fn => (req, res) => {
   const me = userFromHeaders(req.headers); if (!me) return fail(res, 401, 'Please sign in.')
@@ -511,7 +514,7 @@ const activeStrikes = uid => one('SELECT COUNT(*) n FROM strikes WHERE user_id=?
 const trustFor = u => Safety.trustOf(u, u ? activeStrikes(u.id) : 0)
 const modlog = (by, action, target, note = '') => run('INSERT INTO mod_log(by,action,target,note,created_at) VALUES(?,?,?,?,?)', by, action, String(target || ''), clip(note, 300), now())
 const gate = (res, u, what) => { const t = trustFor(u); if (t.can[what]) return false; fail(res, 403, what === 'message' ? 'Verify your email to send messages.' : 'Verify your email first.'); return true }
-app.post('/api/signup', botCheck, (req, res) => {
+app.post('/api/signup', (req, res, next) => Safety.CONFIG.signupsOpen ? next() : fail(res, 403, 'New accounts are closed for now. If you already have one, you can still sign in.'), botCheck, (req, res) => {
   if (limited(req, 'signup', Number(process.env.SIGNUP_LIMIT) || 10, 3600e3)) return fail(res, 429, 'Too many sign-up attempts. Try again later.')
   const id = lc(clip(req.body.handle, 24)), name = clip(req.body.name, 40) || id, pw = String(req.body.password || '')
   if (!/^[a-z0-9][a-z0-9._-]{2,23}$/.test(id)) return fail(res, 400, 'Handle must be 3-24 characters: letters, numbers, dot, dash or underscore.')
@@ -778,7 +781,7 @@ function coolDown(uid, ms, by, why) {
   modlog(by, 'cooldown', uid, why + ' (until ' + new Date(until).toISOString() + ')')
 }
 // ---------- v20: public config, call relay, email, password reset ----------
-app.get('/api/config', (req, res) => res.json({ turnstileSiteKey: Safety.CONFIG.turnstileSite, adultsOnly: Safety.CONFIG.adultsOnly, requireEmail: Safety.CONFIG.requireEmail, operator: Safety.CONFIG.operator, videoUploads: ImageCheck.VIDEO_UPLOADS, reasons: Object.entries(Safety.REASONS).map(([k, v]) => ({ k, label: v.label })) }))
+app.get('/api/config', (req, res) => res.json({ turnstileSiteKey: Safety.CONFIG.turnstileSite, adultsOnly: Safety.CONFIG.adultsOnly, liveEnabled: LIVE, signupsOpen: Safety.CONFIG.signupsOpen, requireEmail: Safety.CONFIG.requireEmail, operator: Safety.CONFIG.operator, videoUploads: ImageCheck.VIDEO_UPLOADS, reasons: Object.entries(Safety.REASONS).map(([k, v]) => ({ k, label: v.label })) }))
 app.get('/api/ice', auth(async (req, res, me) => { res.setHeader('Cache-Control', 'no-store'); res.json(await Safety.iceServers()) }))
 async function sendVerify(uid, email) {
   const t = crypto.randomBytes(24).toString('base64url')
@@ -1193,7 +1196,7 @@ app.post('/api/rooms', auth((req, res, me) => {
   changed(allUsers()); res.json({ id })
 }))
 app.get('/api/rooms/:id', auth((req, res, me) => {
-  const r = one('SELECT * FROM rooms WHERE id=?', req.params.id); if (!r) return fail(res, 404, 'Room not found.')
+  const r = LIVE && one('SELECT * FROM rooms WHERE id=?', req.params.id); if (!r) return fail(res, 404, 'Room not found.')
   if (blockedSet(me.id).has(r.host) || !roomOk(me, r)) return fail(res, 404, 'Room not found.')
   res.json(roomShape(r, occupancy()[r.id] || 0, one('SELECT name FROM users WHERE id=?', r.host)?.name || 'a member'))
 }))
@@ -1349,6 +1352,7 @@ server.on('upgrade', (req, socket, head) => {
   const user = userFromHeaders(req.headers); if (!user) { socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n'); return socket.destroy() }
   wss.handleUpgrade(req, socket, head, ws => wss.emit('connection', ws, req, user))
 })
+const LIVE_ONLY = new Set(['available', 'random-join', 'request', 'respond', 'signal', 'video-ask', 'call-chat', 'room-join', 'room-signal', 'room-chat']) // refused while the live switch is off
 wss.on('connection', (ws, req, user) => {
   const me = { id: crypto.randomUUID(), ws, user: { id: user.id }, name: '', about: '', interests: [], topics: [], headline: '', acceptFrom: 'anyone', avatar: '', created: 0, live: false, partner: null, room: null, outgoingTo: null, requests: new Map(), count: 0 }
   conns.set(me.id, me); (byUser.get(user.id) || byUser.set(user.id, new Set()).get(user.id)).add(me.id)
@@ -1359,6 +1363,7 @@ wss.on('connection', (ws, req, user) => {
   ws.on('message', raw => {
     if (++me.count > 300) return ws.close()
     let m; try { m = JSON.parse(raw) } catch { return }
+    if (!LIVE && LIVE_ONLY.has(m.type)) return send(me, { type: 'live-off', refused: m.type })
     switch (m.type) {
       case 'available': {
         const u = fresh(); if (!u || !Age.canOneToOne(u)) return send(me, { type: 'not-live', reason: 'age' })

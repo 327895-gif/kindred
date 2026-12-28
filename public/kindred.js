@@ -72,6 +72,7 @@
   // ---------- pour server data into the prototype's globals ----------
   let signalsTimer = null
   function apply(d) {
+    K.liveOn = d.liveEnabled !== false; document.documentElement.toggleAttribute('data-nolive', !K.liveOn) // the server refuses live things while this is off; every page leaves them out
     K.me = d.profile; state.interestModel = d.interestModel; state.meaning = d.meaning || { on: false, ready: false, sides: [] }; K.recs = d.recs || { people: {}, rooms: {}, posts: {}, events: {} }; K.commentIds = d.commentIds || {}; K.unread = d.unread || 0
     fill(people, d.people); fill(groups, d.groups); fill(basePosts, d.basePosts); fill(openRooms, d.rooms)
     fill(events, d.events.map(e => ({ ...e, date: e.startsAt ? new Date(e.startsAt).toLocaleString([], { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : e.date })))
@@ -167,12 +168,14 @@
       <div id="tsBox"></div><div class="err" id="authErr"></div>
       <button class="button primary" style="width:100%">${signup ? 'Create account' : 'Sign in'}</button>
       ${signup ? '' : '<div class="swap"><button type="button" data-k="auth-mode" data-mode="forgot">Forgot your password?</button></div>'}
-      <div class="swap">${signup ? 'Already have an account? <button type="button" data-k="auth-mode" data-mode="login">Sign in</button>' : 'New here? <button type="button" data-k="auth-mode" data-mode="signup">Create an account</button>'}</div>`}
+      <div class="swap" id="authNew" ${signup ? '' : 'hidden'}>${signup ? 'Already have an account? <button type="button" data-k="auth-mode" data-mode="login">Sign in</button>' : 'New here? <button type="button" data-k="auth-mode" data-mode="signup">Create an account</button>'}</div>`}
     </form>`
     w.dataset.mode = mode
     document.body.appendChild(w)
     tsWidget = null
     CFG.then(c => {
+      if (c.signupsOpen === false) { if (mode === 'signup') return showAuth('login'); const n = w.querySelector('#authNew'); if (n) { n.textContent = 'New accounts are closed for now.'; n.hidden = false } }
+      else w.querySelector('#authNew')?.removeAttribute('hidden')
       if (c.adultsOnly) { const hint = document.getElementById('dobHint'); if (hint) hint.textContent = 'Never shown to anyone. hellosame is for adults (18+) for now.' }
       const em = document.getElementById('authEmail'); if (em && c.requireEmail) em.required = true
       if (mode !== 'reset') mountTurnstile(c)

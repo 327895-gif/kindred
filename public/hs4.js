@@ -61,13 +61,13 @@
       <aside class="dk-rail">${by(p)}
         <h2>Also into this</h2><div id="dkInto" data-id="${esc(p.id)}">${rows.join('') || '<p class="dk-quiet">Nobody else yet. You might be the first.</p>'}</div>
         <div class="dk-do"><button class="button primary" data-post="${esc(p.id)}">Step in</button>${list.length > 1 ? '<button class="button" data-hs4="another">Something else</button>' : ''}</div>
-        ${topic.length && !p.own ? `<button class="hs-textlink" data-hs3="room-about" data-topic="${esc(topic.join(', '))}" data-name="${esc('Talking about ' + label(p).slice(0, 60))}">Open a room about this</button>` : ''}</aside></section>`
+        ${topic.length && !p.own && K.liveOn ? `<button class="hs-textlink" data-hs3="room-about" data-topic="${esc(topic.join(', '))}" data-name="${esc('Talking about ' + label(p).slice(0, 60))}">Open a room about this</button>` : ''}</aside></section>`
   }
   const setupCard = () => state.profile && state.profile.onboarded === false && me().ageBand !== 'unknown'
     ? `<div class="dk-setup"><p><b>Look around first.</b> When you feel like it, add a thing you like and a photo so people can find you.</p><div><button class="button" data-hs4="setup">Add a bit about me</button><button class="hs-textlink" data-hs4="setup-no">No thanks</button></div></div>` : ''
   window.homePage = function () {
     const S = L(), adult = me().ageBand === 'adult', live = (S.people || []).length, list = wall()
-    const acts = !adult ? '' : S.live ? `<button class="button primary" data-live="dock">You're live${S.queue.length ? ` · ${plural(S.queue.length, 'request', 'requests')}` : ''}</button><button class="button" data-live="stop">Stop</button>`
+    const acts = !adult || !K.liveOn ? '' : S.live ? `<button class="button primary" data-live="dock">You're live${S.queue.length ? ` · ${plural(S.queue.length, 'request', 'requests')}` : ''}</button><button class="button" data-live="stop">Stop</button>`
       : '<button class="button primary" data-live="random">Talk to someone</button><button class="button" data-live="studio">Go live</button>'
     const occ = r => Number(String(r.occupancy || 0).match(/^\s*(\d+)/)?.[1] || 0), rs = r => (recOf('rooms', r.id) || { s: 0 }).s
     const size = homeRoomFilter === 'small' ? r => r.capacity >= 3 && r.capacity <= 6 : homeRoomFilter === 'large' ? r => r.capacity >= 7 : () => true
@@ -79,11 +79,11 @@
     const top = stage(list) // sets stageId before "rest" is drawn
     const wander = list.filter(p => p.id !== stageId).slice(0, 12)
     return `<section class="page active dk-home">${top}${setupCard()}
-      <section class="hs-section">${quiet ? '' : `<div class="hs-section-head hs-homebar"><h2>${S.live ? 'You are live' : !S.connected ? 'Connecting' : live && adult ? 'Here right now' : adult ? 'Quiet right now' : 'Meet people'}${inWhere}</h2><div class="hs-homebar-r">${tile ? '' : acts}</div></div>`}
+      ${!K.liveOn ? '' : `<section class="hs-section">${quiet ? '' : `<div class="hs-section-head hs-homebar"><h2>${S.live ? 'You are live' : !S.connected ? 'Connecting' : live && adult ? 'Here right now' : adult ? 'Quiet right now' : 'Meet people'}${inWhere}</h2><div class="hs-homebar-r">${tile ? '' : acts}</div></div>`}
         ${quiet && !openRooms.length ? '' : `<div class="dk-where">${placeChips().replace('<span class="hs-chipsep"></span>', '')}<button class="chip" data-action="open-filters">Filters${homeFilter !== 'for-you' || homeRoomFilter !== 'one' ? ' (on)' : ''}</button></div>`}
         ${grid}</section>
       <section class="hs-section"><div class="hs-section-head"><h2>Rooms with the door open${inWhere}</h2><button class="button" data-go="create-room">Start a room</button></div>
-        ${rooms.length ? `<div class="hs-rgrid">${rooms.map(window.roomCard).join('')}</div>` : `<p class="dk-quiet">No rooms open${where ? ' in ' + esc(where) : ''}. Start one and you're the host straight away.</p>`}</section>
+        ${rooms.length ? `<div class="hs-rgrid">${rooms.map(window.roomCard).join('')}</div>` : `<p class="dk-quiet">No rooms open${where ? ' in ' + esc(where) : ''}. Start one and you're the host straight away.</p>`}</section>`}
       ${wander.length ? `<section class="hs-section"><div class="hs-section-head"><h2>Keep wandering</h2><button class="hs-textlink" data-go="explore">Everything people have put up</button></div><div class="hs-masonry">${wander.map(window.hsPostCard).join('')}</div></section>` : ''}
     </section>${footer()}`
   }

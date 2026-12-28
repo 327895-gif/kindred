@@ -2,6 +2,14 @@
 
 (Repo and some identifiers still say Kindred: kindred.js, learnFromKindred, kindred.db. The product is **hellosame**, always lowercase.)
 
+## v23, Stage 1 of docs/HELLOSAME_AI_BRIEF.md (2026-12-28): the safety switches
+- **Two switches** in server/safety.js, both OFF in production unless set to 1: `LIVE_ENABLED` (live video, random chat, rooms, location) and `SIGNUPS_OPEN` (new accounts). Both are on in development, so the other suites test the real features.
+- **Live off**: the server answers `live-off` to available, random-join, request, respond, signal, video-ask, call-chat, room-join, room-signal and room-chat; refuses writes to /api/rooms, PATCH /api/me/location and GET /api/ice (call-server passwords); and sends no rooms and no location, not even your own. Pages leave all of it out (`K.liveOn`), and old links to rooms go Home. Nothing is deleted: switch it on and saved locations are back.
+- **Sign-ups closed**: /api/signup says so, and the sign-in page stops offering an account. Existing accounts sign in as before.
+- **Proof**: tests/switches.test.mjs (one database, three runs: on, production default, on again). In npm test.
+- **CLUE**: the refusal for /api/rooms, /api/me/location and /api/ice has to stay above those routes in server/index.js. The test caught it sitting below one of them.
+- **Before updating hellosame.com**: with nothing set, this closes sign-ups and live there.
+
 ## How to resume (paste this to Claude in a new chat)
 > Read `reference/kindred_v10_handoff.md`, `docs/CHECKPOINT.md` and `docs/VISION_MAP.md`. Run `ls -R server public tests` and `npm test`. Do not assume anything exists that you have not listed. Continue from NEXT.
 

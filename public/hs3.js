@@ -36,7 +36,7 @@
     if (window.hsPlaceOk) list = list.filter(x => window.hsPlaceOk(x.p.id))
     const hiddenN = people.filter(p => (recOf('people', p.id) || {}).hidden).length
     const note = hiddenN ? `<p class="hs-fine">${plural(hiddenN, 'person', 'people')} you marked "Not for me" ${hiddenN === 1 ? 'is' : 'are'} left out for 14 days. <button class="hs-textlink" data-hs3="unhide-all">Show them again</button></p>` : ''
-    if (!list.length) return `<div class="hs-empty"><strong>Nobody to show yet</strong>${people.length <= 1 ? 'You\u2019re one of the first people here. Invite a friend, or start a room and see who turns up.' : 'Try a wider area.'}</div>${note}`
+    if (!list.length) return `<div class="hs-empty"><strong>Nobody to show yet</strong>${people.length <= 1 ? 'You\u2019re one of the first people here. ' + (K.liveOn ? 'Invite a friend, or start a room and see who turns up.' : 'Put something up on Explore so the next person finds you.') : 'Try a wider area.'}</div>${note}`
     return `<p class="hs-fine hs-pc-lead">In an order that mixes close matches with people you wouldn't have searched for. <button class="hs-textlink" data-go="settings-discovery">Why these people?</button></p>
       <div class="hs-pcgrid">${list.slice(0, 60).map(x => personCard(x.p, x.r)).join('')}</div>${note}`
   }
@@ -50,7 +50,7 @@
     panel.insertAdjacentHTML('beforeend', `<div id="hsPostPeople" class="hs-postpeople"><h3>People into this</h3>
       ${into.length ? into.map(x => `<button class="hs-pp" data-person="${esc(x.p.id)}"><img src="${img('avatar:' + x.p.id, x.p.name)}" alt=""><span><b>${esc(x.p.name)}</b><small>${esc((x.p.interests || []).filter(i => topics.has(lc(i))).slice(0, 2).join(' · '))}</small></span></button>`).join('')
         : `<p class="hs-fine">Nobody else lists ${esc(room.join(' or ') || 'this')} yet.</p>`}
-      ${room.length ? `<button class="button small" data-hs3="room-about" data-topic="${esc(room.join(', '))}" data-name="${esc('Talking about ' + (p.title || room[0]).slice(0, 60))}">Start a room about this</button>` : ''}</div>`)
+      ${room.length && K.liveOn ? `<button class="button small" data-hs3="room-about" data-topic="${esc(room.join(', '))}" data-name="${esc('Talking about ' + (p.title || room[0]).slice(0, 60))}">Start a room about this</button>` : ''}</div>`)
     meaningNear(p)
   }
   const nearCache = (window.hsNearCache = new Map())
@@ -151,7 +151,7 @@
         <div><input id="hsEmail" class="setting-field" type="email" maxlength="254" value="${esc(p.email || '')}" placeholder="you@example.com" autocomplete="email">
         <button class="button">${p.email && !p.emailVerified ? 'Resend link' : p.email ? 'Change' : 'Add email'}</button></div>
         <small class="hs-fine">${p.email ? (p.emailVerified ? '\u2713 Verified' : 'Not verified yet: check your inbox for the link.') : 'Needed to reset your password' + (t.gates ? ', send messages and meet people.' : '.')}</small></form>
-      <div class="hs-trust-level"><b>${esc(LEVEL[t.level] || 'Account')}</b>${t.missing && t.missing.length ? `<span>Random video with strangers opens once you: ${t.missing.map(esc).join(' \u00b7 ')}.</span>` : t.can && t.can.random ? '<span>Everything is open to you, including random video.</span>' : ''}</div>
+      <div class="hs-trust-level"><b>${esc(LEVEL[t.level] || 'Account')}</b>${!K.liveOn ? '' : t.missing && t.missing.length ? `<span>Random video with strangers opens once you: ${t.missing.map(esc).join(' \u00b7 ')}.</span>` : t.can && t.can.random ? '<span>Everything is open to you, including random video.</span>' : ''}</div>
       ${strikes.length ? `<div class="hs-strikes"><b>Warnings on your account</b>${strikes.map(s => `<div class="hs-strike"><span>${esc(ACTION[s.action] || s.action)}: ${esc(s.reason)} <small>${esc(new Date(s.t).toLocaleDateString())}</small></span><button class="button small" data-hs3="appeal" data-id="${s.id}">Appeal</button></div>`).join('')}<small class="hs-fine">Warnings stop counting after 90 days.</small></div>` : ''}
     </div>`)
   }

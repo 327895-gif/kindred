@@ -10,7 +10,7 @@
   let ICE = { iceServers: [{ urls: 'stun:stun.cloudflare.com:3478' }] }
   // relay credentials (Cloudflare TURN) are short-lived: fetched on load and refreshed every 2 hours
   // CLUE: only when signed in. Asked for earlier, the 401 made kindred.js show the sign-in form and wipe a half-typed sign-up.
-  const refreshIce = () => !(window.K && K.ready) ? Promise.resolve() : K.api('GET', '/api/ice').then(j => { if (j && Array.isArray(j.iceServers) && j.iceServers.length) ICE = { iceServers: j.iceServers } }).catch(() => {})
+  const refreshIce = () => !(window.K && K.ready && K.liveOn) ? Promise.resolve() : K.api('GET', '/api/ice').then(j => { if (j && Array.isArray(j.iceServers) && j.iceServers.length) ICE = { iceServers: j.iceServers } }).catch(() => {})
   setInterval(refreshIce, 2 * 3600e3)
   const PREF = 'hs-mirror' // UI preference only (not content)
   const S = {
@@ -82,6 +82,7 @@
       case 'matched': if (m.random) { const r = S.random; closeRandom(true); startCall(m.partner, m.initiator, { random: true, shared: m.shared || [], mode: r ? r.mode : S.pref.mode, text: !!m.text, say: m.say, why: m.why, wide: m.wide }) } else startCall(m.partner, m.initiator); break
       case 'random-waiting': if (S.random) { S.random.waiting = true; drawRandom() } break
       case 'random-denied': if (S.random) { S.random.waiting = false; drawRandom() } toast((RANDOM_DENIED[m.reason] || 'Random chat is not available right now.') + (m.missing && m.missing.length ? ' ' + m.missing.join(' \u00b7 ') + '.' : '')); if (m.reason === 'age' || m.reason === 'age-required') closeRandom(); break
+      case 'live-off': toast('Live video is switched off for now.'); break
       case 'random-left': break
       case 'video-asked': if (S.call?.text) { S.call.theyAsk = true; drawVideoAsk() } break
       case 'video-unasked': if (S.call?.text) { S.call.theyAsk = false; drawVideoAsk() } break

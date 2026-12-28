@@ -42,7 +42,7 @@
   const placeText = p => [p.city, p.country ? countryName(p.country) : ''].filter(Boolean).join(', ')
   const placeLine = p => { const t = placeText(p); return t ? `<span class="hs-place">${flag(p.country)} ${esc(t)}</span>` : '' }
   function placeChips() {
-    if (me().ageBand !== 'adult') return '' // location is for adults only
+    if (!K.liveOn || me().ageBand !== 'adult') return '' // location is for adults only
     const m = myPlace()
     if (!m.country) return `<span class="hs-chipsep"></span><button class="chip" data-hs="place-setup">📍 Set your location to see who's nearby</button>`
     const c = (id, label) => `<button class="chip ${place === id ? 'active' : ''}" data-hs="place" data-p="${id}">${label}</button>`
@@ -203,10 +203,10 @@
       <div class="hs-pgrid"><aside>${aside}</aside><div>${main}</div></div></div>${footer()}`
   }
   window.profilePage = function () {
-    const p = { ...me(), id: me().id }, tab = ['saved', 'met'].includes(params.tab) ? params.tab : 'posts'
+    const p = { ...me(), id: me().id }, tab = ['saved', 'met'].includes(params.tab) ? params.tab : 'posts', showMet = K.liveOn || (state.met || []).length // people already met stay findable
     const mine = basePosts.filter(x => x.own), saved = basePosts.filter(x => state.saved.includes(x.id))
     const list = tab === 'saved' ? saved : mine
-    const main = `<div class="hs-tabs"><button class="${tab === 'posts' ? 'active' : ''}" data-hs="ptab" data-tab="posts">Posts</button><button class="${tab === 'saved' ? 'active' : ''}" data-hs="ptab" data-tab="saved">Saved</button><button class="${tab === 'met' ? 'active' : ''}" data-hs="ptab" data-tab="met">People you've met${(state.met || []).length ? ` <small>${state.met.length}</small>` : ''}</button></div>` +
+    const main = `<div class="hs-tabs"><button class="${tab === 'posts' ? 'active' : ''}" data-hs="ptab" data-tab="posts">Posts</button><button class="${tab === 'saved' ? 'active' : ''}" data-hs="ptab" data-tab="saved">Saved</button>${showMet ? `<button class="${tab === 'met' ? 'active' : ''}" data-hs="ptab" data-tab="met">People you've met${(state.met || []).length ? ` <small>${state.met.length}</small>` : ''}</button>` : ''}</div>` +
       (tab === 'met' ? (window.hsMetList ? window.hsMetList() : '') : list.length ? `<div class="hs-masonry">${list.map(masonryCard).join('')}</div>` : `<div class="hs-empty"><strong>${tab === 'saved' ? 'Nothing saved yet' : 'No posts yet'}</strong>${tab === 'saved' ? 'Save posts from Explore to keep them here.' : 'Share what you are making or finding. It shows up here and on Explore.'}<br><br><button class="button" data-go="explore">Go to Explore</button></div>`)
     const comms = groups.filter(g => state.joined.includes(g.id))
     const aside = `<div class="hs-pcard"><h3>About</h3><p>${p.bio ? esc(p.bio) : '<span style="color:var(--muted)">Say a little about yourself in Edit profile.</span>'}</p></div>
@@ -379,7 +379,7 @@
             : ed.mode === 'gradient' ? `<div class="hs-swatches"><label class="hs-fine" style="margin:0">From <input type="color" data-hs-in="a" value="${ed.a}"></label><label class="hs-fine" style="margin:0">To <input type="color" data-hs-in="b" value="${ed.b}"></label><label class="hs-fine" style="margin:0;display:flex;gap:8px;align-items:center">Angle <input type="range" min="0" max="360" step="5" data-hs-in="angle" value="${ed.angle}"></label></div>`
             : ed.mode === 'color' ? `<div class="hs-swatches"><label class="hs-fine" style="margin:0">Colour <input type="color" data-hs-in="a" value="${ed.a}"></label></div>` : '<p class="form-help">A soft gradient generated from your handle.</p>'}</div></div>
         <div class="form-field"><label>Profile accent colour</label><div class="hs-swatches">${acc}<input type="color" data-hs-in="accent" value="${ed.accent || '#b8a0f2'}" title="Pick any colour"><button type="button" class="button small subtle" data-hs="accent" data-c="">Use site accent</button></div><div class="form-help">Used for your avatar ring, buttons and tags on your profile.</div></div>
-        ${me().ageBand !== 'adult' ? '' : `<div class="form-field" id="hsLocation"><label>Location <span class="hs-fine">(optional, for the nearby filters)</span></label>
+        ${!K.liveOn || me().ageBand !== 'adult' ? '' : `<div class="form-field" id="hsLocation"><label>Location <span class="hs-fine">(optional, for the nearby filters)</span></label>
           <div class="hs-locrow"><select id="editCountry" class="setting-field"><option value="">No country</option>${COUNTRIES.map(([c, n]) => `<option value="${c}" ${me().country === c ? 'selected' : ''}>${flag(c)} ${esc(n)}</option>`).join('')}</select>
           <input id="editCity" class="setting-field" maxlength="60" list="hsCityList" placeholder="Town or city" value="${esc(me().city || '')}" autocomplete="address-level2"><datalist id="hsCityList">${cityOptions(me().country)}</datalist></div>
           <div class="hs-studio-right" style="gap:8px;margin-top:6px">${[['city', 'Town or city and country', 'People can find you with the town/city and country filters'], ['country', 'Country only', 'Your town stays private; you appear only in the country filter'], ['none', "Don't share", 'Nobody sees your location. You can still filter by it yourself']].map(([v, t, d]) => `<label class="hs-radio"><input type="radio" name="editLocShare" value="${v}" ${(me().locShare || 'none') === v ? 'checked' : ''}><b>${t}</b><small>${d}</small></label>`).join('')}</div>
@@ -490,7 +490,7 @@
 
   // after every render: fill live previews on the editor pages
   const _render = window.render
-  window.render = function () { _render(); try { if (route === 'create-room') drawCoverBox(); else { stopCoverCam(); if (cov) cov = null } if (route === 'edit-profile') { drawProfilePreview(); if (params.focus === 'location') document.getElementById('hsLocation')?.scrollIntoView({ block: 'center' }) } } catch (e) { console.error('hs afterRender', e) } }
+  window.render = function () { if (!K.liveOn && ['create-room', 'room-detail', 'call'].includes(route)) { route = 'home'; params = {} } _render(); try { if (route === 'create-room') drawCoverBox(); else { stopCoverCam(); if (cov) cov = null } if (route === 'edit-profile') { drawProfilePreview(); if (params.focus === 'location') document.getElementById('hsLocation')?.scrollIntoView({ block: 'center' }) } } catch (e) { console.error('hs afterRender', e) } }
 
   // shared with public/hs2.js
   window.HSU = { whyLine, recOf, L, me, img, personById, plural, tags, placeLine, placeText, placeChips, flag, countryName, COUNTRIES, norm, cityOptions, masonryCard, downscale, ICON, myPlace, getPlace: () => place }

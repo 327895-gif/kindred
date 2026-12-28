@@ -6,11 +6,14 @@ const env = process.env
 const prod = env.NODE_ENV === 'production'
 const on = (v, dflt) => v === undefined || v === '' ? dflt : /^(1|true|yes|on)$/i.test(v)
 
-// ---------- switches (all default ON in production, OFF in development so tests can exercise teens etc.) ----------
+// ---------- switches (the first three default ON in production, OFF in development so tests can exercise teens etc.) ----------
 export const CONFIG = {
   adultsOnly: on(env.ADULTS_ONLY, prod),         // sign-ups under 18 refused (launch setting)
   trustGates: on(env.TRUST_GATES, prod),         // email + trust needed for messages / meeting / random video
   requireEmail: on(env.REQUIRE_EMAIL, prod),     // an email address is needed to sign up
+  // launch switches: OFF in production until an adult runs the site, ages are really checked and trained moderators exist (docs/HELLOSAME_AI_BRIEF.md)
+  liveEnabled: on(env.LIVE_ENABLED, !prod),      // live video, random chat, rooms and location. Off = the server refuses them all; nothing is deleted
+  signupsOpen: on(env.SIGNUPS_OPEN, !prod),      // new accounts. Off = people who already have one can still sign in
   proxy: env.TRUST_PROXY || '',                  // 'cloudflare' -> client IP from CF-Connecting-IP; never trust X-Forwarded-For otherwise
   turnstileSite: env.TURNSTILE_SITE_KEY || '', turnstileSecret: env.TURNSTILE_SECRET || '',
   turnKeyId: env.TURN_KEY_ID || '', turnToken: env.TURN_KEY_API_TOKEN || '',

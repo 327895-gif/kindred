@@ -80,7 +80,7 @@ try {
   }
   // ---------- production defaults ----------
   {
-    const D = await server(3223, { NODE_ENV: 'production', ADULTS_ONLY: '0', REQUIRE_EMAIL: '0', TRUST_GATES: '0' })
+    const D = await server(3223, { NODE_ENV: 'production', SIGNUPS_OPEN: '1', LIVE_ENABLED: '1', ADULTS_ONLY: '0', REQUIRE_EMAIL: '0', TRUST_GATES: '0' })
     await D.join('dee')
     const v = await D.api('dee', 'POST', '/api/posts', { kind: 'video', title: 'clip', body: 'b', media: 'data:video/mp4;base64,AAAAIGZ0eXBpc29t' })
     ok(v.s === 400 && /Video uploads are off/.test(v.j.error), 'production: video uploads are off until videos can be checked: ' + v.j.error)

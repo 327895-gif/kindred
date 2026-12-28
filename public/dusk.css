@@ -154,3 +154,5 @@ body #authBox h1{font-weight:700}
 :root[data-theme=light][data-moon] .hs-profile:not([style*='#']) .button.primary{color:#fff}
 .hs-msg.me{background:color-mix(in srgb,var(--t) 28%,var(--panel2))}
 :root:not([data-theme=light]) .button.k-danger{color:#ffd0c9!important}
+/* live switch off (server/safety.js LIVE_ENABLED): pages leave these out themselves; this catches anything missed */
+html[data-nolive] :is([data-live], [data-room], [data-go="create-room"], [data-hs="place"], [data-hs="place-setup"]) { display: none !important; }
