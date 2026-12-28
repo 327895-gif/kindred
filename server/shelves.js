@@ -1,9 +1,9 @@
-// hellosame shelves (docs/CONCEPT.md): small sets of at most 12 things, each with a line saying why it is there.
+// hellosame shelves (docs/CONCEPT.md): boards: sets of up to 200 things, each with a line saying why it is there.
 // CLUE: a "thing" is shared. When two people keep the same link or the same post it is ONE row in `things`, and that is what joins them.
 //       The title and the line belong to the person who kept it (shelf_items), so nobody can put words on someone else's shelf.
 //       A photo or a piece of writing belongs to whoever added it: when they take it off their last shelf, or leave, it is gone for everyone.
 // CLUE: the key starts with the age group, so an adult and an under-18 who keep the same link never share a row.
-export const MAX_THINGS = 12, MAX_SHELVES = 12
+export const MAX_THINGS = 200, MAX_SHELVES = 60
 
 export function schema(db) {
   db.exec(`CREATE TABLE IF NOT EXISTS things(

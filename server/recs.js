@@ -101,7 +101,7 @@ export function interestsInText(text) {
 }
 export const pretty = t => String(t || '').trim()
 /** canonical concept -> display label: 'film photography' -> 'Film photography', 'dj' -> 'DJ' */
-// how people actually write each concept ("Silent Hill 3", not "silent hill 3"): most common spelling on profiles, set by learnLinks()
+// how people actually write each concept: most common spelling on profiles, set by learnLinks()
 let displayOf = new Map()
 export const label = c => { const d = displayOf.get(c); if (d) return d; const t = String(c || '').replace(/\b(ai|dj|edm|tv|vr|mma|bbq|diy|r&b|f1)\b/g, m => m.toUpperCase()); return t.charAt(0).toUpperCase() + t.slice(1) }
 
@@ -191,6 +191,7 @@ export function scorePerson(ctx, u, opts = {}) {
   const kept = ctx.kept ? ctx.kept(u.id) : null; if (kept) s += 0.6 + 1.5 * Math.min(4, kept.s) // the same things on both your shelves, rare ones most. Weight is a starting point, not measured yet.
   if (pw >= 1.5) why.push('You had a good chat before')
   if (kept) why.push(kept.line)
+  const taste = ctx.taste ? ctx.taste(u.id) : null; if (taste) { s += 2 * taste.s; if (taste.line && !kept) why.push(taste.line) } // what you pick in Explore decides who you meet (server/feed.js)
   if (latWhy) why.push(latWhy)
   else if (m.exact.length) why.push('You both like ' + listWords(m.exact.slice(0, 2).map(label)))
   else if (m.close.length) why.push(`Into ${label(m.close[0][0])}, close to your ${label(m.close[0][1])}`)

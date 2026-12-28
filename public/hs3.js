@@ -96,7 +96,7 @@
     host.insertAdjacentHTML('beforebegin', `<div class="setting-block" id="hsInterests"><h3>Your interests</h3>
       <p style="color:var(--muted)">What you've told hellosame, and what it has worked out. Only you can see this page.</p>
       <h4 class="hs-int-h">On your profile</h4>
-      <p class="hs-fine">Tap one to say what it's like. These vibe tags help people with different interests find each other: if you and others call Silent Hill 3 and ambient music both "atmospheric", their fans get suggested to each other.</p>
+      <p class="hs-fine">Tap one to say what it's like. These vibe tags help people with different interests find each other: if two people call different things "atmospheric", their fans get suggested to each other.</p>
       <div class="hs-int-list">${(M.explicit || []).map(vibeRow).join('') || '<p class="hs-fine">No interests yet. <button class="hs-textlink" data-go="edit-profile">Add some</button></p>'}</div>
       <h4 class="hs-int-h">hellosame thinks you're into</h4>
       ${!learn ? '<p class="hs-fine">"Learn from my activity" is off, so nothing is being inferred.</p>' : (M.inferred || []).length ? `<ul class="hs-inf">${M.inferred.map(x => `<li><div><b>${esc(x.label)}</b> <span class="hs-inf-lvl ${esc(x.level)}">${esc(x.level)}</span><small>From ${esc(x.evidence || 'your activity')}</small></div>

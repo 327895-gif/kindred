@@ -2,7 +2,7 @@
 import { spawn } from 'node:child_process'
 import { DatabaseSync } from 'node:sqlite'
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'
-import { linkKey, cleanLink, kinship } from '../server/shelves.js'
+import { linkKey, cleanLink, kinship, MAX_THINGS } from '../server/shelves.js'
 let failed = 0; const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) failed++ }
 // ---------- pure ----------
 ok(new Set(['https://www.youtube.com/watch?v=jNQXAC9IVRw&t=3s', 'https://youtu.be/jNQXAC9IVRw?si=abc', 'https://m.youtube.com/shorts/jNQXAC9IVRw'].map(linkKey)).size === 1, 'three ways to paste one YouTube video are one thing')
@@ -33,7 +33,8 @@ try {
   const rec = (await ana.boot()).recs.people; ok(/You both kept “Arcade carpet”/.test(rec.ben.why.join()) && rec.ben.s > rec.dan.s, 'people who kept the same thing come first, and the reason says which thing')
   // limits and ownership
   for (let i = 0; i < 11; i++) await ana('POST', '/api/keep', { words: 'thought ' + i, shelfId: a.j.shelfId })
-  const full = await ana('POST', '/api/keep', { words: 'one too many', shelfId: a.j.shelfId }); ok(full.s === 400 && /12/.test(full.j.error), 'the thirteenth thing is refused')
+  { const w = new DatabaseSync(path.join(dir, 'kindred.db')); w.exec('BEGIN'); for (let i = 12; i < MAX_THINGS; i++) { w.prepare("INSERT INTO things(id,key,kind,words,owner,created_at) VALUES(?,?,'words','x','ana',1)").run('fill' + i, 'fill' + i); w.prepare('INSERT INTO shelf_items(shelf_id,thing_id,pos,created_at) VALUES(?,?,?,1)').run(a.j.shelfId, 'fill' + i, i) } w.exec('COMMIT'); w.close() }
+  const full = await ana('POST', '/api/keep', { words: 'one too many', shelfId: a.j.shelfId }); ok(full.s === 400 && full.j.error.includes(MAX_THINGS), 'a full board refuses one more')
   ok((await ben('POST', '/api/keep', { words: 'hi', shelfId: a.j.shelfId })).s === 404 && (await ben('PATCH', '/api/shelves/' + a.j.shelfId, { name: 'ha' })).s === 404 && (await ben('DELETE', '/api/shelves/' + a.j.shelfId)).s === 404, 'nobody else can change your shelf')
   const ids = (await ana.boot()).shelves.find(s => s.owner === 'ana').items.map(i => i.id).reverse(); await ana('PATCH', '/api/shelves/' + a.j.shelfId, { order: ids })
   ok((await ana.boot()).shelves.find(s => s.owner === 'ana').items.map(i => i.id).join() === ids.join(), 'you decide the order')

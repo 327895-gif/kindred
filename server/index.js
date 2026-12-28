@@ -15,6 +15,7 @@ import * as Rec from './recs.js'
 import * as Age from './age.js'
 import * as Lat from './lattice.js'
 import * as Shelf from './shelves.js'
+import * as Feed from './feed.js'
 import * as Mean from './meaning.js'
 import { search } from './search.js'
 import * as Talk from './talk.js'
@@ -83,6 +84,9 @@ const canReach = (meRow, otherId) => { const o = typeof otherId === 'object' ? o
 const AGE_REQUIRED = 'Add your date of birth first (Settings). It is never shown to anyone.'
 const blockedSet = id => new Set(q('SELECT blocked x FROM blocks WHERE blocker=? UNION SELECT blocker FROM blocks WHERE blocked=?', id, id).map(r => r.x))
 
+// what you did with things in Explore: private to you, used only to order your own pages (server/feed.js). id = a post, or 't:' + a thing
+db.exec('CREATE TABLE IF NOT EXISTS feed_acts(user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, item TEXT NOT NULL, kind TEXT NOT NULL, t INTEGER NOT NULL, PRIMARY KEY(user_id, item, kind))')
+const feedAct = (uid, item, kind, on = true) => on ? run('INSERT INTO feed_acts(user_id,item,kind,t) VALUES(?,?,?,?) ON CONFLICT(user_id,item,kind) DO UPDATE SET t=excluded.t', uid, item, kind, now()) : run('DELETE FROM feed_acts WHERE user_id=? AND item=? AND kind=?', uid, item, kind)
 // ---------- recommendations: learning ----------
 // CLUE: everything people DO nudges weights in the affinity table (see server/recs.js for the scoring side).
 //       Nothing is recorded when "Learn from my activity" (learnFromKindred) is off. Tests speed time up with REC_TIME_SCALE.
@@ -385,7 +389,7 @@ function bootstrap(me) {
     .map(n => ({ id: n.id, kind: n.kind, title: n.title, text: n.text, ref: n.ref, time: rel(n.created_at), read: !!n.read }))
 
   const shelf = shelvesFor(name, postIds)
-  const recs = computeRecs(me, users, basePosts, events, rooms, eventAttendees, likeCounts, commentCounts, shelf.shelves)
+  const recs = computeRecs(me, users, basePosts, events, rooms, eventAttendees, likeCounts, commentCounts, shelf, groups)
   return {
     recs, liveEnabled: LIVE, shelves: shelf.shelves, things: shelf.things,
     profile: { id: me.id, name: me.name, handle: me.id, bio: me.bio, interests: J(me.interests, []), avatarUrl: me.avatar ? '/uploads/' + me.avatar : '', bannerUrl: me.banner ? '/uploads/' + me.banner : '', bannerStyle: J(me.banner_style, {}) || {}, accent: me.profile_accent || '', city: LIVE ? me.city : '', country: LIVE ? me.country : '', locShare: LIVE ? me.loc_share : 'none', onboarded: !!me.onboarded, isAdmin: ADMINS.includes(me.id), ageBand: band === 'child' ? 'unknown' : band, email: me.email, emailVerified: !!me.email_verified, trust: trustFor(me), strikes: q('SELECT id, reason, action, created_at t FROM strikes WHERE user_id=? AND removed=0 ORDER BY id DESC LIMIT 10', me.id) },
@@ -412,8 +416,36 @@ function recordMet(a, b, kind, label) {
   for (const [x, y] of [[a, b], [b, a]]) run(`INSERT INTO met(user_id,other_id,kind,label,first_at,last_at,times,hidden) VALUES(?,?,?,?,?,?,1,0)
     ON CONFLICT(user_id,other_id) DO UPDATE SET kind=excluded.kind, label=excluded.label, last_at=excluded.last_at, times=times+1, hidden=0`, x, y, kind, clip(label, 80), now(), now())
 }
+// Explore's order, and what it says about communities and people. Everything passed in is already filtered to what this viewer may see.
+function feedFor(me, learn, users, posts, shelves, things, groups, ctx, unread) {
+  const t0 = now(), when = new Map(q('SELECT id, created_at FROM posts ORDER BY created_at DESC LIMIT 400').map(p => [p.id, p.created_at])), born = new Map(users.map(u => [u.id, u.created_at]))
+  const boards = new Map(), keptBy = new Map(), put = (k, s) => { (boards.get(k) || boards.set(k, new Set()).get(k)).add(s.id); (keptBy.get(s.owner) || keptBy.set(s.owner, new Set()).get(s.owner)).add(k) }
+  const keyOf = id => things[id]?.postId || 't:' + id, first = new Map()
+  for (const s of shelves) for (const i of s.items) { const k = keyOf(i.id); put(k, s); if (k[0] === 't' && k[1] === ':' && !first.has(k)) first.set(k, { s, i, t: things[i.id] }) }
+  const topicOf = new Map(groups.map(g => [g.id, lc(g.topic)])), isNew = id => t0 - (born.get(id) || 0) < 14 * 86400e3
+  // CLUE: a post is judged by its OWN words, never by its author's interests (that is what made old reasons wrong)
+  const items = posts.map(p => ({ id: p.id, owner: p.author, name: p.title || p.body, boards: boards.get(p.id) || new Set(), topics: topicOf.get(p.community) ? [topicOf.get(p.community)] : [], words: Feed.wordsOf(p.title + ' ' + p.body), community: p.community, t: when.get(p.id) || 0, ownerNew: isNew(p.author) }))
+  const kept = q('SELECT id, created_at FROM things'), tAt = new Map(kept.map(r => ['t:' + r.id, r.created_at]))
+  for (const [k, { s, i, t }] of first) items.push({ id: k, owner: s.owner, name: i.title || t.words || i.note, boards: boards.get(k), topics: [], words: Feed.wordsOf([i.title, i.note, t.words].join(' ')), community: '', t: tAt.get(k) || 0, ownerNew: isNew(s.owner) })
+  const mk = id => id.startsWith('i:') || id.startsWith('c:') ? id : 'p:' + id
+  const meaning = !mReady || unread ? null : (a, b) => { const x = mvec.get(mk(a)), y = mvec.get(mk(b)); return x?.vec && y?.vec ? Math.max(0, Mean.cal(Mean.dot(x.vec, y.vec), a.startsWith('i:'), b.startsWith('i:'))) : 0 }
+  const rows = q('SELECT item, kind, t FROM feed_acts WHERE user_id=?', me.id), at = new Map(rows.map(r => [r.item + '|' + r.kind, r.t])), acts = rows.filter(r => r.kind === 'more' || r.kind === 'stranger' || learn).filter(r => r.kind !== 'less').map(r => ({ id: r.item, kind: r.kind, t: r.t }))
+  if (learn) {
+    for (const [table, kind] of [['post_likes', 'like'], ['post_saves', 'save']]) for (const r of q(`SELECT post_id p FROM ${table} WHERE user_id=?`, me.id)) if (!at.has(r.p + '|' + kind)) acts.push({ id: r.p, kind, t: when.get(r.p) || 0 }) // from before feed_acts existed
+    for (const r of q('SELECT post_id p, MAX(created_at) t FROM comments WHERE author=? GROUP BY post_id', me.id)) acts.push({ id: r.p, kind: 'comment', t: r.t })
+    const mineAt = new Map(q('SELECT i.thing_id x, i.created_at t FROM shelf_items i JOIN shelves s ON s.id=i.shelf_id WHERE s.owner=?', me.id).map(r => [r.x, r.t]))
+    for (const s of shelves) if (s.owner === me.id) for (const i of s.items) acts.push({ id: keyOf(i.id), kind: 'keep', t: mineAt.get(i.id) || t0 })
+  }
+  const blockedOut = new Set([...(ctx.lat.feedback || new Map())].filter(([, v]) => v.v === 'less').map(([id]) => id))
+  const { order, groups: tastes } = Feed.plan({ meId: me.id, now: t0, seed: me.id + Math.floor(t0 / 86400e3), items: items.filter(i => !blockedOut.has(i.owner)), acts, less: rows.filter(r => r.kind === 'less').map(r => ({ id: r.item, t: r.t })), listed: ctx.me.interests, follows: ctx.follows, meaning })
+  const byComm = new Map(), byOwner = new Map(), byId = new Map(items.map(i => [i.id, i]))
+  for (const i of items) { if (i.community) (byComm.get(i.community) || byComm.set(i.community, []).get(i.community)).push(i); (byOwner.get(i.owner) || byOwner.set(i.owner, new Map()).get(i.owner)).set(i.id, i) }
+  for (const [u, ks] of keptBy) for (const k of ks) if (byId.has(k)) (byOwner.get(u) || byOwner.set(u, new Map()).get(u)).set(k, byId.get(k))
+  const comms = Feed.communities(tastes, groups.map(g => ({ id: g.id, item: { id: 'c:' + g.id, boards: new Set(), topics: [lc(g.topic)], words: Feed.wordsOf(g.name + ' ' + g.description), community: '' }, posts: (byComm.get(g.id) || []).slice(0, 25) })), acts, meaning)
+  return { order, communities: Object.fromEntries(comms), person: id => { const l = [...(byOwner.get(id)?.values() || [])].slice(0, 25); return l.length ? Feed.person(tastes, l, meaning) : null } }
+}
 // CLUE: scores are computed per viewer on every bootstrap. Fine for thousands of users; past that, cache per user.
-function computeRecs(me, users, posts, events, rooms, attendees, likeCounts, commentCounts, shelves = []) {
+function computeRecs(me, users, posts, events, rooms, attendees, likeCounts, commentCounts, { shelves = [], things = {} } = {}, groups = []) {
   const learn = settingsOf(me).learnFromKindred
   const people = new Map(users.filter(u => u.id !== me.id).map(u => [u.id, { id: u.id, name: u.name, interests: J(u.interests, []) || [], created: u.created_at, ...placeOf(u) }]))
   const followRows = q('SELECT follower, followee FROM follows'), followersOf = new Map()
@@ -447,6 +479,8 @@ function computeRecs(me, users, posts, events, rooms, attendees, likeCounts, com
     if (good.length) ctx.like = id => likePeople(good, id)
   }
   const out = { people: {}, rooms: {}, posts: {}, events: {}, inferred: myInferred }
+  const feed = feedFor(me, learn, users, posts, shelves, things, groups, ctx, unread)
+  out.feed = feed.order; out.communities = feed.communities; ctx.taste = feed.person
   for (const p of people.values()) out.people[p.id] = Rec.scorePerson(ctx, p)
   // diversity + exploration slots over the top 20 (server/lattice.js rerank); hidden ("not for me") people go last
   const order = Lat.rerank([...people.values()].filter(p => !out.people[p.id].hidden).map(p => ({ id: p.id, s: out.people[p.id].s, sig: Lat.signature(p.interests), tags: { lattice: !!out.people[p.id].lattice, different: !!out.people[p.id].different } })))
@@ -670,7 +704,7 @@ app.post('/api/recs/feedback', auth((req, res, me) => {
   else run('DELETE FROM rec_feedback WHERE user_id=? AND other_id=?', me.id, id)
   changed([me.id]); res.json({ ok: true })
 }))
-app.delete('/api/me/recs', auth((req, res, me) => { run('DELETE FROM affinity WHERE user_id=?', me.id); run('DELETE FROM rec_feedback WHERE user_id=?', me.id); run('DELETE FROM interest_feedback WHERE user_id=?', me.id); run("UPDATE users SET signals='{}' WHERE id=?", me.id); changed([me.id]); res.json({ ok: true }) }))
+app.delete('/api/me/recs', auth((req, res, me) => { run('DELETE FROM affinity WHERE user_id=?', me.id); run('DELETE FROM rec_feedback WHERE user_id=?', me.id); run('DELETE FROM feed_acts WHERE user_id=?', me.id); run('DELETE FROM interest_feedback WHERE user_id=?', me.id); run("UPDATE users SET signals='{}' WHERE id=?", me.id); changed([me.id]); res.json({ ok: true }) }))
 app.post('/api/me/onboarded', auth((req, res, me) => { run('UPDATE users SET onboarded=1 WHERE id=?', me.id); res.json({ ok: true }) }))
 app.delete('/api/met/:id', auth((req, res, me) => { run('UPDATE met SET hidden=1 WHERE user_id=? AND other_id=?', me.id, lc(req.params.id)); changed([me.id]); res.json({ ok: true }) }))
 app.patch('/api/me/settings', auth((req, res, me) => {
@@ -1158,6 +1192,20 @@ for (const [route, table] of [['like', 'post_likes'], ['save', 'post_saves']]) a
   const p = visiblePost(me, req.params.id)
   if (req.body.on) { if (run(`INSERT OR IGNORE INTO ${table} VALUES(?,?)`, req.params.id, me.id).changes && p.author !== me.id) { learnTopics(me.id, J(p.interests, []), route === 'save' ? 1.5 : 1, route); learnAbout(me.id, p.author, 0.3, 0, null, route) } }
   else run(`DELETE FROM ${table} WHERE post_id=? AND user_id=?`, req.params.id, me.id)
+  if (canLearn(me.id) || !req.body.on) feedAct(me.id, p.id, route, !!req.body.on)
+  res.json({ ok: true })
+}))
+// Explore: opened, looked at for a while, more like this, more but stranger, less of this. Never shown to anyone, never counted in public.
+const visibleItem = (me, id) => id.startsWith('t:') ? visibleThing(me, id.slice(2)) : visiblePost(me, id)
+app.post('/api/feed/act', auth((req, res, me) => {
+  if (limited(req, 'feed:' + me.id, 1500, 3600e3)) return fail(res, 429, 'Slow down a little.')
+  const id = String(req.body.id || ''), kind = String(req.body.kind || '')
+  if (!['open', 'look', 'more', 'stranger', 'less'].includes(kind) || !visibleItem(me, id)) return fail(res, 404, 'That is gone.')
+  if ((kind === 'open' || kind === 'look') && !canLearn(me.id)) return res.json({ ok: true }) // "learn from my activity" is off
+  if (kind === 'less') for (const k of ['more', 'stranger', 'open', 'look']) feedAct(me.id, id, k, false)
+  else if (kind === 'more' || kind === 'stranger') for (const k of ['less', kind === 'more' ? 'stranger' : 'more']) feedAct(me.id, id, k, false)
+  feedAct(me.id, id, kind, req.body.on !== false)
+  if (kind === 'more' || kind === 'stranger' || kind === 'less') return res.json({ ok: true, feed: bootstrap(me).recs.feed }) // the page changes right away
   res.json({ ok: true })
 }))
 app.post('/api/posts/:id/comments', auth((req, res, me) => {
