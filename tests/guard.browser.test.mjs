@@ -10,6 +10,7 @@ const PORT = 3216, BASE = 'http://localhost:' + PORT
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hs-guard-'))
 const srv = spawn('node', ['server/index.js'], { env: { ...process.env, PORT, KINDRED_DATA: dir, KINDRED_ADMINS: 'amy', MEANING: 'off' }, stdio: 'ignore' })
 process.on('exit', () => { try { srv.kill() } catch {} fs.rmSync(dir, { recursive: true, force: true }) })
+const live = (page, what) => page.evaluate(w => { const b = document.createElement('button'); b.dataset.live = w; document.body.append(b); b.click(); b.remove() }, what) // Home has no live buttons (Stage 2), so press one directly
 const wait = ms => new Promise(r => setTimeout(r, ms))
 const SHOTS = process.env.GUARD_SHOTS; if (SHOTS) fs.mkdirSync(SHOTS, { recursive: true }) // optional: screenshots of each safety screen
 const snap = async (page, name) => { if (SHOTS) await page.screenshot({ path: path.join(SHOTS, name + '.png') }) }
@@ -26,13 +27,13 @@ async function person(handle, name) {
   await page.goto(BASE); await page.waitForSelector('#authBox')
   await page.click('[data-k="auth-mode"][data-mode="signup"]'); await page.fill('#authBox [name=handle]', handle); await page.fill('#authBox [name=dob]', '1995-05-05'); await page.fill('#authBox [name=name]', name); await page.fill('#authBox [name=password]', 'password123')
   await page.click('#authBox button.primary'); await page.waitForSelector('#authWrap', { state: 'detached' })
-  await page.click('[data-hs4="setup"]'); await page.waitForSelector('#hsOnboard'); await page.fill('#obAdd', 'Field recording'); await page.press('#obAdd', 'Enter'); await page.click('[data-hs2="ob-next"]')
+  await page.evaluate(() => hsOnboard()); await page.waitForSelector('#hsOnboard'); await page.fill('#obAdd', 'Field recording'); await page.press('#obAdd', 'Enter'); await page.click('[data-hs2="ob-next"]')
   await page.selectOption('#obCountry', 'GB'); await page.fill('#obCity', 'Leeds'); await page.click('[data-hs2="ob-next"]'); await page.click('[data-hs2="ob-next"]'); await page.waitForSelector('#hsOnboard', { state: 'detached' })
   return { page, errs }
 }
 const flowing = (page, sel) => page.evaluate(s => { const v = document.querySelector(s); return !!v && v.videoWidth > 0 && !v.paused }, sel)
 async function match(A, B) {
-  for (const P of [A, B]) { if (await P.page.$('[data-hs2="af-close"]')) await P.page.click('[data-hs2="af-close"]'); await P.page.evaluate(() => go('home')); await P.page.click('[data-live="random"]'); await P.page.click('input[name=hsRandStart][value=video]'); await P.page.waitForSelector('#hsRandom #hsPreview'); await P.page.waitForFunction(() => document.querySelector('#hsPreview')?.videoWidth > 0, null, { timeout: 15000 }); await P.page.click('[data-live="random-go"]') }
+  for (const P of [A, B]) { if (await P.page.$('[data-hs2="af-close"]')) await P.page.click('[data-hs2="af-close"]'); await P.page.evaluate(() => go('home')); await live(P.page, 'random'); await P.page.click('input[name=hsRandStart][value=video]'); await P.page.waitForSelector('#hsRandom #hsPreview'); await P.page.waitForFunction(() => document.querySelector('#hsPreview')?.videoWidth > 0, null, { timeout: 15000 }); await P.page.click('[data-live="random-go"]') }
   // wait until BOTH see each other's live video (the call UI is drawn as soon as they're matched)
   let t = 0; while (t++ < 200 && !((await flowing(A.page, '#remoteVideo')) && (await flowing(B.page, '#remoteVideo')))) await wait(200)
 }

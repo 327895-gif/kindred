@@ -40,7 +40,7 @@
   const ic = n => `<svg viewBox="0 0 24 24" class="hs-i" aria-hidden="true">${SVG[n]}</svg>`
   const tx = o => { if (S.ws && S.wsOpen) S.ws.send(JSON.stringify(o)) }
   const $id = id => document.getElementById(id)
-  const pageWantsRefresh = () => typeof route !== 'undefined' && ['home', 'room-detail', 'person-detail', 'profile'].includes(route)
+  const pageWantsRefresh = () => typeof route !== 'undefined' && ['room-detail', 'person-detail', 'profile'].includes(route) // not Home: nothing live is on it
   const rerender = () => { if (pageWantsRefresh() && window.K?.ready) render() }
   const personOf = uid => (typeof people !== 'undefined' ? people : []).find(p => p.id === uid)
   const avatarOf = (uid, name, url) => url || (IMG['avatar:' + uid]) || (window.K ? K.iniImg(name) : '')

@@ -80,6 +80,7 @@
     setObj(communityMessagesSeed, {}); setObj(eventDiscussionSeed, {}); setObj(defaultMessages, {})
     const msgs = {}; for (const [k, v] of Object.entries(d.messages)) msgs[k] = v.map(m => [m[0], m[1], fmtTime(m[2])])
     Object.assign(state, {
+      home: d.home || { replies: [], news: [] },
       profile: { ...d.profile }, settings: { ...d.settings }, accent: d.accent, joined: d.joined, following: d.following, followers: d.followers,
       rsvps: d.rsvps, met: d.met || [], likes: d.likes, saved: d.saved, conversationRequests: d.conversationRequests, blocked: d.blocked, messageContacts: d.messageContacts,
       notifications: d.notifications, messages: msgs, createdPosts: [], createdRooms: [], createdEvents: [], comments: {}, replies: {},

@@ -2,6 +2,16 @@
 
 (Repo and some identifiers still say Kindred: kindred.js, learnFromKindred, kindred.db. The product is **hellosame**, always lowercase.)
 
+## v23, Stage 2 of docs/HELLOSAME_AI_BRIEF.md (2026-12-28): Home
+- **Home** (`window.homePage` in public/hs.js, styles `.hm-*` in public/dusk.css). Top to bottom: replies I haven't answered and posts by people I follow or have talked with (last 14 days); one community at full width with its purpose, latest posts and an input; up to three posts nobody has answered, from three different people; more communities, each through its real posts; the skippable setup card. Empty sections are not drawn, and no post appears twice.
+- **Data**: `home: { replies, news }` in bootstrap (`homeNews` in server/index.js), newest first, nothing scored. The unanswered posts are ordered by the existing post score, with no reason shown, because those reasons can be wrong until Stage 3 (topics are still copied from the author).
+- **Posting from Home** joins you to a public community first, and says so. What you typed, and the community you typed it in, stay put while the page refreshes.
+- **No communities**: one action, start the first. The setup card waits until there is one.
+- **Removed**: v22's stage and "Keep wandering", the live counter, Live now, Talk to someone, Go live, Start a room, filter chips, the location chip, and the sidebar's second link to Communities (port.py does it too).
+- **CLUE**: with LIVE_ENABLED=1 nothing on Home opens Talk to someone or Go live any more. The features work (tests press a `data-live` button directly) but need a new doorway before live is ever switched on.
+- **Look**: the brief asks to keep coral and the old fonts because it was written from v21. The code already had v22's evening blue, so that stayed.
+- **Proof**: tests/home.test.mjs (zero, one, twenty communities), in npm test.
+
 ## v23, Stage 1 of docs/HELLOSAME_AI_BRIEF.md (2026-12-28): the safety switches
 - **Two switches** in server/safety.js, both OFF in production unless set to 1: `LIVE_ENABLED` (live video, random chat, rooms, location) and `SIGNUPS_OPEN` (new accounts). Both are on in development, so the other suites test the real features.
 - **Live off**: the server answers `live-off` to available, random-join, request, respond, signal, video-ask, call-chat, room-join, room-signal and room-chat; refuses writes to /api/rooms, PATCH /api/me/location and GET /api/ice (call-server passwords); and sends no rooms and no location, not even your own. Pages leave all of it out (`K.liveOn`), and old links to rooms go Home. Nothing is deleted: switch it on and saved locations are back.

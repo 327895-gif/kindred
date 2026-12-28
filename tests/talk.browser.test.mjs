@@ -7,6 +7,7 @@ import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'
 const PORT = 3218, BASE = 'http://localhost:' + PORT, SHOTS = process.argv[2]
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hs-talkb-'))
 const srv = spawn('node', ['server/index.js'], { env: { ...process.env, PORT, KINDRED_DATA: dir, RANDOM_COOLDOWN_MS: '1' }, stdio: 'ignore' })
+const live = (page, what) => page.evaluate(w => { const b = document.createElement('button'); b.dataset.live = w; document.body.append(b); b.click(); b.remove() }, what) // Home has no live buttons (Stage 2), so press one directly
 const wait = ms => new Promise(r => setTimeout(r, ms))
 let failed = 0; const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) failed++ }
 for (let i = 0; i < 100; i++) { try { await fetch(BASE + '/api/health'); break } catch { await wait(100) } }
@@ -27,7 +28,7 @@ const flowing = P => P.page.waitForFunction(() => { const v = document.querySele
 try {
   const [A, B] = await Promise.all([person('amy', 'Amy', { width: 1280, height: 860 }, 'dark'), person('ben', 'Ben', { width: 390, height: 844 }, 'light')])
   await A.page.waitForFunction(async () => (await (await fetch('/api/bootstrap')).json()).meaning.ready, null, { timeout: 40000, polling: 500 })
-  for (const P of [A, B]) { if (await P.page.$('#hsOnboard')) await P.page.evaluate(() => document.querySelector('#hsOnboard').remove()); await P.page.click('[data-live="random"]'); await P.page.waitForSelector('#hsSay') }
+  for (const P of [A, B]) { if (await P.page.$('#hsOnboard')) await P.page.evaluate(() => document.querySelector('#hsOnboard').remove()); await live(P.page, 'random'); await P.page.waitForSelector('#hsSay') }
   ok(await A.page.evaluate(() => __cam === 0 && !document.querySelector('#hsPreview')), 'opening Talk to someone does not ask for the camera')
   await A.page.fill('#hsSay', 'recording train stations at night'); await B.page.fill('#hsSay', 'field recordings and strange ambient sounds')
   await B.page.click('input[name=hsRandStart][value=video]'); await B.page.waitForSelector('#hsPreview')

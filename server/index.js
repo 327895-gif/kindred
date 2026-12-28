@@ -284,6 +284,20 @@ function personShape(u, myInterests) {
   return { id: u.id, name: u.name, handle: '@' + u.id, img: 'banner:' + u.id, avatar: 'avatar:' + u.id, about: u.bio, interests, overlap: shared.slice(0, 3).join(' · '), created: u.created_at,
     ...placeOf(u), avatarUrl: u.avatar ? '/uploads/' + u.avatar : '', bannerUrl: u.banner ? '/uploads/' + u.banner : '', bannerStyle: J(u.banner_style, {}) || {}, accent: u.profile_accent || '' }
 }
+// Home's first section: replies I haven't answered, then what people I follow or have talked with posted. Newest first, last two weeks, nothing scored.
+function homeNews(me, name, posts) {
+  const since = now() - 14 * 86400e3, visible = new Map(posts.map(p => [p.id, p])), seen = new Set(), per = {}
+  const replies = q(`SELECT c.post_id post, c.author, c.text, c.created_at t, p.author owner FROM comments c JOIN posts p ON p.id=c.post_id LEFT JOIN comments pc ON pc.id=c.parent_id
+      WHERE c.author<>? AND (p.author=? OR pc.author=?) AND c.created_at>? AND NOT EXISTS (SELECT 1 FROM comments m WHERE m.post_id=c.post_id AND m.author=? AND m.created_at>=c.created_at)
+      ORDER BY c.created_at DESC LIMIT 60`, me.id, me.id, me.id, since, me.id)
+    .filter(r => name[r.author] && visible.has(r.post) && !seen.has(r.author + ' ' + r.post) && seen.add(r.author + ' ' + r.post)).slice(0, 4)
+    .map(r => ({ post: r.post, by: r.author, text: clip(r.text, 200), on: r.owner === me.id ? 'post' : 'comment', time: rel(r.t) }))
+  const known = new Set([...q('SELECT followee x FROM follows WHERE follower=?', me.id), ...q('SELECT other_id x FROM met WHERE user_id=?', me.id),
+    ...q('SELECT DISTINCT recipient x FROM dms WHERE sender=?', me.id)].map(r => r.x)) // people I wrote to: a stranger's message alone doesn't put them on my Home
+  const recent = new Set(q('SELECT id FROM posts WHERE created_at>?', since).map(r => r.id)), told = new Set(replies.map(r => r.post))
+  const news = posts.filter(p => !p.own && known.has(p.author) && recent.has(p.id) && !told.has(p.id) && (per[p.author] = (per[p.author] || 0) + 1) <= 2).slice(0, 4).map(p => p.id)
+  return { replies, news }
+}
 function bootstrap(me) {
   const myInterests = new Set(J(me.interests, []).map(lc))
   const blocked = blockedSet(me.id)
@@ -372,7 +386,7 @@ function bootstrap(me) {
 
   const recs = computeRecs(me, users, basePosts, events, rooms, eventAttendees, likeCounts, commentCounts)
   return {
-    recs, liveEnabled: LIVE,
+    recs, liveEnabled: LIVE, home: homeNews(me, name, basePosts),
     profile: { id: me.id, name: me.name, handle: me.id, bio: me.bio, interests: J(me.interests, []), avatarUrl: me.avatar ? '/uploads/' + me.avatar : '', bannerUrl: me.banner ? '/uploads/' + me.banner : '', bannerStyle: J(me.banner_style, {}) || {}, accent: me.profile_accent || '', city: LIVE ? me.city : '', country: LIVE ? me.country : '', locShare: LIVE ? me.loc_share : 'none', onboarded: !!me.onboarded, isAdmin: ADMINS.includes(me.id), ageBand: band === 'child' ? 'unknown' : band, email: me.email, emailVerified: !!me.email_verified, trust: trustFor(me), strikes: q('SELECT id, reason, action, created_at t FROM strikes WHERE user_id=? AND removed=0 ORDER BY id DESC LIMIT 10', me.id) },
     meaning: { on: !!embedder, ready: mReady, sides: mySidesView(me.id) }, // YOUR sides only; nobody else's are ever sent
     interestModel: { explicit: J(me.interests, []), inferred: recs.inferred || [], rejected: [...rejectedOf(me.id)].map(c => ({ concept: c, label: Rec.label(c) })), vibes: vibesOf(me.id), facets: Lat.FACETS },

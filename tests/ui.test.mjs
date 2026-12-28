@@ -56,11 +56,11 @@ try {
   submit(f)
   ok(await until(() => !$('#authWrap') && !d.body.classList.contains('booting')), 'sign-up through the form signs you in')
   // onboarding: interests -> location -> photo/bio
-  ok(!$('#hsOnboard') && await until(() => !!$('[data-hs4="setup"]')), 'a new account lands on Home, with setup offered and not forced')
+  ok(await until(() => d.readyState === 'complete' && /Start the first community/.test(text())) && !$('#hsOnboard'), 'a new account lands on Home, and setup is not forced')
   ok(!$('input[name=filter-interest]'), 'no preset interest list in the filter drawer')
   G('go')('explore'); click($('.app-header .brand')); await wait(30); ok(G('route') === 'home', 'the logo goes Home')
-  click($('[data-hs4="setup"]'))
-  ok(await until(() => !!$('#hsOnboard') && /Been into anything lately/.test($('#hsOnboard').textContent)), 'the card opens the setup steps, starting with one small thing')
+  w.hsOnboard()
+  ok(await until(() => !!$('#hsOnboard') && /Been into anything lately/.test($('#hsOnboard').textContent)), 'setup starts with one small thing')
   ok(!$('[data-hs2="ob-int"][data-t="Music"]') && !$('[data-hs2="ob-int"][data-t="Basketball"]'), 'no preset category list: on an empty site there are no made-up suggestions')
   click($('[data-hs2="ob-next"]')); await wait(30)
   ok(!!$('#hsOnboard') && /Write a line about what you love/.test($('#obErr').textContent), 'Continue needs your own words or one specific thing')
@@ -78,7 +78,7 @@ try {
   click($('[data-hs2="ob-next"]'))
   ok(await until(() => !$('#hsOnboard') && G('state').profile.onboarded === true), 'Finish saves and closes the setup')
   ok(G('state').profile.interests.join(',') === 'Music,Film' && G('state').profile.bio === 'Here for walks and records', 'interests and bio from the setup are saved')
-  ok(await until(() => /Nobody is live right now|Connecting/.test(text())), 'Home is empty of people until someone goes live (no fake profiles)')
+  await goto('home'); ok(/Start the first community/.test(text()) && !$('#view [data-person]'), 'Home on an empty site shows no people and no posts (nothing made up), and says what to do')
   ok(G('people').length === 1 && G('people')[0].id === 'ana', 'the only person in the system is Ana herself')
   ok(G('basePosts').length === 0 && G('groups').length === 0 && G('events').length === 0, 'no seeded posts, communities or events exist')
 
@@ -183,16 +183,15 @@ try {
   // block flow
   await goto('person-detail', { id: 'ben' }); click($('[data-k="block"]'))
   ok(await until(() => !G('people').some(p => p.id === 'ben')), 'blocking removes the person from Ana\u2019s world')
-  await until(() => /Talk to someone|Start a room/.test(text())) // Block finishes by going Home; wait for that, like a person would, before moving on
+  await until(() => w.eval('route') === 'home') // Block finishes by going Home; wait for that, like a person would, before moving on
   await goto('settings-blocked'); ok(/Ben/.test(text()) && !!$('[data-k="unblock"]'), 'blocked list shows Ben with an Unblock button')
   click($('[data-k="unblock"]')); ok(await until(() => G('people').some(p => p.id === 'ben')), 'unblocking restores him')
 
   // live presence: Ben goes live over his own websocket; Ana sees him and presses Meet
   const bws = await new Promise(res => { const x = new WebSocket(`ws://localhost:${PORT}/ws`, { headers: { cookie: benCookie } }); const log = []; x.on('message', m => log.push(JSON.parse(m))); x.on('open', () => res({ x, log })) })
   bws.x.send(JSON.stringify({ type: 'available' }))
-  await goto('home')
-  ok(await until(() => /Live now/.test(text()) && /Ben/.test(text()) && !!$('[data-live="meet"]')), 'Ben going live makes him appear on Ana\u2019s Home with a Meet button')
-  ok(!/Nobody is live/.test(text()), 'Home shows only the one real live person')
+  await goto('person-detail', { id: 'ben' })
+  ok(await until(() => /Live now/.test(text()) && !!$('[data-live="meet"]')), 'Ben going live puts a Meet button on his page')
   click($('[data-live="meet"]'))
   ok(await until(() => !!$('#hsStudio') && !!$('#hsStudioForm')), 'Meet while not live opens the Go Live studio first')
   setv('#hsHeadline', 'Up for a chat about film'); submit($('#hsStudioForm'))

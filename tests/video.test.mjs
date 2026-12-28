@@ -8,6 +8,7 @@ import path from 'node:path'
 const PORT = 3203, BASE = 'http://localhost:' + PORT
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kindred-vid-'))
 const srv = spawn('node', ['server/index.js'], { env: { ...process.env, PORT, KINDRED_DATA: dir }, stdio: 'ignore' })
+const live = (page, what) => page.evaluate(w => { const b = document.createElement('button'); b.dataset.live = w; document.body.append(b); b.click(); b.remove() }, what) // Home has no live buttons (Stage 2), so press one directly
 const wait = ms => new Promise(r => setTimeout(r, ms))
 let failed = 0; const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) failed++ }
 for (let i = 0; i < 40; i++) { try { await fetch(BASE + '/api/health'); break } catch { await wait(100) } }
@@ -19,7 +20,7 @@ async function person(handle, name, photo, dob = '1995-05-05') {
   await page.click('[data-k="auth-mode"][data-mode="signup"]'); await page.fill('#authBox [name=handle]', handle); await page.fill('#authBox [name=dob]', dob); await page.fill('#authBox [name=name]', name); await page.fill('#authBox [name=password]', 'password123')
   await page.click('#authBox button.primary'); await page.waitForSelector('#authWrap', { state: 'detached' })
   // new accounts go through the 3-step setup
-  await page.click('[data-hs4="setup"]'); await page.waitForSelector('#hsOnboard'); await page.fill('#obBio', 'I play records too loud and talk about them too much.'); await page.fill('#obAdd', 'Music'); await page.press('#obAdd', 'Enter'); await page.click('[data-hs2="ob-next"]')
+  await page.evaluate(() => hsOnboard()); await page.waitForSelector('#hsOnboard'); await page.fill('#obBio', 'I play records too loud and talk about them too much.'); await page.fill('#obAdd', 'Music'); await page.press('#obAdd', 'Enter'); await page.click('[data-hs2="ob-next"]')
   if (dob === '1995-05-05') { await page.selectOption('#obCountry', 'GB'); await page.fill('#obCity', 'Leeds'); await page.click('[data-hs2="ob-next"]') }
   if (photo) {
     await page.click('[data-hs2="ob-cam"]'); await page.waitForFunction(() => document.querySelector('#obVideo')?.videoWidth > 0)
@@ -35,7 +36,7 @@ try {
   ok(await A.page.evaluate(() => !document.querySelector('#obVideo')) , 'the setup camera is switched off after the photo')
   const mirrored = (page, sel) => page.evaluate(s => getComputedStyle(document.querySelector(s)).transform, sel)
   // --- Go Live studio ---
-  await A.page.click('[data-live="studio"]'); await A.page.waitForSelector('#hsStudio #hsPreview')
+  await live(A.page, 'studio'); await A.page.waitForSelector('#hsStudio #hsPreview')
   let t = 0; while (t++ < 40 && !(await flowing(A.page, '#hsPreview'))) await wait(150)
   ok(await flowing(A.page, '#hsPreview'), 'studio shows a live camera preview')
   ok((await mirrored(A.page, '#hsPreview')).startsWith('matrix(-1'), 'the studio preview is mirrored by default')
@@ -43,8 +44,7 @@ try {
   ok(await A.page.locator('#hsCamSel option').count() >= 1 && await A.page.locator('#hsMicSel option').count() >= 1, 'camera and microphone pickers list devices')
   await A.page.fill('#hsHeadline', 'Say hi'); await A.page.click('#hsGoLive'); await A.page.waitForSelector('#hsDock')
   ok(true, 'Go live closes the studio and opens the live dock')
-  await B.page.waitForSelector('.person-card:has-text("Amy")')
-  ok(/Say hi/.test(await B.page.textContent('.person-card')), 'Bob sees Amy live with her headline')
+  await B.page.evaluate(() => go('person-detail', { id: 'amy' })); await B.page.waitForSelector('[data-live="meet"]'); ok(await B.page.evaluate(() => HSLive.state().people[0].headline === 'Say hi'), 'Bob sees on her page that Amy is live, with her headline')
   // Bob presses Meet -> studio (he is not live) -> Go live -> request lands in Amy's dock queue
   await B.page.click('[data-live="meet"]'); await B.page.waitForSelector('#hsStudioForm'); await B.page.click('#hsGoLive')
   await A.page.waitForSelector('#hsDock [data-live="accept"]'); ok(true, 'Bob’s request appears in Amy’s dock queue')
@@ -56,7 +56,7 @@ try {
   ok((await mirrored(A.page, '#localVideo')).startsWith('matrix(-1') && await mirrored(A.page, '#remoteVideo') === 'none', 'self-view PiP is mirrored, the other person is not')
   const box = await A.page.evaluate(() => { const r = document.querySelector('#hsStage').getBoundingClientRect(); return r.width / r.height })
   ok(Math.abs(box - 16 / 9) < 0.02, 'the call stage is 16:9 (' + box.toFixed(3) + ')')
-  ok(await C.page.locator('.person-card').count() === 0, 'a third person cannot see or join a call in progress')
+  ok(await C.page.evaluate(() => HSLive.state().people.length === 0), 'a third person cannot see or join a call in progress')
   await A.page.click('[data-live="call-panel"][data-panel="chat"]'); await A.page.fill('#hsChatInput', 'hello bob'); await A.page.press('#hsChatInput', 'Enter')
   await B.page.waitForSelector('[data-live="call-panel"][data-panel="chat"]:has-text("(1)")'); ok(true, 'in-call chat reaches Bob (unread count on his Chat button)')
   await B.page.click('[data-live="next"]'); await A.page.waitForSelector('#liveOverlay', { state: 'detached' }); await B.page.waitForSelector('#liveOverlay', { state: 'detached' })
@@ -67,7 +67,7 @@ try {
   ok(await B.page.evaluate(() => state.following.includes('amy')), 'Follow on the card works (Bob now follows Amy)')
   for (const P of [A, B]) { await P.page.click('#hsAfter .hs-af-foot [data-hs2="af-close"]'); await P.page.waitForSelector('#hsAfter', { state: 'detached' }) }
   ok(await A.page.evaluate(async () => { await K.refresh(false); return state.met.some(m => m.id === 'bob' && m.kind === 'call') }), 'Bob is saved in Amy’s "People you’ve met"')
-  await C.page.waitForSelector('.person-card:has-text("Bob")'); ok(true, 'after Next, Bob is listed as live again')
+  await C.page.waitForFunction(() => HSLive.state().people.some(p => p.name === 'Bob')); ok(true, 'after Next, Bob is listed as live again')
   for (const P of [A, B]) await P.page.click('#hsDock [data-live="stop"]')
   // --- room: create through the UI -> host auto-joins; guests come through the lobby ---
   await A.page.evaluate(() => go('create-room')); await A.page.fill('#roomTitle', 'Trio'); await A.page.check('input[name=roomType][value=small]'); await A.page.selectOption('#roomCapacity', '3')
@@ -97,7 +97,7 @@ try {
   await B.page.waitForSelector('#liveOverlay', { state: 'detached' }); ok(true, 'host removes Bob and his room screen closes')
   A.page.once('dialog', d => d.accept()); await A.page.click('[data-live="room-end"]'); await A.page.waitForSelector('#liveOverlay', { state: 'detached' }); ok(true, 'host ends the room')
   // --- v17: Talk to someone (random video chat) ---
-  for (const P of [A, C]) { if (await P.page.$('[data-hs2="af-close"]')) await P.page.click('[data-hs2="af-close"]'); await P.page.evaluate(() => go('home')); await P.page.click('[data-live="random"]'); await P.page.click('input[name=hsRandStart][value=video]'); await P.page.waitForSelector('#hsRandom #hsPreview') }
+  for (const P of [A, C]) { if (await P.page.$('[data-hs2="af-close"]')) await P.page.click('[data-hs2="af-close"]'); await P.page.evaluate(() => go('home')); await live(P.page, 'random'); await P.page.click('input[name=hsRandStart][value=video]'); await P.page.waitForSelector('#hsRandom #hsPreview') }
   await A.page.click('[data-live="random-go"]'); await A.page.waitForSelector('#hsRandom .hs-rand-wait')
   ok((await A.page.textContent('#hsRandom')).includes('Looking for someone'), 'Talk to someone: pressing Start shows "Looking for someone…" with your camera preview')
   await C.page.click('input[name=hsRandMode][value=shared]'); await C.page.click('[data-live="random-go"]')

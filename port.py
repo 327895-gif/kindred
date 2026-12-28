@@ -168,6 +168,8 @@ html = html.replace('<body>', '<body class="booting">', 1)
 html = html.replace('Kindred prototype', 'Kindred').replace('Kindred · demo content', 'Kindred')
 html = BRAND.sub('hellosame', html)
 html = html.replace('<div class="brand">hellosame<b>.</b></div>', '<button type="button" class="brand" data-go="home">hellosame<b>.</b></button>') # the logo goes Home
+_dup = '<button class="nav-link" data-go="communities" style="height:34px;color:var(--muted)"><svg class="ico"><use href="#i-arrow"/></svg><span>Browse communities</span></button>'
+assert _dup in html, 'Browse communities link not found'; html = html.replace(_dup, '') # the sidebar already has Communities
 css += '\nbody.booting .app-header,body.booting .sidebar,body.booting .main{visibility:hidden}\n'
 css += '\n/* CLUE: bigger profile banner (user feedback) */.profile-cover{height:300px;filter:none}.profile-head{margin-top:-64px;gap:20px}.profile-head img{width:116px;height:116px}.profile-head h1{font-size:32px}.profile-head p{font-size:16px}.profile-stats{font-size:16px}.profile-about p,.profile-about .interest-list span{font-size:16px}.detail-cover.person-cover{height:300px}@media(max-width:760px){.profile-cover{height:200px}.profile-head{margin-top:-48px}.profile-head img{width:88px;height:88px}}\n'
 pathlib.Path('public').mkdir(exist_ok=True)

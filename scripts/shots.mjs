@@ -8,6 +8,7 @@ const OUT = process.argv[2] || path.join(os.tmpdir(), 'hs-shots'); fs.mkdirSync(
 const PORT = 3290, BASE = 'http://localhost:' + PORT
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hs-shots-db-'))
 const srv = spawn('node', ['server/index.js'], { env: { ...process.env, PORT, KINDRED_DATA: dir, KINDRED_ADMINS: 'mira' }, stdio: 'ignore' })
+const live = (page, what) => page.evaluate(w => { const b = document.createElement('button'); b.dataset.live = w; document.body.append(b); b.click(); b.remove() }, what) // Home has no live buttons (Stage 2), so press one directly
 const wait = ms => new Promise(r => setTimeout(r, ms))
 for (let i = 0; i < 50; i++) { try { await fetch(BASE + '/api/health'); break } catch { await wait(100) } }
 const browser = await chromium.launch({ args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--autoplay-policy=no-user-gesture-required'] })
@@ -18,7 +19,7 @@ async function person(handle, name, interests) {
   await page.goto(BASE); await page.waitForSelector('#authBox')
   await page.click('[data-k="auth-mode"][data-mode="signup"]'); await page.fill('#authBox [name=handle]', handle); await page.fill('#authBox [name=dob]', '1995-05-05'); await page.fill('#authBox [name=name]', name); await page.fill('#authBox [name=password]', 'password123')
   await page.click('#authBox button.primary'); await page.waitForSelector('#authWrap', { state: 'detached' }); await wait(300)
-  await page.click('[data-hs4="setup"]'); await page.waitForSelector('#hsOnboard')
+  await page.evaluate(() => hsOnboard()); await page.waitForSelector('#hsOnboard')
   if (handle === 'mira') { // walk through the setup for real, with screenshots
     await shot(page, '19a-setup-interests')
     await page.fill('#obBio', 'I shoot 35mm on long walks and cook too much on Sundays.')
@@ -59,18 +60,18 @@ try {
   await A.evaluate(() => K.refresh())
   // B and C go live through the real studio
   for (const [P, h] of [[B, 'Ask me about modular synths'], [C, 'Trading soup recipes, come say hi']]) {
-    await P.click('[data-live="studio"]'); await P.waitForSelector('#hsStudioForm'); await P.fill('#hsHeadline', h); await P.click('#hsGoLive'); await P.waitForSelector('#hsDock')
+    await live(P, 'studio'); await P.waitForSelector('#hsStudioForm'); await P.fill('#hsHeadline', h); await P.click('#hsGoLive'); await P.waitForSelector('#hsDock')
   }
   await A.evaluate(() => go('home')); await wait(800); await shot(A, '01-home')
   await A.evaluate(() => window.scrollTo(0, 560)); await shot(A, '02-home-cards')
   await A.evaluate(() => go('explore')); await shot(A, '03-explore')
   await A.evaluate(() => go('profile')); await shot(A, '04-profile')
   await A.evaluate(() => go('person-detail', { id: 'theo' })); await shot(A, '05-person')
-  await A.evaluate(() => go('home')); await A.click('[data-live="studio"]'); await A.waitForSelector('#hsStudioForm'); await wait(800); await shot(A, '06-studio')
+  await A.evaluate(() => go('home')); await live(A, 'studio'); await A.waitForSelector('#hsStudioForm'); await wait(800); await shot(A, '06-studio')
   await A.fill('#hsHeadline', 'Looking for jazz recs'); await A.click('#hsGoLive'); await A.waitForSelector('#hsDock')
   // C requests A -> A's dock shows the queue
-  await C.evaluate(() => go('home')); await C.waitForSelector('.hs-person [data-live="meet"]')
-  await C.click('.hs-person:has-text("Mira") [data-live="meet"]'); await A.waitForSelector('#hsDock [data-live="accept"]'); await shot(A, '07-dock-queue')
+  await C.evaluate(() => go('person-detail', { id: 'mira' })); await C.waitForSelector('[data-live="meet"]')
+  await C.click('[data-live="meet"]'); await A.waitForSelector('#hsDock [data-live="accept"]'); await shot(A, '07-dock-queue')
   await A.click('#hsDock [data-live="accept"]'); await A.waitForSelector('#remoteVideo'); await wait(2500)
   await A.click('[data-live="call-panel"][data-panel="chat"]'); await A.fill('#hsChatInput', 'Hi June! Love the soup room idea.'); await A.press('#hsChatInput', 'Enter'); await wait(400)
   await shot(A, '08-call'); await shot(C, '09-call-other-side')
