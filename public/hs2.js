@@ -264,7 +264,11 @@
   let adm = { status: 'open', data: null, loading: false }
   async function loadAdmin() {
     adm.loading = true
-    try { adm.data = await api('GET', '/api/admin/reports?status=' + adm.status) } catch (e) { adm.data = { error: e.message } }
+    try {
+      if (adm.status === 'appeals') adm.data = { appeals: (await api('GET', '/api/admin/appeals')).appeals, counts: adm.data?.counts }
+      else if (adm.status === 'log') adm.data = { log: (await api('GET', '/api/admin/log')).log, counts: adm.data?.counts }
+      else adm.data = await api('GET', '/api/admin/reports?status=' + adm.status)
+    } catch (e) { adm.data = { error: e.message } }
     adm.loading = false; if (route === 'admin') render()
   }
   const TYPE_LABEL = { person: 'Profile', user: 'Profile', post: 'Post', room: 'Room', event: 'Event' }
@@ -284,10 +288,16 @@
       preview = `<b>${esc(t.name)}</b><p>${esc(t.description)}</p>`
       if (t.live) acts += `<button class="button" data-event="${esc(r.targetId)}">Open event</button><button class="button k-danger" data-hs2="adm" data-do="remove-event" data-id="${esc(r.targetId)}">Remove event</button>`
     }
+    const ev = r.evidence || {}
+    if (ev.frameUrl || (ev.chat || []).length) preview += `<div class="hs-adm-ev"><b>Evidence from the reporter's screen${ev.inCall ? ' (during a call)' : ''}</b>
+      ${ev.frameUrl ? `<button class="hs-adm-frame" data-hs2="adm-reveal" aria-label="Show the captured frame"><img src="${esc(ev.frameUrl)}" alt="Captured frame"><span>Click to view. It may be explicit.</span></button>` : ''}
+      ${(ev.chat || []).length ? `<div class="hs-adm-chat">${ev.chat.map(m => `<p><b>${esc(m[0])}:</b> ${esc(m[1])}</p>`).join('')}</div>` : ''}</div>`
+    if (o && t?.kind === 'person' && !o.banned) acts += `<button class="button" data-hs2="adm" data-do="strike" data-id="${esc(o.id)}" data-report="${r.id}" data-reason="${esc(r.reason)}">Give a strike</button><button class="button" data-hs2="adm" data-do="cooldown" data-id="${esc(o.id)}">Pause random video</button><button class="button k-danger" data-hs2="adm" data-do="severe" data-id="${esc(o.id)}" data-report="${r.id}" data-reason="${esc(r.reason)}">Confirmed serious: ban</button>`
+    if (o) acts += `<button class="button subtle" data-hs2="adm" data-do="history" data-id="${esc(o.id)}">History</button>`
     if (o && t?.kind === 'person') acts += `<button class="button" data-hs2="adm" data-do="dob" data-id="${esc(o.id)}">Correct date of birth</button>`
     if (o) acts += o.banned ? `<button class="button" data-hs2="adm" data-do="unban" data-id="${esc(o.id)}">Unban @${esc(o.id)}</button>` : `<button class="button k-danger" data-hs2="adm" data-do="ban" data-id="${esc(o.id)}" data-name="${esc(o.name)}">Ban @${esc(o.id)}</button>`
     return `<article class="hs-adm-card">
-      <header><span class="hs-rtype">${TYPE_LABEL[r.type] || esc(r.type)}</span><b>${esc(r.reason)}</b>${r.sameTarget > 1 ? `<span class="hs-adm-many">${r.sameTarget} reports</span>` : ''}${o && o.ageBand ? `<span class="hs-adm-age ${o.ageBand}">${{ adult: 'Adult account', teen: 'Under-18 account', unknown: 'No date of birth' }[o.ageBand] || ''}</span>` : ''}<span class="hs-fine">${esc(r.time)}${r.reporter ? ` · reported by @${esc(r.reporter.id)}` : ''}</span></header>
+      <header><span class="hs-sev s${r.severity || 1}">${['', 'Low', 'Medium', 'High', 'Urgent'][r.severity || 1]}</span><span class="hs-rtype">${TYPE_LABEL[r.type] || esc(r.type)}</span><b>${esc(r.reasonLabel || r.reason)}</b>${r.automatic ? '<span class="hs-adm-many">Automatic</span>' : ''}${r.ownerStrikes ? `<span class="hs-adm-many">${r.ownerStrikes} active strike${r.ownerStrikes > 1 ? 's' : ''}</span>` : ''}${r.sameTarget > 1 ? `<span class="hs-adm-many">${r.sameTarget} reports</span>` : ''}${o && o.ageBand ? `<span class="hs-adm-age ${o.ageBand}">${{ adult: 'Adult account', teen: 'Under-18 account', unknown: 'No date of birth' }[o.ageBand] || ''}</span>` : ''}<span class="hs-fine">${esc(r.time)}${r.reporter ? ` · reported by @${esc(r.reporter.id)}` : ''}</span></header>
       ${r.details ? `<blockquote>${esc(r.details)}</blockquote>` : ''}
       <div class="hs-adm-preview">${t && !t.live ? '<span class="hs-adm-gone">Already deleted or closed. This is what was reported.</span>' : ''}${preview}${o ? `<p class="hs-fine">Owner: ${esc(o.name)} (@${esc(o.id)})${o.banned ? ' · banned' : ''}</p>` : ''}</div>
       <footer>${r.status === 'open' ? `${acts}<span style="flex:1"></span><button class="button subtle" data-hs2="adm" data-do="dismiss" data-id="${r.id}">Dismiss</button><button class="button" data-hs2="adm" data-do="resolve" data-id="${r.id}">Mark handled</button>`
@@ -301,8 +311,13 @@
     const tab = (s, label) => `<button class="${adm.status === s ? 'active' : ''}" data-hs2="adm-tab" data-s="${s}">${label}${c[s] ? ` (${c[s]})` : ''}</button>`
     return `<section class="page active"><div class="hs-homebar"><h1 class="hs-h1">Moderation</h1><button class="button" data-hs2="adm-reload">Refresh</button></div>
       <p class="hs-fine" style="margin:0 0 16px">Reports from people on hellosame. Removing something notifies its owner. Banning signs them out everywhere, closes their rooms and hides everything they posted.</p>
-      <div class="hs-tabs">${tab('open', 'To review')}${tab('resolved', 'Handled')}${tab('dismissed', 'Dismissed')}</div>
-      ${d.error ? `<div class="hs-empty"><strong>Could not load reports</strong>${esc(d.error)}</div>` : !adm.data ? '<p class="hs-fine">Loading…</p>' : d.reports.length ? `<div class="hs-adm-list">${d.reports.map(reportCard).join('')}</div>` : `<div class="hs-empty"><strong>${adm.status === 'open' ? 'Nothing to review' : 'Nothing here'}</strong>${adm.status === 'open' ? 'New reports show up here.' : ''}</div>`}
+      <div class="hs-tabs">${tab('open', 'To review')}${tab('resolved', 'Handled')}${tab('dismissed', 'Dismissed')}${tab('appeals', 'Appeals')}${tab('log', 'Audit log')}</div>
+      <p class="hs-fine" style="margin:0 0 12px">Most serious first. Evidence is only what the reporter's own screen showed; nothing is recorded otherwise. Strikes go: warning, 24h break from random video, 7 days, ban. Every action here is logged.</p>
+      <div id="hsAdmHist"></div>
+      ${adm.status === 'appeals' && d.appeals ? (d.appeals.length ? `<div class="hs-adm-list">${d.appeals.map(a => `<article class="hs-adm-card"><header><b>@${esc(a.user_id)} appeals: ${esc(a.action || '')} (${esc(a.reason || '')})</b></header>${a.note ? `<p class="hs-fine">Strike note: ${esc(a.note)}</p>` : ''}<blockquote>${esc(a.text)}</blockquote>
+        <footer><button class="button subtle" data-hs2="adm" data-do="history" data-id="${esc(a.user_id)}">History</button><span style="flex:1"></span><button class="button" data-hs2="adm" data-do="appeal-uphold" data-id="${a.id}">Keep the decision</button><button class="button primary" data-hs2="adm" data-do="appeal-accept" data-id="${a.id}">Accept: remove strike</button></footer></article>`).join('')}</div>` : '<div class="hs-empty"><strong>No open appeals</strong></div>')
+      : adm.status === 'log' && d.log ? `<div class="hs-pcard"><table class="hs-adm-log"><tr><th>When</th><th>Who</th><th>Action</th><th>Account</th><th>Note</th></tr>${d.log.map(l => `<tr><td>${esc(new Date(l.created_at).toLocaleString())}</td><td>${esc(l.by)}</td><td>${esc(l.action)}</td><td>${esc(l.target)}</td><td>${esc(l.note)}</td></tr>`).join('')}</table></div>`
+      : d.error ? `<div class="hs-empty"><strong>Could not load reports</strong>${esc(d.error)}</div>` : !adm.data || !d.reports ? '<p class="hs-fine">Loading…</p>' : d.reports.length ? `<div class="hs-adm-list">${d.reports.map(reportCard).join('')}</div>` : `<div class="hs-empty"><strong>${adm.status === 'open' ? 'Nothing to review' : 'Nothing here'}</strong>${adm.status === 'open' ? 'New reports show up here.' : ''}</div>`}
       ${d.banned?.length ? `<div class="hs-pcard" style="margin-top:24px"><h3>Banned accounts</h3>${d.banned.map(u => `<div class="hs-adm-banned"><span>${esc(u.name)} <small>@${esc(u.id)}</small></span><button class="button small" data-hs2="adm" data-do="unban" data-id="${esc(u.id)}">Unban</button></div>`).join('')}</div>` : ''}
     </section>${footer()}`
   }
@@ -313,6 +328,14 @@
     const ask = { 'remove-post': 'Remove this post for everyone?', 'close-room': 'Close this room? Everyone inside is sent out.', 'remove-event': 'Remove this event for everyone?', 'clear-images': 'Remove this person\u2019s profile picture and banner?', ban: `Ban @${id}? They are signed out everywhere, can't sign back in, and everything they posted disappears.` }[x]
     if (ask && !confirm(ask)) return
     let dob = ''
+    let note = '', days = 1
+    if (x === 'strike' || x === 'severe') { note = prompt(x === 'severe' ? `Ban @${id} for a confirmed serious violation. Write what you saw (they are told the reason, and it goes in the audit log):` : `Strike for @${id}. What did they do? (They are told, and can appeal.)`); if (note === null) return }
+    if (x === 'cooldown') { days = Number(prompt(`Pause random video for @${id} for how many days? (1-30)`, '1')); if (!days) return }
+    if (x === 'appeal-uphold' || x === 'appeal-accept') { note = prompt('Your reply to them (they will see it):', x === 'appeal-accept' ? 'You\u2019re right, the strike is removed.' : 'We looked again and the decision stands.'); if (note === null) return }
+    if (x === 'history') { const h = await api('GET', `/api/admin/users/${encodeURIComponent(id)}/history`); const box = document.getElementById('hsAdmHist'); if (box) { box.innerHTML = `<div class="hs-pcard hs-adm-hist"><h3>@${esc(id)}: ${esc(h.user.name)}</h3><p class="hs-fine">Joined ${esc(h.user.created)} · email ${h.user.email_verified ? 'verified' : 'not verified'}${h.user.cooldownUntil > Date.now() ? ' · random video paused until ' + esc(new Date(h.user.cooldownUntil).toLocaleString()) : ''}${h.user.banned ? ' · banned' : ''} · camera pauses (30 days): ${h.flags?.own || 0} own, seen by others: ${h.flags?.seen || 0}</p>
+      <p><b>Strikes:</b> ${h.strikes.length ? h.strikes.map(s => `${esc(s.action)} / ${esc(s.reason)}${s.removed ? ' (removed on appeal)' : ''}`).join('; ') : 'none'}</p><p><b>Reports against them:</b> ${h.reportsAgainst.length}</p>
+      ${h.linked.length ? `<p><b>Same device or network as:</b> ${h.linked.map(l => '@' + esc(l.id) + ' (' + esc(l.kind) + ')').join(', ')}</p>` : ''}
+      ${h.user.cooldownUntil > Date.now() ? `<button class="button small" data-hs2="adm" data-do="cooldown-clear" data-id="${esc(id)}">End the random-video pause</button>` : ''}<button class="button small subtle" data-hs2="adm-hist-close">Close</button></div>`; box.scrollIntoView({ behavior: 'smooth' }) } return }
     if (x === 'dob') { dob = (prompt(`New date of birth for @${id} (YYYY-MM-DD). Use this when a report shows someone lied about their age. They are moved to the right age group straight away.`) || '').trim(); if (!dob) return }
     const calls = {
       dob: () => api('POST', `/api/admin/users/${encodeURIComponent(id)}/dob`, { dob }),
@@ -325,9 +348,15 @@
       'remove-event': () => api('DELETE', '/api/admin/events/' + encodeURIComponent(id)),
       'clear-images': () => api('POST', `/api/admin/users/${encodeURIComponent(id)}/clear-images`),
       ban: () => api('POST', `/api/admin/users/${encodeURIComponent(id)}/ban`, { on: true }),
-      unban: () => api('POST', `/api/admin/users/${encodeURIComponent(id)}/ban`, { on: false })
+      unban: () => api('POST', `/api/admin/users/${encodeURIComponent(id)}/ban`, { on: false }),
+      strike: () => api('POST', `/api/admin/users/${encodeURIComponent(id)}/strike`, { reason: b.dataset.reason, note, reportId: b.dataset.report }),
+      severe: () => api('POST', `/api/admin/users/${encodeURIComponent(id)}/strike`, { reason: b.dataset.reason, note, severe: true, reportId: b.dataset.report }),
+      cooldown: () => api('POST', `/api/admin/users/${encodeURIComponent(id)}/cooldown`, { days }),
+      'cooldown-clear': () => api('POST', `/api/admin/users/${encodeURIComponent(id)}/cooldown`, { clear: true }),
+      'appeal-accept': () => api('POST', '/api/admin/appeals/' + id, { accept: true, answer: note }),
+      'appeal-uphold': () => api('POST', '/api/admin/appeals/' + id, { accept: false, answer: note })
     }
-    await calls[x](); toast({ dismiss: 'Dismissed.', resolve: 'Marked as handled.', reopen: 'Reopened.', ban: 'Account banned.', unban: 'Account unbanned.', dob: 'Date of birth corrected.' }[x] || 'Done.')
+    await calls[x](); toast({ strike: 'Strike given. They have been told why.', severe: 'Banned. Their device can\u2019t make new accounts.', cooldown: 'Random video paused.', 'cooldown-clear': 'Pause ended.', 'appeal-accept': 'Appeal accepted.', 'appeal-uphold': 'Decision kept.', dismiss: 'Dismissed.', resolve: 'Marked as handled.', reopen: 'Reopened.', ban: 'Account banned.', unban: 'Account unbanned.', dob: 'Date of birth corrected.' }[x] || 'Done.')
     await loadAdmin()
   }
 
@@ -374,6 +403,8 @@
       else if (a === 'report-event') { window.__report = { type: 'event', id: b.dataset.id }; go('report') }
       else if (a === 'rec-reset') { if (!confirm('Clear everything hellosame has learned about what you like? Your interests and profile stay.')) return; await api('DELETE', '/api/me/recs'); await K.refresh(); toast('Your recommendations start fresh from your interests.') }
       else if (a === 'adm-tab') { adm.status = b.dataset.s; adm.data = null; render() }
+      else if (a === 'adm-reveal') b.classList.add('shown')
+      else if (a === 'adm-hist-close') { const box = document.getElementById('hsAdmHist'); if (box) box.innerHTML = '' }
       else if (a === 'adm-reload') { adm.data = null; render() }
       else if (a === 'adm') await admDo(b)
     } catch (err) { toast(err.message || 'Something went wrong.') }

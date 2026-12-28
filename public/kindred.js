@@ -18,7 +18,7 @@
   #authBox .swap{margin-top:16px;font-size:12px;color:var(--muted,#a5a3a0)}
   #authBox .swap button{background:none;border:0;color:var(--accent);padding:0;font-size:12px}
   .nbadge{position:absolute;top:5px;right:5px;min-width:15px;height:15px;border-radius:8px;background:var(--accent);color:#111;font-size:9px;font-weight:700;display:flex;align-items:center;justify-content:center;font-style:normal;padding:0 3px}
-  .k-danger{border-color:#7a3a3b!important;color:#e46e70!important}`
+  .k-danger{border-color:color-mix(in srgb,var(--red) 55%,transparent)!important;color:var(--red)!important}`
   document.head.appendChild(css)
 
   // ---------- helpers ----------
@@ -126,7 +126,19 @@
   }
 
   // ---------- sign in / sign up ----------
+  const CFG = fetch('/api/config').then(r => r.json()).catch(() => ({}))
+  const qs0 = new URLSearchParams(location.search), resetTok = qs0.get('reset'), verified = qs0.get('verified')
+  if (resetTok || verified) history.replaceState(null, '', location.pathname) // tokens never stay in the address bar
+  if (verified) setTimeout(() => toast({ 1: 'Email verified. Thank you!', expired: 'That link has expired. Send a new one from Settings.', taken: 'That email is already used by another account.' }[verified] || 'Done.'), 900)
+  let tsWidget = null
+  function mountTurnstile(c) {
+    const box = document.getElementById('tsBox'); if (!box || !c.turnstileSiteKey) return
+    const go = () => { try { tsWidget = window.turnstile.render(box, { sitekey: c.turnstileSiteKey, theme: 'auto' }) } catch {} }
+    if (window.turnstile) return go()
+    const sc = document.createElement('script'); sc.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit'; sc.async = true; sc.onload = go; document.head.appendChild(sc)
+  }
   function showAuth(mode = 'login') {
+    if (resetTok && mode === 'login' && !showAuth.didReset) { showAuth.didReset = true; mode = 'reset' }
     document.body.classList.add('booting')
     window.liveDisconnect && window.liveDisconnect()
     document.getElementById('authWrap')?.remove()
@@ -137,27 +149,45 @@
       <h2>Meet people who get <em>the thing you love.</em></h2>
       <ul><li><b>Talk face to face</b>, one-to-one or in small rooms, with people who share what you're into.</li><li><b>See why</b> you'd get on before you say hello. Never a made-up match score.</li><li><b>Your messages and calls stay yours.</b> They are never read to profile you.</li></ul></aside>
       <form id="authBox" data-kform="auth" autocomplete="on">
-      <div class="brand hs-auth-brand">${window.HS_MARK || ''}<span>hello<em>same</em></span></div><h1>${signup ? 'Create your account' : 'Welcome back'}</h1>
-      <p class="sub">${signup ? 'Pick a handle people can find you by. Your password is stored hashed and never shown to anyone.' : 'Sign in to find people, communities and things worth discovering.'}</p>
-      <div class="form-field"><label>Handle</label><input class="setting-field" name="handle" required minlength="3" maxlength="24" autocomplete="username" placeholder="letters, numbers, . _ -"></div>
+      <div class="brand hs-auth-brand">${window.HS_MARK || ''}<span>hello<em>same</em></span></div>
+      <h1>${{ signup: 'Create your account', forgot: 'Reset your password', reset: 'Choose a new password' }[mode] || 'Welcome back'}</h1>
+      <p class="sub">${{ signup: 'Pick a handle people can find you by. Your password is stored hashed and never shown to anyone.', forgot: 'We\u2019ll email you a link. It only works if your email was verified.', reset: 'This signs you out everywhere else.' }[mode] || 'Sign in to find people, communities and things worth discovering.'}</p>
+      ${mode === 'forgot' ? `<div class="form-field"><label>Your handle or email</label><input class="setting-field" name="who" required maxlength="254" autocomplete="username"></div>
+        <div id="tsBox"></div><div class="err" id="authErr"></div><button class="button primary" style="width:100%">Email me a reset link</button>
+        <div class="swap"><button type="button" data-k="auth-mode" data-mode="login">Back to sign in</button></div>`
+      : mode === 'reset' ? `<div class="form-field"><label>New password</label><input class="setting-field" name="password" type="password" required minlength="8" maxlength="72" autocomplete="new-password" placeholder="At least 8 characters"></div>
+        <div class="err" id="authErr"></div><button class="button primary" style="width:100%">Set new password</button>
+        <div class="swap"><button type="button" data-k="auth-mode" data-mode="login">Back to sign in</button></div>`
+      : `<div class="form-field"><label>Handle</label><input class="setting-field" name="handle" required minlength="3" maxlength="24" autocomplete="username" placeholder="letters, numbers, . _ -"></div>
+      ${signup ? '<div class="form-field"><label for="authEmail">Email</label><input class="setting-field" id="authEmail" name="email" type="email" maxlength="254" autocomplete="email" placeholder="you@example.com"><small class="hs-fine">Never shown to anyone. Used to confirm it\u2019s you and to reset your password.</small></div>' : ''}
       ${signup ? '<div class="form-field"><label>Display name</label><input class="setting-field" name="name" maxlength="40" placeholder="What people see"></div>' : ''}
-      ${signup ? '<div class="form-field"><label for="authDob">Date of birth</label><input class="setting-field" id="authDob" name="dob" type="date" required autocomplete="bday"><small class="hs-fine">Never shown to anyone. You must be 13 or older. Under-18s and adults are kept in separate spaces.</small></div>' : ''}
+      ${signup ? '<div class="form-field"><label for="authDob">Date of birth</label><input class="setting-field" id="authDob" name="dob" type="date" required autocomplete="bday"><small class="hs-fine" id="dobHint">Never shown to anyone. You must be 13 or older. Under-18s and adults are kept in separate spaces.</small></div>' : ''}
       <div class="form-field"><label>Password</label><input class="setting-field" name="password" type="password" required minlength="${signup ? 8 : 1}" maxlength="72" autocomplete="${signup ? 'new-password' : 'current-password'}" placeholder="${signup ? 'At least 8 characters' : ''}"></div>
-      <div class="err" id="authErr"></div>
+      <div id="tsBox"></div><div class="err" id="authErr"></div>
       <button class="button primary" style="width:100%">${signup ? 'Create account' : 'Sign in'}</button>
-      <div class="swap">${signup ? 'Already have an account? <button type="button" data-k="auth-mode" data-mode="login">Sign in</button>' : 'New here? <button type="button" data-k="auth-mode" data-mode="signup">Create an account</button>'}</div>
+      ${signup ? '' : '<div class="swap"><button type="button" data-k="auth-mode" data-mode="forgot">Forgot your password?</button></div>'}
+      <div class="swap">${signup ? 'Already have an account? <button type="button" data-k="auth-mode" data-mode="login">Sign in</button>' : 'New here? <button type="button" data-k="auth-mode" data-mode="signup">Create an account</button>'}</div>`}
     </form>`
     w.dataset.mode = mode
     document.body.appendChild(w)
+    tsWidget = null
+    CFG.then(c => {
+      if (c.adultsOnly) { const hint = document.getElementById('dobHint'); if (hint) hint.textContent = 'Never shown to anyone. hellosame is for adults (18+) for now.' }
+      const em = document.getElementById('authEmail'); if (em && c.requireEmail) em.required = true
+      if (mode !== 'reset') mountTurnstile(c)
+    })
     w.querySelector('input')?.focus()
   }
   async function submitAuth(form) {
     const mode = document.getElementById('authWrap').dataset.mode, f = Object.fromEntries(new FormData(form))
     const err = document.getElementById('authErr'); err.textContent = ''
-    const body = { handle: f.handle, password: f.password }
-    if (mode === 'signup') { body.name = f.name; body.dob = f.dob; body.interests = String(f.interests || '').split(',').map(x => x.trim()).filter(Boolean) }
+    const ts = tsWidget !== null && window.turnstile ? window.turnstile.getResponse(tsWidget) : undefined
+    if (mode === 'forgot') { const r = await call('POST', '/api/password/forgot', { who: f.who, turnstile: ts }); if (r.s !== 200) { err.textContent = r.j.error || 'Something went wrong.'; return } form.innerHTML = '<h1>Check your email</h1><p class="sub">If that account has a verified email, a reset link is on its way. It works for 1 hour.</p><div class="swap"><button type="button" data-k="auth-mode" data-mode="login">Back to sign in</button></div>'; return }
+    if (mode === 'reset') { const r = await call('POST', '/api/password/reset', { token: resetTok, password: f.password }); if (r.s !== 200) { err.textContent = r.j.error || 'Something went wrong.'; return } showAuth('login'); setTimeout(() => toast('Password changed. Sign in with your new password.'), 50); return }
+    const body = { handle: f.handle, password: f.password, turnstile: ts }
+    if (mode === 'signup') { body.email = f.email; body.name = f.name; body.dob = f.dob; body.interests = String(f.interests || '').split(',').map(x => x.trim()).filter(Boolean) }
     const r = await call('POST', mode === 'signup' ? '/api/signup' : '/api/login', body)
-    if (r.s !== 200) { err.textContent = r.j.error || 'Could not sign in.'; return }
+    if (r.s !== 200) { err.textContent = r.j.error || 'Could not sign in.'; if (tsWidget !== null) try { window.turnstile.reset(tsWidget) } catch {} return }
     await enter()
   }
   async function enter() {

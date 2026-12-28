@@ -1,0 +1,10 @@
+[Unit]
+Description=hellosame nightly backup
+[Service]
+Type=oneshot
+User=hellosame
+WorkingDirectory=/opt/hellosame
+EnvironmentFile=/etc/hellosame/hellosame.env
+Environment=BACKUP_DIR=/var/lib/hellosame/backups
+ExecStart=/usr/bin/node scripts/backup.mjs
+ReadWritePaths=/var/lib/hellosame

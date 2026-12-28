@@ -12,3 +12,6 @@ data/
 
 # python wheels downloaded for local tooling, never part of the site
 *.whl
+__pycache__/
+# personal setup notes (contain the owner's email): never commit
+hellosame-cloudflare-setup.txt

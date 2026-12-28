@@ -1,0 +1,2 @@
+nsfwjs.min.js bundles NSFWJS (MIT, see LICENSE) and TensorFlow.js (Apache License 2.0, https://github.com/tensorflow/tfjs/blob/master/LICENSE).
+Model: NSFWJS MobileNetV2 "mid" graph model, unpacked from the nsfwjs 4.4.0 npm package.

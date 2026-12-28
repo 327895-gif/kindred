@@ -96,6 +96,20 @@ Built (v15): Moderation page (route #admin, sidebar link only for KINDRED_ADMINS
 - ChatGPT reviewed M2 (.ai-collab/illusions-review-m2.md): 2 points accepted + fixed (per-person NDCG, tie-breaking), 1 disproved with a test (PPR equals power iteration).
 - Directive docs: docs/PROJECT_VISION, CURRENT_ARCHITECTURE, PRODUCT_GAPS, RECOMMENDATION_ENGINE, DESIGN_SYSTEM, DEVELOPMENT_ROADMAP, ARCHITECTURE_DECISIONS, QA_REPORT.
 
+## v20 (2026-12-22): launch safety + light/dark (design and sources: docs/SAFETY_DESIGN.md; going live: docs/LAUNCH.md)
+- **Adults only, trust levels, gates** (server/safety.js): production defaults ADULTS_ONLY / REQUIRE_EMAIL / TRUST_GATES on. new → verified (email) → trusted (photo, 24h, no strikes) for random video.
+- **Accounts**: email verification, password reset (Resend; dev keeps mail in memory at /api/dev/mail), Turnstile bot check when keys are set.
+- **Calls**: Cloudflare TURN credentials minted server-side (/api/ice, refreshed every 2h); on-device camera check (public/guard.js, NSFWJS self-hosted in public/vendor/nsfw): incoming blurred with Report / Leave / Show anyway, own camera paused, random calls start blurred.
+- **Reports**: in-call report with the reporter's own screen still + call chat; instant block + hang-up; severity-sorted queue; strikes (warning, 24h, 7d, ban; 90-day window), cooldowns, appeals, device + hashed-IP ban stickiness, audit log (even viewing evidence is logged).
+- **Uploads** (server/imagecheck.js): re-encoded (EXIF/GPS removed) and checked by a local ViT model before storing; refused images never stored; unsure ones go to moderators. Video uploads off in production.
+- **Retention**: purgeOld() every 6h (table in SAFETY_DESIGN.md). Rate-limit map swept.
+- **Headers**: CSP, frame-ancestors none, nosniff, Referrer-Policy, Permissions-Policy, HSTS in prod; Secure cookies in prod.
+- **Legal pages** (public/legal.js) rewritten to match the code; operator name/contact from OPERATOR_NAME / CONTACT_EMAIL, shown as "not filled in yet" until set.
+- **Deploy kit** (deploy/): setup.sh (Ubuntu 24.04, Node 24, locked-down systemd unit, firewall: SSH only, Cloudflare Tunnel), env example, nightly backup timer (scripts/backup.mjs, VACUUM INTO, 14 days, optional R2). Graceful SIGTERM shutdown.
+- **Light/dark**: public/theme.js (before paint, follows the device, Settings > Appearance choice stored on this device only); scripts/theme_tokens.py turned ~290 hard-coded colours into tokens (port.py applies it); camera screens and text on photos stay dark. scripts/contrast.js audit: 0 low-contrast texts across 33 screens in both themes.
+- **Tests**: moderation (rules, gates, evidence, strikes, appeals, bans, retention, limits), uploads (GPS stripped, refuse/review paths, video off in prod), guard.browser (real Chromium call: blur, pause, in-call report, evidence JPEG, theme switch, real model loads with no outside requests).
+- **Not done / honest**: thresholds unmeasured on real footage; age self-reported; on-device check bypassable by a modified browser (reports/bans are the backstop); legal review + Ofcom risk assessment still to write; nothing deployed.
+
 ## v19 (2026-12-22): Resonance (meaning, not keywords) + the hellosame look
 **Resonance** (docs/RESONANCE_DESIGN.md; layers ON TOP of the v18 lattice, nothing replaced):
 - A small text-meaning model (all-MiniLM-L6-v2, q8) runs on our own server in a worker thread (server/meaning.js, meaning-worker.js). No user text leaves the server. Off with `MEANING=off`.

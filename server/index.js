@@ -15,6 +15,8 @@ import * as Rec from './recs.js'
 import * as Age from './age.js'
 import * as Lat from './lattice.js'
 import * as Mean from './meaning.js'
+import * as Safety from './safety.js'
+import * as ImageCheck from './imagecheck.js'
 import { fileURLToPath } from 'node:url'
 
 const PORT = process.env.PORT || 3001
@@ -45,8 +47,9 @@ function userFromHeaders(headers) {
   return one('SELECT * FROM users WHERE id=? AND banned=0', s.user_id) || null
 }
 const limits = new Map()
+setInterval(() => { const t = now(); for (const [k, e] of limits) if (t - e.t > 86400e3) limits.delete(k) }, 600e3).unref() // forget old counters (longest window is a day)
 function limited(req, key, max, windowMs) {
-  const k = key + ':' + (req.headers['x-forwarded-for'] || req.socket.remoteAddress)
+  const k = key + ':' + Safety.clientIp(req)
   const e = limits.get(k) || { n: 0, t: now() }
   if (now() - e.t > windowMs) { e.n = 0; e.t = now() }
   e.n++; limits.set(k, e); return e.n > max
@@ -146,6 +149,7 @@ function vecOf(seeds) {
 //       events, public communities. Never messages, calls, comments, private-community posts. Vectors never leave the server.
 // CLUE: weights below were tuned on REAL public data (scripts/bench-real.mjs, Stack Exchange dump, time-split), not guessed.
 const MROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+ImageCheck.init({ cacheDir: process.env.MODELS_DIR || path.join(MROOT, '.models'), offline: process.env.MEANING_OFFLINE === '1' }) // v20 upload checks (server/imagecheck.js)
 const embedder = process.env.MEANING === 'off' ? null : new Mean.Embedder({ cacheDir: process.env.MODELS_DIR || path.join(MROOT, '.models'), offline: process.env.MEANING_OFFLINE === '1' })
 const mvec = new Map()       // key -> { vec, owner, kind, ref, text }   keys: i:<interest> b:<user>:<n> p:<post> r:<room> e:<event> c:<community>
 let mLoaded = false, mSyncing = false, mAgain = false, mTimer = null, mReady = false
@@ -359,7 +363,7 @@ function bootstrap(me) {
   const recs = computeRecs(me, users, basePosts, events, rooms, eventAttendees, likeCounts, commentCounts)
   return {
     recs,
-    profile: { id: me.id, name: me.name, handle: me.id, bio: me.bio, interests: J(me.interests, []), avatarUrl: me.avatar ? '/uploads/' + me.avatar : '', bannerUrl: me.banner ? '/uploads/' + me.banner : '', bannerStyle: J(me.banner_style, {}) || {}, accent: me.profile_accent || '', city: me.city, country: me.country, locShare: me.loc_share, onboarded: !!me.onboarded, isAdmin: ADMINS.includes(me.id), ageBand: band === 'child' ? 'unknown' : band },
+    profile: { id: me.id, name: me.name, handle: me.id, bio: me.bio, interests: J(me.interests, []), avatarUrl: me.avatar ? '/uploads/' + me.avatar : '', bannerUrl: me.banner ? '/uploads/' + me.banner : '', bannerStyle: J(me.banner_style, {}) || {}, accent: me.profile_accent || '', city: me.city, country: me.country, locShare: me.loc_share, onboarded: !!me.onboarded, isAdmin: ADMINS.includes(me.id), ageBand: band === 'child' ? 'unknown' : band, email: me.email, emailVerified: !!me.email_verified, trust: trustFor(me), strikes: q('SELECT id, reason, action, created_at t FROM strikes WHERE user_id=? AND removed=0 ORDER BY id DESC LIMIT 10', me.id) },
     meaning: { on: !!embedder, ready: mReady, sides: mySidesView(me.id) }, // YOUR sides only; nobody else's are ever sent
     interestModel: { explicit: J(me.interests, []), inferred: recs.inferred || [], rejected: [...rejectedOf(me.id)].map(c => ({ concept: c, label: Rec.label(c) })), vibes: vibesOf(me.id), facets: Lat.FACETS },
     settings: settingsOf(me), accent: me.accent, interestSignals: J(me.signals, {}),
@@ -450,15 +454,17 @@ function saveMedia(dataUrl) {
 
 // ---------- HTTP ----------
 const app = express()
-app.set('trust proxy', true)
 app.disable('x-powered-by')
+app.use(Safety.securityHeaders)
 app.use(express.json({ limit: '35mb' }))
+fs.mkdirSync(path.join(DATA_DIR, 'evidence'), { recursive: true }) // report evidence: served to admins only (/api/admin/evidence)
 app.use('/uploads', express.static(path.join(DATA_DIR, 'uploads'), { maxAge: '1d', setHeaders: r => r.setHeader('X-Content-Type-Options', 'nosniff') }))
 // CLUE: the same process serves the site (index.html + public/*) so there is ONE server and ONE port.
 const ROOT = path.resolve('.')
 app.use(express.static(path.join(ROOT, 'public'), { maxAge: 0, etag: true, index: false }))
 app.get('/', (req, res) => res.sendFile(path.join(ROOT, 'index.html')))
 const fail = (res, code, error) => res.status(code).json({ error })
+async function botCheck(req, res, next) { if (await Safety.turnstileOk(req.body && req.body.turnstile, Safety.clientIp(req))) return next(); fail(res, 403, 'Please complete the check that you\u2019re a person.') }
 const auth = fn => (req, res) => {
   const me = userFromHeaders(req.headers); if (!me) return fail(res, 401, 'Please sign in.')
   try { fn(req, res, me) } catch (e) { console.error(e); fail(res, 500, 'Something went wrong on the server.') }
@@ -476,22 +482,43 @@ app.get('/api/health', (req, res) => res.json({ ok: true }))
 function startSession(req, res, userId) {
   const tok = crypto.randomBytes(32).toString('base64url')
   run('INSERT INTO sessions(token,user_id,created_at) VALUES(?,?,?)', tok, userId, now())
-  const secure = String(req.headers['x-forwarded-proto'] || '').includes('https') ? '; Secure' : ''
-  res.setHeader('Set-Cookie', `kid=${tok}; HttpOnly; Path=/; SameSite=Lax; Max-Age=${30 * 86400}${secure}`)
+  const secure = process.env.NODE_ENV === 'production' || String(req.headers['x-forwarded-proto'] || '').includes('https') ? '; Secure' : '' // production is always HTTPS (Cloudflare)
+  const dev = deviceOf(req) || crypto.randomBytes(18).toString('base64url')
+  res.setHeader('Set-Cookie', [`kid=${tok}; HttpOnly; Path=/; SameSite=Lax; Max-Age=${30 * 86400}${secure}`, `hsd=${dev}; HttpOnly; Path=/; SameSite=Lax; Max-Age=${5 * 365 * 86400}${secure}`])
+  seen(userId, req, dev)
 }
-app.post('/api/signup', (req, res) => {
+// ---------- v20 safety helpers (server/safety.js, docs/SAFETY_DESIGN.md) ----------
+const SECRET = (() => { const f = path.join(DATA_DIR, '.secret'); try { return fs.readFileSync(f, 'utf8').trim() } catch { const v = crypto.randomBytes(32).toString('hex'); fs.writeFileSync(f, v, { mode: 0o600 }); return v } })()
+const deviceOf = req => { const m = /(?:^|;\s*)hsd=([A-Za-z0-9_-]{16,64})/.exec(req.headers.cookie || ''); return m ? m[1] : '' }
+const netOf = (req, dev) => [['ip', Safety.netHash(SECRET, 'ip', Safety.clientIp(req))], ['device', Safety.netHash(SECRET, 'device', dev || deviceOf(req))]].filter(x => x[1])
+function seen(userId, req, dev) { for (const [k, h] of netOf(req, dev)) run('INSERT INTO user_net(user_id,kind,hash,last_seen) VALUES(?,?,?,?) ON CONFLICT(user_id,kind,hash) DO UPDATE SET last_seen=excluded.last_seen', userId, k, h, now()) }
+// a banned person's device always, and their network address for 30 days, can't open new accounts
+const netBanned = req => netOf(req).some(([k, h]) => { const b = one('SELECT created_at FROM net_bans WHERE kind=? AND hash=?', k, h); return b && (k === 'device' || now() - b.created_at < 30 * 86400e3) })
+const activeStrikes = uid => one('SELECT COUNT(*) n FROM strikes WHERE user_id=? AND removed=0 AND created_at>?', uid, now() - Safety.STRIKE_DAYS * 86400e3).n
+const trustFor = u => Safety.trustOf(u, u ? activeStrikes(u.id) : 0)
+const modlog = (by, action, target, note = '') => run('INSERT INTO mod_log(by,action,target,note,created_at) VALUES(?,?,?,?,?)', by, action, String(target || ''), clip(note, 300), now())
+const gate = (res, u, what) => { const t = trustFor(u); if (t.can[what]) return false; fail(res, 403, what === 'message' ? 'Verify your email to send messages.' : 'Verify your email first.'); return true }
+app.post('/api/signup', botCheck, (req, res) => {
   if (limited(req, 'signup', Number(process.env.SIGNUP_LIMIT) || 10, 3600e3)) return fail(res, 429, 'Too many sign-up attempts. Try again later.')
   const id = lc(clip(req.body.handle, 24)), name = clip(req.body.name, 40) || id, pw = String(req.body.password || '')
   if (!/^[a-z0-9][a-z0-9._-]{2,23}$/.test(id)) return fail(res, 400, 'Handle must be 3-24 characters: letters, numbers, dot, dash or underscore.')
   if (pw.length < 8 || pw.length > 72) return fail(res, 400, 'Password must be 8-72 characters.')
   if (!Age.parseDob(req.body.dob)) return fail(res, 400, 'Enter your date of birth.')
   if (Age.bandOfDob(req.body.dob) === 'child') return fail(res, 403, 'You need to be 13 or older to use hellosame.')
+  if (Safety.CONFIG.adultsOnly && Age.bandOfDob(req.body.dob) !== 'adult') return fail(res, 403, 'hellosame is for adults (18+) for now. We\u2019ll open to younger people once it\u2019s safe to.')
+  const email = String(req.body.email || '').trim().toLowerCase()
+  if (email && !Safety.validEmail(email)) return fail(res, 400, 'That email address doesn\u2019t look right.')
+  if (Safety.CONFIG.requireEmail && !email) return fail(res, 400, 'Enter your email address. It\u2019s never shown to anyone.')
+  if (email && one('SELECT 1 x FROM users WHERE email=? AND email_verified=1', email)) return fail(res, 409, 'That email is already used by another account.')
+  if (netBanned(req)) return fail(res, 403, 'New accounts can\u2019t be made from this device.')
   if (one('SELECT 1 x FROM users WHERE id=?', id)) return fail(res, 409, 'That handle is taken.')
   const salt = crypto.randomBytes(16).toString('hex')
   run('INSERT INTO users(id,name,bio,interests,salt,hash,created_at,onboarded,dob,accent) VALUES(?,?,?,?,?,?,?,0,?,\'#ff8a6b\')', id, name, clip(req.body.bio, 300), JSON.stringify(cleanInterests(req.body.interests)), salt, hashPw(pw, salt), now(), String(req.body.dob).trim())
-  startSession(req, res, id); latticeSoon(); changed(allUsers()); res.json({ ok: true })
+  startSession(req, res, id); latticeSoon(); changed(allUsers())
+  if (email) { run('UPDATE users SET email=? WHERE id=?', email, id); sendVerify(id, email).catch(e => console.error('verify mail', e.message)) }
+  res.json({ ok: true })
 })
-app.post('/api/login', (req, res) => {
+app.post('/api/login', botCheck, (req, res) => {
   if (limited(req, 'login', 15, 600e3)) return fail(res, 429, 'Too many attempts. Wait a few minutes.')
   const u = one('SELECT * FROM users WHERE id=?', lc(clip(req.body.handle, 24)))
   if (!u || !pwOk(u, req.body.password || '')) return fail(res, 401, 'Wrong handle or password.')
@@ -596,6 +623,39 @@ app.patch('/api/me/settings', auth((req, res, me) => {
   if (!s.discoverable) for (const cid of byUser.get(me.id) || []) { const c = conns.get(cid); if (c?.live) { c.live = false; hangup(c); clearOutgoing(c); declineAll(c, 'declined'); send(c, { type: 'not-live' }) } }
   broadcastPresence(); res.json({ ok: true })
 }))
+// ---------- v20: every uploaded image is cleaned (location data removed) and checked BEFORE the route stores it. server/imagecheck.js ----------
+const UPLOADS = { '/api/me/appearance': [['avatar', 5 << 20, 'profile photo'], ['banner', 8 << 20, 'banner']], '/api/posts': [['media', 25 << 20, 'photo']], '/api/rooms': [['cover', 5 << 20, 'cover']] }
+app.use(async (req, res, next) => {
+  if (req.method !== 'POST' && req.method !== 'PATCH') return next()
+  const key = /^\/api\/rooms(\/[^/]+)?$/.test(req.path) ? '/api/rooms' : req.path, fields = UPLOADS[key]
+  if (!fields || !req.body) return next()
+  const me = userFromHeaders(req.headers); if (!me) return next() // the route itself refuses signed-out requests
+  for (const [field, max, what] of fields) {
+    const v = req.body[field]; if (!v || typeof v !== 'string') continue
+    if (v.startsWith('data:video/')) { if (!ImageCheck.VIDEO_UPLOADS) return fail(res, 400, 'Video uploads are off for now, because videos can\u2019t yet be checked for safety. Photos work.'); continue }
+    if (limited(req, 'upload:' + me.id, 60, 3600e3)) return fail(res, 429, 'That\u2019s a lot of uploads in an hour. Try again later.')
+    const r = await ImageCheck.clean(v, max, what)
+    if (r.error) { if (r.code === 'nudity') uploadRefused(me, what, r.nsfw); return fail(res, r.code === 'unavailable' ? 503 : 400, r.error) }
+    req.body[field] = r.dataUrl
+    if (r.review) res.on('finish', () => { if (res.statusCode < 300) uploadReview(me, key, req.params?.id || req.path.split('/')[3], what, r.nsfw) })
+  }
+  next()
+})
+// unsure: stored, and a moderator is asked to look. Refused: never stored; 3 in a day -> a moderator looks at the account.
+function uploadReview(me, key, roomId, what, nsfw) {
+  const [type, id] = key === '/api/posts' ? ['post', one('SELECT id FROM posts WHERE author=? ORDER BY rowid DESC LIMIT 1', me.id)?.id] : key === '/api/rooms' ? ['room', roomId || one('SELECT id FROM rooms WHERE host=? ORDER BY created_at DESC LIMIT 1', me.id)?.id] : ['person', me.id]
+  if (!id) return
+  run('INSERT INTO reports(reporter,target_type,target_id,reason,details,created_at,snapshot,severity,evidence) VALUES(NULL,?,?,?,?,?,?,?,?)', type, id, 'sexual', `Automatic: the image check wasn\u2019t sure about a new ${what} (score ${nsfw.toFixed(2)}). It is visible; please look.`, now(), JSON.stringify(snapshotOf(type, id)), 2, '{}')
+  modlog('system', 'image held for review', type + ':' + id, what + ' ' + nsfw.toFixed(2))
+}
+function uploadRefused(me, what, nsfw) {
+  run('INSERT INTO video_flags(user_id, dir, created_at) VALUES(?,?,?)', me.id, 'upload', now())
+  modlog('system', 'upload refused', 'person:' + me.id, what + ' ' + nsfw.toFixed(2) + ' (image not stored)')
+  const n = one("SELECT COUNT(*) n FROM video_flags WHERE user_id=? AND dir='upload' AND created_at>?", me.id, now() - 864e5).n
+  if (n >= 3 && !one("SELECT 1 x FROM reports WHERE target_type='person' AND target_id=? AND reporter IS NULL AND status='open' AND details LIKE 'Automatic: % uploads refused%'", me.id))
+    run('INSERT INTO reports(reporter,target_type,target_id,reason,details,created_at,snapshot,severity,evidence) VALUES(NULL,?,?,?,?,?,?,?,?)', 'person', me.id, 'sexual', `Automatic: ${n} uploads refused by the image check in a day for possible nudity. The images were not stored.`, now(), JSON.stringify(snapshotOf('person', me.id)), 3, '{}')
+}
+
 app.patch('/api/me/appearance', auth((req, res, me) => {
   const b = req.body || {}
   let avatar = me.avatar, banner = me.banner, style = J(me.banner_style, {}) || {}, acc = me.profile_accent
@@ -637,6 +697,7 @@ app.delete('/api/me', auth((req, res, me) => {
 }))
 
 app.post('/api/follow', auth((req, res, me) => {
+  if (limited(req, 'follow:' + me.id, 120, 3600e3)) return fail(res, 429, 'You\u2019ve followed a lot of people in the last hour. Try again later.')
   const id = lc(clip(req.body.id, 24)); if (id === me.id || !canReach(me, id) || blockedSet(me.id).has(id)) return fail(res, 400, 'Cannot follow that account.')
   if (req.body.on) { const r = run('INSERT OR IGNORE INTO follows VALUES(?,?)', me.id, id); if (r.changes) { notify(id, 'follow', me.name + ' followed you', '', me.id); learnAbout(me.id, id, 1.5, 0.4, null, 'follow') } }
   else if (run('DELETE FROM follows WHERE follower=? AND followee=?', me.id, id).changes) learnAbout(me.id, id, -1, 0, null, 'follow')
@@ -653,11 +714,192 @@ app.post('/api/blocks', auth((req, res, me) => {
   broadcastPresence(); changed([me.id, id]); res.json({ ok: true })
 }))
 app.post('/api/reports', auth((req, res, me) => {
+  if (limited(req, 'report:' + me.id, 20, 3600e3)) return fail(res, 429, 'You\u2019ve sent a lot of reports in the last hour. A moderator will look at them.')
   const type = clip(req.body.type, 40), reason = clip(req.body.reason, 80); if (!type || !reason) return fail(res, 400, 'Choose what you are reporting and why.')
-  const tid = clip(req.body.id, 80)
-  if (type === 'person' || type === 'user') learnAbout(me.id, lc(tid), -4, -0.3, null, 'report')
-  run('INSERT INTO reports(reporter,target_type,target_id,reason,details,created_at,snapshot) VALUES(?,?,?,?,?,?,?)', me.id, type, tid, reason, clip(req.body.details, 1500), now(), JSON.stringify(snapshotOf(type, tid)))
+  const tid = clip(req.body.id, 80), person = type === 'person' || type === 'user', sev = Safety.severityOf(reason)
+  if (person) learnAbout(me.id, lc(tid), -4, -0.3, null, 'report')
+  // evidence: the reporter's OWN view (last frame of the other person's video + recent call chat). Never public, admins only.
+  const ev = {}, f = String(req.body.frame || '')
+  if (person && /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(f) && f.length < 700e3) { const file = 'ev-' + rid(12) + '.jpg'; fs.writeFileSync(path.join(DATA_DIR, 'evidence', file), Buffer.from(f.split(',')[1], 'base64')); ev.frame = file }
+  if (Array.isArray(req.body.chat)) ev.chat = req.body.chat.slice(-20).map(x => [clip(x && x[0], 40), clip(x && x[1], 500)])
+  if (req.body.inCall) ev.inCall = true
+  const r = run('INSERT INTO reports(reporter,target_type,target_id,reason,details,created_at,snapshot,severity,evidence) VALUES(?,?,?,?,?,?,?,?,?)', me.id, type, tid, reason, clip(req.body.details, 1500), now(), JSON.stringify(snapshotOf(type, tid)), sev, JSON.stringify(ev))
+  if (person && one('SELECT 1 x FROM users WHERE id=?', lc(tid))) {
+    // instant safety: reporting someone blocks them for you and ends any call with them; you're never matched again
+    const id = lc(tid)
+    if (id !== me.id) { run('INSERT OR IGNORE INTO blocks VALUES(?,?)', me.id, id); run('DELETE FROM follows WHERE (follower=? AND followee=?) OR (follower=? AND followee=?)', me.id, id, id, me.id)
+      for (const cid of byUser.get(me.id) || []) { const c = conns.get(cid); if (c?.partner && conns.get(c.partner)?.user.id === id) hangup(c, 'blocked') } }
+    // several different people reporting the same person within a day: a break from random video until a moderator looks (never an automatic ban)
+    const distinct = one("SELECT COUNT(DISTINCT reporter) n FROM reports WHERE target_type IN ('person','user') AND target_id=? AND status='open' AND created_at>?", tid, now() - 86400e3).n
+    if (distinct >= 3 || sev >= 4) coolDown(id, 86400e3, 'system', distinct >= 3 ? distinct + ' people reported this account today' : 'child-safety report')
+    broadcastPresence(); changed([me.id, id])
+  }
+  res.json({ ok: true, id: Number(r.lastInsertRowid), blocked: person })
+}))
+function coolDown(uid, ms, by, why) {
+  const u = one('SELECT cooldown_until FROM users WHERE id=?', uid); if (!u) return
+  const until = Math.max(u.cooldown_until || 0, now() + ms); run('UPDATE users SET cooldown_until=? WHERE id=?', until, uid)
+  for (const cid of byUser.get(uid) || []) { const c = conns.get(cid); if (c && randomQ.delete(c.id)) send(c, { type: 'random-denied', reason: 'cooldown' }); if (c?.random && c.partner) hangup(c, 'leave') }
+  modlog(by, 'cooldown', uid, why + ' (until ' + new Date(until).toISOString() + ')')
+}
+// ---------- v20: public config, call relay, email, password reset ----------
+app.get('/api/config', (req, res) => res.json({ turnstileSiteKey: Safety.CONFIG.turnstileSite, adultsOnly: Safety.CONFIG.adultsOnly, requireEmail: Safety.CONFIG.requireEmail, operator: Safety.CONFIG.operator, videoUploads: ImageCheck.VIDEO_UPLOADS, reasons: Object.entries(Safety.REASONS).map(([k, v]) => ({ k, label: v.label })) }))
+app.get('/api/ice', auth(async (req, res, me) => { res.setHeader('Cache-Control', 'no-store'); res.json(await Safety.iceServers()) }))
+async function sendVerify(uid, email) {
+  const t = crypto.randomBytes(24).toString('base64url')
+  run("DELETE FROM tokens WHERE user_id=? AND kind='verify'", uid)
+  run('INSERT INTO tokens(hash,user_id,kind,email,expires_at) VALUES(?,?,?,?,?)', Safety.tokenHash(t), uid, 'verify', email, now() + 24 * 3600e3)
+  const link = (Safety.CONFIG.baseUrl || '') + '/api/verify?t=' + t
+  await Safety.sendMail(email, 'Confirm your email for hellosame', `Hi! Tap this link to confirm your email for hellosame:\n\n${link}\n\nIt works for 24 hours. If you didn't sign up, ignore this email.`)
+  return link
+}
+app.post('/api/me/email', auth(async (req, res, me) => {
+  if (limited(req, 'email:' + me.id, 5, 3600e3)) return fail(res, 429, 'Too many emails in the last hour. Try again later.')
+  const email = String(req.body.email || me.email || '').trim().toLowerCase(); if (!Safety.validEmail(email)) return fail(res, 400, 'That email address doesn\u2019t look right.')
+  if (one('SELECT 1 x FROM users WHERE email=? AND email_verified=1 AND id<>?', email, me.id)) return fail(res, 409, 'That email is already used by another account.')
+  if (email !== me.email) run('UPDATE users SET email=?, email_verified=0 WHERE id=?', email, me.id)
+  try { await sendVerify(me.id, email) } catch (e) { return fail(res, 502, e.message) }
+  changed([me.id]); res.json({ ok: true })
+}))
+app.get('/api/verify', (req, res) => {
+  const t = one("SELECT * FROM tokens WHERE hash=? AND kind='verify'", Safety.tokenHash(String(req.query.t || '')))
+  if (!t || t.expires_at < now()) return res.redirect('/?verified=expired')
+  run("DELETE FROM tokens WHERE user_id=? AND kind='verify'", t.user_id)
+  if (one('SELECT 1 x FROM users WHERE email=? AND email_verified=1 AND id<>?', t.email, t.user_id)) return res.redirect('/?verified=taken')
+  run('UPDATE users SET email=?, email_verified=1 WHERE id=?', t.email, t.user_id); changed([t.user_id]); res.redirect('/?verified=1')
+})
+app.post('/api/password/forgot', botCheck, async (req, res) => {
+  if (limited(req, 'forgot', 10, 3600e3)) return fail(res, 429, 'Too many attempts. Try again later.')
+  const k = String(req.body.who || '').trim().toLowerCase()
+  const u = one('SELECT id, email FROM users WHERE (email=? OR id=?) AND email_verified=1 AND banned=0', k, k)
+  if (u) {
+    const t = crypto.randomBytes(24).toString('base64url'); run("DELETE FROM tokens WHERE user_id=? AND kind='reset'", u.id)
+    run('INSERT INTO tokens(hash,user_id,kind,email,expires_at) VALUES(?,?,?,?,?)', Safety.tokenHash(t), u.id, 'reset', u.email, now() + 3600e3)
+    try { await Safety.sendMail(u.email, 'Reset your hellosame password', `Someone asked to reset the password for @${u.id}. If it was you, open this link (it works for 1 hour):\n\n${Safety.CONFIG.baseUrl || ''}/?reset=${t}\n\nIf it wasn't you, ignore this email: your password hasn't changed.`) } catch (e) { console.error('reset mail', e.message) }
+  }
+  res.json({ ok: true }) // same answer either way: nobody can use this to find out who has an account
+})
+app.post('/api/password/reset', (req, res) => {
+  if (limited(req, 'reset', 20, 3600e3)) return fail(res, 429, 'Too many attempts. Try again later.')
+  const t = one("SELECT * FROM tokens WHERE hash=? AND kind='reset'", Safety.tokenHash(String(req.body.token || '')))
+  if (!t || t.expires_at < now()) return fail(res, 400, 'This reset link has expired. Ask for a new one.')
+  const pw = String(req.body.password || ''); if (pw.length < 8 || pw.length > 72) return fail(res, 400, 'Password must be 8-72 characters.')
+  const salt = crypto.randomBytes(16).toString('hex'); run('UPDATE users SET salt=?, hash=? WHERE id=?', salt, hashPw(pw, salt), t.user_id)
+  run("DELETE FROM tokens WHERE user_id=? AND kind='reset'", t.user_id); run('DELETE FROM sessions WHERE user_id=?', t.user_id) // signed out everywhere
   res.json({ ok: true })
+})
+// ---------- v20: retention (what the Privacy page promises). Runs at start and every 6 hours. ----------
+// evidence stills + call chat: 90 days after the report is closed (appeal window); child-safety reports: 1 year (possible police request).
+// camera flags: 30 days. network hashes: 1 year after last seen. IP bans: 30 days (device bans stay). audit log: 2 years. expired links: removed.
+const RETAIN = { evidence: 90 * 864e5, evidenceSevere: 365 * 864e5, flags: 30 * 864e5, net: 365 * 864e5, ipBan: 30 * 864e5, log: 730 * 864e5 }
+function purgeOld(at = now()) {
+  const out = { evidence: 0, flags: 0, net: 0, bans: 0, log: 0, tokens: 0 }, evDir = path.join(DATA_DIR, 'evidence')
+  for (const r of q("SELECT id, severity, evidence, resolved_at FROM reports WHERE evidence NOT IN ('', '{}') AND status IN ('resolved','dismissed') AND resolved_at IS NOT NULL")) {
+    if (at - r.resolved_at < ((r.severity || 1) >= 4 ? RETAIN.evidenceSevere : RETAIN.evidence)) continue
+    const e = J(r.evidence, {}) || {}; if (e.frame && /^ev-[A-Za-z0-9_-]+\.jpg$/.test(e.frame)) fs.rmSync(path.join(evDir, e.frame), { force: true })
+    run("UPDATE reports SET evidence='{}' WHERE id=?", r.id); out.evidence++
+  }
+  const kept = new Set(q("SELECT evidence FROM reports WHERE evidence NOT IN ('', '{}')").map(r => (J(r.evidence, {}) || {}).frame).filter(Boolean))
+  for (const f of fs.existsSync(evDir) ? fs.readdirSync(evDir) : []) if (!kept.has(f) && at - fs.statSync(path.join(evDir, f)).mtimeMs > 864e5) { fs.rmSync(path.join(evDir, f), { force: true }); out.evidence++ } // orphans (report never saved / account deleted)
+  out.flags = run('DELETE FROM video_flags WHERE created_at<?', at - RETAIN.flags).changes
+  out.net = run('DELETE FROM user_net WHERE last_seen<?', at - RETAIN.net).changes
+  out.bans = run("DELETE FROM net_bans WHERE kind='ip' AND created_at<?", at - RETAIN.ipBan).changes
+  out.log = run('DELETE FROM mod_log WHERE created_at<?', at - RETAIN.log).changes
+  out.tokens = run('DELETE FROM tokens WHERE expires_at<?', at).changes
+  return out
+}
+setTimeout(() => { try { purgeOld() } catch (e) { console.error('purge', e) } }, 5000).unref()
+setInterval(() => { try { purgeOld() } catch (e) { console.error('purge', e) } }, 6 * 3600e3).unref()
+if (Safety.CONFIG.mailDev) app.post('/api/dev/purge', (req, res) => res.json(purgeOld(Number(req.body.at) || now()))) // development only: run retention as if it were a later date (tests)
+if (Safety.CONFIG.mailDev) app.get('/api/dev/mail', (req, res) => res.json(Safety.outbox.slice(-10))) // development only: read the emails that would have been sent
+// ---------- v20: camera safety flags (a flag from the person's own device, never a picture) ----------
+app.post('/api/safety/flag', auth((req, res, me) => {
+  if (limited(req, 'flag:' + me.id, 60, 600e3)) return res.json({ ok: true })
+  const dir = req.body.dir === 'in' ? 'in' : 'out'
+  if (dir === 'out') {
+    run('INSERT INTO video_flags(user_id,dir,created_at) VALUES(?,?,?)', me.id, 'out', now())
+    const n = one("SELECT COUNT(*) n FROM video_flags WHERE user_id=? AND dir='out' AND created_at>?", me.id, now() - Safety.FLAG_WINDOW).n
+    if (n >= Safety.FLAG_LIMIT) {
+      coolDown(me.id, 86400e3, 'system', 'camera paused ' + n + ' times in 10 minutes')
+      if (!one("SELECT 1 x FROM reports WHERE target_type='person' AND target_id=? AND reporter IS NULL AND status='open'", me.id))
+        run('INSERT INTO reports(reporter,target_type,target_id,reason,details,created_at,snapshot,severity,evidence) VALUES(NULL,?,?,?,?,?,?,?,?)', 'person', me.id, 'sexual', 'Automatic: their own device paused their camera ' + n + ' times in 10 minutes for possible nudity. No images were sent.', now(), JSON.stringify(snapshotOf('person', me.id)), 3, '{}')
+      notify(me.id, 'moderation', 'You\u2019re taking a 24-hour break from random video', 'Your camera was paused several times for possible nudity. A moderator will check. If it was a mistake, it will be cleared.', '')
+      changed([me.id]); return res.json({ ok: true, cooldown: true })
+    }
+    return res.json({ ok: true })
+  }
+  // what someone SAW: only counts when several different people see it from the same person
+  const other = lc(clip(req.body.partner, 24)); if (!other || other === me.id) return res.json({ ok: true })
+  run('INSERT INTO video_flags(user_id,dir,created_at) VALUES(?,?,?)', other, 'in:' + me.id, now())
+  const viewers = one("SELECT COUNT(DISTINCT dir) n FROM video_flags WHERE user_id=? AND dir LIKE 'in:%' AND created_at>?", other, now() - 86400e3).n
+  if (viewers >= 2) coolDown(other, 86400e3, 'system', viewers + ' people\u2019s devices blurred this person\u2019s video today')
+  res.json({ ok: true })
+}))
+// ---------- v20: strikes, appeals, evidence, audit log ----------
+function strike(uid, reason, note, severe, by, reportId) {
+  const n = activeStrikes(uid) + 1, step = Safety.ladder(n, severe)
+  const r = run('INSERT INTO strikes(user_id,reason,note,severe,action,report_id,by,created_at) VALUES(?,?,?,?,?,?,?,?)', uid, reason, clip(note, 500), severe ? 1 : 0, step.action, reportId || null, by, now())
+  if (step.cooldownMs) coolDown(uid, step.cooldownMs, by, 'strike ' + n)
+  if (step.action === 'ban') banUser(uid, by)
+  else notify(uid, 'moderation', step.label + ': ' + (Safety.REASONS[reason]?.label || reason), (note ? note + ' ' : '') + 'You can appeal this from Settings > Account.', '')
+  modlog(by, 'strike', uid, step.label + ' / ' + reason + (note ? ' / ' + note : '')); changed([uid])
+  return { id: Number(r.lastInsertRowid), ...step, n }
+}
+function banUser(uid, by) {
+  run('UPDATE users SET banned=1 WHERE id=?', uid); run('DELETE FROM sessions WHERE user_id=?', uid)
+  for (const n of q('SELECT kind, hash FROM user_net WHERE user_id=?', uid)) run('INSERT OR IGNORE INTO net_bans(kind,hash,user_id,created_at) VALUES(?,?,?,?)', n.kind, n.hash, uid, now())
+  for (const r of q('SELECT id FROM rooms WHERE host=?', uid)) closeRoom(r.id)
+  for (const cid of [...(byUser.get(uid) || [])]) conns.get(cid)?.ws.close()
+  closeReports('person', uid, 'account banned', by); for (const p of q('SELECT id FROM posts WHERE author=?', uid)) closeReports('post', p.id, 'author banned', by)
+  modlog(by, 'ban', uid); broadcastPresence(); changed(allUsers())
+}
+app.post('/api/admin/users/:id/strike', auth((req, res, me) => {
+  if (!isAdmin(me)) return fail(res, 403, 'Not allowed.')
+  const u = one('SELECT id FROM users WHERE id=?', lc(req.params.id)); if (!u) return fail(res, 404, 'Account not found.')
+  if (ADMINS.includes(u.id)) return fail(res, 400, 'Admins cannot be given strikes here.')
+  const reason = Safety.REASONS[req.body.reason] ? req.body.reason : 'other'
+  const out = strike(u.id, reason, clip(req.body.note, 500), !!req.body.severe, me.id, Number(req.body.reportId) || null)
+  if (req.body.reportId) run("UPDATE reports SET status='resolved', action=?, resolved_by=?, resolved_at=? WHERE id=?", out.label, me.id, now(), Number(req.body.reportId))
+  res.json({ ok: true, ...out })
+}))
+app.post('/api/admin/users/:id/cooldown', auth((req, res, me) => {
+  if (!isAdmin(me)) return fail(res, 403, 'Not allowed.')
+  const u = one('SELECT id FROM users WHERE id=?', lc(req.params.id)); if (!u) return fail(res, 404, 'Account not found.')
+  if (req.body.clear) { run('UPDATE users SET cooldown_until=0 WHERE id=?', u.id); modlog(me.id, 'cooldown cleared', u.id); changed([u.id]); return res.json({ ok: true }) }
+  coolDown(u.id, Math.min(30, Math.max(1, Number(req.body.days) || 1)) * 86400e3, me.id, clip(req.body.note, 200) || 'moderator'); changed([u.id]); res.json({ ok: true })
+}))
+app.get('/api/admin/users/:id/history', auth((req, res, me) => {
+  if (!isAdmin(me)) return fail(res, 403, 'Not allowed.')
+  const id = lc(req.params.id), u = one('SELECT id, name, created_at, email_verified, cooldown_until, banned FROM users WHERE id=?', id); if (!u) return fail(res, 404, 'Account not found.')
+  res.json({ user: { ...u, created: rel(u.created_at), cooldownUntil: u.cooldown_until }, strikes: q('SELECT * FROM strikes WHERE user_id=? ORDER BY id DESC', id),
+    reportsAgainst: q("SELECT id, reason, status, action, created_at FROM reports WHERE target_type IN ('person','user') AND target_id=? ORDER BY id DESC LIMIT 50", id),
+    flags: one("SELECT SUM(dir='out') own, SUM(dir LIKE 'in:%') seen FROM video_flags WHERE user_id=? AND created_at>?", id, now() - 30 * 86400e3),
+    // accounts on the same device or network (ban evasion check). Hashes only, never addresses.
+    linked: q("SELECT DISTINCT n2.user_id id, n2.kind FROM user_net n1 JOIN user_net n2 ON n1.kind=n2.kind AND n1.hash=n2.hash AND n2.user_id<>n1.user_id WHERE n1.user_id=? LIMIT 20", id),
+    log: q('SELECT * FROM mod_log WHERE target=? ORDER BY id DESC LIMIT 50', id) })
+}))
+app.get('/api/admin/evidence/:file', auth((req, res, me) => {
+  if (!isAdmin(me)) return fail(res, 403, 'Not allowed.')
+  const f = String(req.params.file); if (!/^ev-[A-Za-z0-9_-]+\.jpg$/.test(f)) return fail(res, 404, 'Not found.')
+  modlog(me.id, 'viewed evidence', f); res.setHeader('Cache-Control', 'no-store'); res.sendFile(path.join(DATA_DIR, 'evidence', f), e => { if (e && !res.headersSent) fail(res, 404, 'Not found.') })
+}))
+app.get('/api/admin/log', auth((req, res, me) => { if (!isAdmin(me)) return fail(res, 403, 'Not allowed.'); res.json({ log: q('SELECT * FROM mod_log ORDER BY id DESC LIMIT 200') }) }))
+app.post('/api/appeals', auth((req, res, me) => {
+  if (limited(req, 'appeal:' + me.id, 5, 86400e3)) return fail(res, 429, 'You\u2019ve sent several appeals today. A moderator will reply.')
+  const s = one('SELECT * FROM strikes WHERE id=? AND user_id=? AND removed=0', Number(req.body.strikeId), me.id); if (!s) return fail(res, 404, 'Nothing to appeal.')
+  if (one("SELECT 1 x FROM appeals WHERE strike_id=? AND status='open'", s.id)) return fail(res, 409, 'You already appealed this. A moderator will reply.')
+  const text = clip(req.body.text, 1500); if (!text) return fail(res, 400, 'Say why you think this was a mistake.')
+  run('INSERT INTO appeals(user_id,strike_id,text,created_at) VALUES(?,?,?,?)', me.id, s.id, text, now()); res.json({ ok: true })
+}))
+app.get('/api/admin/appeals', auth((req, res, me) => { if (!isAdmin(me)) return fail(res, 403, 'Not allowed.'); res.json({ appeals: q("SELECT a.*, s.reason, s.action, s.note FROM appeals a LEFT JOIN strikes s ON s.id=a.strike_id WHERE a.status='open' ORDER BY a.id") }) }))
+app.post('/api/admin/appeals/:id', auth((req, res, me) => {
+  if (!isAdmin(me)) return fail(res, 403, 'Not allowed.')
+  const a = one("SELECT * FROM appeals WHERE id=? AND status='open'", Number(req.params.id)); if (!a) return fail(res, 404, 'Appeal not found.')
+  const upheld = !req.body.accept, answer = clip(req.body.answer, 1000)
+  run('UPDATE appeals SET status=?, answer=?, resolved_at=? WHERE id=?', upheld ? 'upheld' : 'accepted', answer, now(), a.id)
+  if (!upheld) { run('UPDATE strikes SET removed=1 WHERE id=?', a.strike_id); if (!activeStrikes(a.user_id)) run('UPDATE users SET cooldown_until=0 WHERE id=?', a.user_id) }
+  notify(a.user_id, 'moderation', upheld ? 'Your appeal was looked at: the decision stands' : 'Your appeal was accepted: the strike is removed', answer, '')
+  modlog(me.id, upheld ? 'appeal upheld' : 'appeal accepted', a.user_id, answer); changed([a.user_id]); res.json({ ok: true })
 }))
 // CLUE: a snapshot is kept with each report (names, text, the image file name) so a moderator can still see what was reported
 //       after a room closes. Images in snapshots point at files that may since have been deleted (that is fine: removed is removed).
@@ -689,12 +931,14 @@ function reportView(r) {
   const o = owner ? one('SELECT id,name,banned FROM users WHERE id=?', owner) : null
   return { id: r.id, type: r.target_type, targetId: r.target_id, reason: r.reason, details: r.details, time: rel(r.created_at), status: r.status, action: r.action,
     reporter: r.reporter ? { id: r.reporter, name: nameOf(r.reporter) } : null, target, owner: o ? { id: o.id, name: o.name, banned: !!o.banned, ageBand: Age.bandOf(one('SELECT dob FROM users WHERE id=?', o.id)) } : null,
-    sameTarget: one('SELECT COUNT(*) n FROM reports WHERE target_type=? AND target_id=?', r.target_type, r.target_id).n }
+    sameTarget: one('SELECT COUNT(*) n FROM reports WHERE target_type=? AND target_id=?', r.target_type, r.target_id).n,
+    severity: r.severity || 1, reasonLabel: Safety.REASONS[r.reason]?.label || r.reason, evidence: (() => { const e = J(r.evidence, {}) || {}; return { frameUrl: e.frame ? '/api/admin/evidence/' + e.frame : '', chat: e.chat || [], inCall: !!e.inCall } })(),
+    ownerStrikes: owner ? activeStrikes(owner) : 0, automatic: !r.reporter }
 }
 app.get('/api/admin/reports', auth((req, res, me) => {
   if (!isAdmin(me)) return fail(res, 403, 'Not allowed.')
   const status = ['open', 'resolved', 'dismissed'].includes(req.query.status) ? req.query.status : 'open'
-  res.json({ reports: q('SELECT * FROM reports WHERE status=? ORDER BY id DESC LIMIT 200', status).map(reportView),
+  res.json({ reports: q("SELECT * FROM reports WHERE status=? ORDER BY severity DESC, (evidence<>'{}') DESC, id ASC LIMIT 200", status).map(reportView),
     counts: Object.fromEntries(q('SELECT status, COUNT(*) n FROM reports GROUP BY status').map(r => [r.status, r.n])),
     banned: q('SELECT id, name FROM users WHERE banned=1 ORDER BY name') })
 }))
@@ -735,12 +979,8 @@ app.post('/api/admin/users/:id/ban', auth((req, res, me) => {
   if (!isAdmin(me)) return fail(res, 403, 'Not allowed.')
   const u = one('SELECT * FROM users WHERE id=?', lc(req.params.id)); if (!u) return fail(res, 404, 'Account not found.')
   if (u.id === me.id || ADMINS.includes(u.id)) return fail(res, 400, 'Admins cannot be banned here.')
-  if (req.body.on === false) { run('UPDATE users SET banned=0 WHERE id=?', u.id); changed(allUsers()); return res.json({ ok: true }) }
-  run('UPDATE users SET banned=1 WHERE id=?', u.id); run('DELETE FROM sessions WHERE user_id=?', u.id)
-  for (const r of q('SELECT id FROM rooms WHERE host=?', u.id)) closeRoom(r.id)
-  for (const cid of [...(byUser.get(u.id) || [])]) conns.get(cid)?.ws.close()
-  closeReports('person', u.id, 'account banned', me.id); for (const p of q('SELECT id FROM posts WHERE author=?', u.id)) closeReports('post', p.id, 'author banned', me.id)
-  broadcastPresence(); changed(allUsers()); res.json({ ok: true })
+  if (req.body.on === false) { run('UPDATE users SET banned=0 WHERE id=?', u.id); run('DELETE FROM net_bans WHERE user_id=?', u.id); modlog(me.id, 'unban', u.id); changed(allUsers()); return res.json({ ok: true }) }
+  banUser(u.id, me.id); res.json({ ok: true })
 }))
 // moderation: an admin can take down a room's cover (falls back to the theme) or close the room
 app.post('/api/admin/rooms/:id/remove-cover', auth((req, res, me) => {
@@ -780,6 +1020,7 @@ for (const [route, table] of [['like', 'post_likes'], ['save', 'post_saves']]) a
   res.json({ ok: true })
 }))
 app.post('/api/posts/:id/comments', auth((req, res, me) => {
+  if (limited(req, 'comment:' + me.id, 60, 3600e3)) return fail(res, 429, 'You\u2019ve commented a lot in the last hour. Try again later.')
   const p = visiblePost(me, req.params.id); if (!p) return fail(res, 404, 'Post not found.')
   const text = clip(req.body.text, 2000); if (!text) return fail(res, 400, 'Write something first.')
   let parent = null; if (req.body.parentId) { parent = one('SELECT * FROM comments WHERE id=? AND post_id=? AND parent_id IS NULL', String(req.body.parentId), p.id); if (!parent) return fail(res, 400, 'That comment is gone.') }
@@ -833,6 +1074,7 @@ app.post('/api/communities/:id/messages', auth((req, res, me) => {
 }))
 
 app.post('/api/events', auth((req, res, me) => {
+  if (limited(req, 'event:' + me.id, 10, 3600e3)) return fail(res, 429, 'You\u2019ve made a lot of events in the last hour. Try again later.')
   const title = clip(req.body.title, 100), description = clip(req.body.description, 1500); if (!title || !description) return fail(res, 400, 'Name and description are required.')
   const startsAt = Number.isFinite(Date.parse(req.body.startsAt)) ? Date.parse(req.body.startsAt) : null
   const label = clip(req.body.dateLabel, 80) || (startsAt ? new Date(startsAt).toUTCString() : 'Date to be confirmed')
@@ -868,6 +1110,8 @@ app.post('/api/events/:id/messages', auth((req, res, me) => {
 }))
 
 app.post('/api/messages', auth((req, res, me) => {
+  if (gate(res, me, 'message')) return
+  if (limited(req, 'dm:' + me.id, 60, 600e3)) return fail(res, 429, 'You\u2019re sending messages very fast. Take a short break.')
   const to = lc(clip(req.body.to, 24)), text = clip(req.body.text, 2000), other = one('SELECT * FROM users WHERE id=?', to)
   if (!other || to === me.id) return fail(res, 400, 'Pick someone to message.'); if (!text) return fail(res, 400, 'Write a message first.')
   if (blockedSet(me.id).has(to) || !Age.sameBand(me, other)) return fail(res, 403, 'You cannot message this account.')
@@ -898,6 +1142,7 @@ const roomOk = (me, r) => (r.host === me.id || canReach(me, r.host)) && (r.type 
 const cleanTags = v => [...new Set((Array.isArray(v) ? v : String(v || '').split(',')).map(x => clip(x, 30)).filter(Boolean))].slice(0, 6)
 app.post('/api/rooms', auth((req, res, me) => {
   if (limited(req, 'room:' + me.id, 20, 3600e3)) return fail(res, 429, 'You have opened a lot of rooms in the last hour. Try again later.')
+  if (gate(res, me, 'live')) return
   const name = clip(req.body.name, 80); if (!name) return fail(res, 400, 'Give the room a name.')
   if (Age.bandOf(me) === 'unknown') return fail(res, 403, AGE_REQUIRED)
   const type = ['one', 'small', 'large'].includes(req.body.type) ? req.body.type : (Age.canOneToOne(me) ? 'one' : 'small')
@@ -1063,6 +1308,7 @@ wss.on('connection', (ws, req, user) => {
     switch (m.type) {
       case 'available': {
         const u = fresh(); if (!u || !Age.canOneToOne(u)) return send(me, { type: 'not-live', reason: 'age' })
+        if (!trustFor(u).can.live) return send(me, { type: 'not-live', reason: 'verify' })
         if (!settingsOf(u).discoverable) return send(me, { type: 'not-live' })
         if (me.room) return
         me.name = u.name; me.about = u.bio; me.interests = J(u.interests, []); me.created = u.created_at; me.avatar = u.avatar ? '/uploads/' + u.avatar : ''
@@ -1074,6 +1320,7 @@ wss.on('connection', (ws, req, user) => {
         const u = fresh(); if (!u) return
         if (!Age.canOneToOne(u)) return send(me, { type: 'random-denied', reason: Age.bandOf(u) === 'unknown' ? 'age-required' : 'age' })
         if (me.partner || me.room) return send(me, { type: 'random-denied', reason: 'busy' })
+        { const t = trustFor(u); if (!t.can.random) return send(me, { type: 'random-denied', reason: (u.cooldown_until || 0) > now() ? 'cooldown' : 'trust', missing: t.missing }) }
         if (limited({ headers: {}, socket: { remoteAddress: 'u:' + me.user.id } }, 'random', 120, 3600e3)) return send(me, { type: 'random-denied', reason: 'slow' })
         me.name = u.name; me.about = u.bio; me.interests = J(u.interests, []); me.created = u.created_at; me.avatar = u.avatar ? '/uploads/' + u.avatar : ''
         me.topics = cleanInterests(m.topics).slice(0, 6); me.headline = clip(m.headline, 80)
@@ -1118,6 +1365,7 @@ wss.on('connection', (ws, req, user) => {
         const set = roomPeers.get(room.id) || new Set(), isHost = room.host === me.user.id
         const ju = fresh(); if (!ju || !roomOk(ju, room) || [...set].some(pid => !canReach(ju, conns.get(pid).user.id))) return send(me, { type: 'room-denied', roomId: room.id, reason: 'age' })
         if (roomKicked.get(room.id)?.has(me.user.id)) return send(me, { type: 'room-denied', roomId: room.id, reason: 'removed' })
+        if (!trustFor(ju).can.meet) return send(me, { type: 'room-denied', roomId: room.id, reason: 'verify' }) // video with others needs a verified email
         if (room.locked && !isHost) return send(me, { type: 'room-denied', roomId: room.id, reason: 'locked' })
         if (set.size >= room.capacity) return send(me, { type: 'room-full', roomId: room.id })
         const bl = blockedSet(me.user.id); const u = fresh()
@@ -1169,3 +1417,10 @@ setInterval(() => {
 }, 60000).unref()
 
 server.listen(PORT, () => console.log(`hellosame server on :${PORT} (data: ${DATA_DIR})`))
+// graceful stop (systemd sends SIGTERM on restart/deploy): stop taking requests, let in-flight writes finish, close the database
+for (const sig of ['SIGTERM', 'SIGINT']) process.once(sig, () => {
+  console.log('hellosame: stopping (' + sig + ')')
+  for (const c of wss.clients) { try { c.close(1012, 'restarting') } catch {} }
+  server.close(() => { try { db.close() } catch {} process.exit(0) })
+  setTimeout(() => process.exit(0), 5000).unref()
+})

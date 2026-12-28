@@ -51,7 +51,7 @@ const goto = async (r, p) => { w.go(r, p); await wait(60) }
 try {
   ok(await until(() => $('#authWrap')), 'signed-out visitors see the sign-in screen, not the app')
   ok(d.body.classList.contains('booting'), 'app content is hidden until sign-in')
-  click($('[data-k="auth-mode"]')); await wait(50)
+  click($('[data-k="auth-mode"][data-mode="signup"]')); await wait(50)
   const f = $('#authBox'); f.querySelector('[name=handle]').value = 'ana'; f.querySelector('[name=dob]').value = '1995-05-05'; f.querySelector('[name=name]').value = 'Ana'; f.querySelector('[name=password]').value = 'password123'
   submit(f)
   ok(await until(() => !$('#authWrap') && !d.body.classList.contains('booting')), 'sign-up through the form signs you in')

@@ -1,0 +1,29 @@
+# /etc/systemd/system/hellosame.service  (deploy/setup.sh installs it)
+[Unit]
+Description=hellosame
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=hellosame
+Group=hellosame
+WorkingDirectory=/opt/hellosame
+EnvironmentFile=/etc/hellosame/hellosame.env
+ExecStart=/usr/bin/node server/index.js
+Restart=always
+RestartSec=3
+KillSignal=SIGTERM
+TimeoutStopSec=10
+# hardening: the app can only write its own data folder
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/var/lib/hellosame
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LimitNOFILE=65536
+
+[Install]
+WantedBy=multi-user.target

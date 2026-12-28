@@ -13,10 +13,10 @@ for (let i = 0; i < 50; i++) { try { await fetch(BASE + '/api/health'); break } 
 const browser = await chromium.launch({ args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--autoplay-policy=no-user-gesture-required'] })
 const errs = []
 async function person(handle, name, interests) {
-  const ctx = await browser.newContext({ permissions: ['camera', 'microphone'], viewport: { width: 1440, height: 900 } }), page = await ctx.newPage()
+  const ctx = await browser.newContext({ permissions: ['camera', 'microphone'], viewport: { width: 1440, height: 900 }, colorScheme: process.env.SHOTS_SCHEME || 'dark' }), page = await ctx.newPage()
   page.on('pageerror', e => errs.push(handle + ': ' + e.message))
   await page.goto(BASE); await page.waitForSelector('#authBox')
-  await page.click('[data-k="auth-mode"]'); await page.fill('#authBox [name=handle]', handle); await page.fill('#authBox [name=dob]', '1995-05-05'); await page.fill('#authBox [name=name]', name); await page.fill('#authBox [name=password]', 'password123')
+  await page.click('[data-k="auth-mode"][data-mode="signup"]'); await page.fill('#authBox [name=handle]', handle); await page.fill('#authBox [name=dob]', '1995-05-05'); await page.fill('#authBox [name=name]', name); await page.fill('#authBox [name=password]', 'password123')
   await page.click('#authBox button.primary'); await page.waitForSelector('#authWrap', { state: 'detached' }); await wait(300)
   await page.waitForSelector('#hsOnboard')
   if (handle === 'mira') { // walk through the setup for real, with screenshots
@@ -36,7 +36,9 @@ async function person(handle, name, interests) {
 }
 // canvas-drawn abstract test images (no stock photos)
 const art = (page, w, h, a, b) => page.evaluate(([w, h, a, b]) => { const c = document.createElement('canvas'); c.width = w; c.height = h; const x = c.getContext('2d'); const g = x.createLinearGradient(0, 0, w, h); g.addColorStop(0, a); g.addColorStop(1, b); x.fillStyle = g; x.fillRect(0, 0, w, h); for (let i = 0; i < 14; i++) { x.globalAlpha = .18; x.fillStyle = i % 2 ? '#fff' : '#000'; x.beginPath(); x.arc(Math.random() * w, Math.random() * h, 30 + Math.random() * w / 4, 0, 7); x.fill() } return c.toDataURL('image/jpeg', .85) }, [w, h, a, b])
-const shot = async (page, name) => { await wait(500); await page.screenshot({ path: path.join(OUT, name + '.png') }); console.log('shot', name) }
+const AUDIT = process.env.SHOTS_AUDIT ? fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), 'contrast.js'), 'utf8') : ''
+const shot = async (page, name) => { await wait(500); await page.screenshot({ path: path.join(OUT, name + '.png') }); console.log('shot', name)
+  if (AUDIT) { const bad = await page.evaluate(src => { eval(src); return window.hsContrast() }, AUDIT); for (const b of bad) console.log('  LOW', name, JSON.stringify(b)) } }
 try {
   const A = await person('mira', 'Mira Okafor', 'Film photography, Jazz, Cooking')
   const B = await person('theo', 'Theo Lindqvist', 'Jazz, Climbing, Synths')

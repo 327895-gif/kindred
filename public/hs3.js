@@ -136,3 +136,53 @@
   }
   if (K.ready) render()
 })()
+;(function () { // v20: your email, your trust, your warnings (docs/SAFETY_DESIGN.md). Only ever about YOU.
+  'use strict'
+  const $ = s => document.querySelector(s)
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c])
+  const LEVEL = { new: 'New account', verified: 'Verified', trusted: 'Trusted', banned: 'Suspended' }
+  const ACTION = { warning: 'Warning', cooldown: 'Break from random video', ban: 'Suspended' }
+  function panel() {
+    if (route !== 'settings-account' || $('#hsTrust')) return
+    const p = state.profile || {}, t = p.trust || {}, host = document.querySelector('#view .setting-block'); if (!host) return
+    const strikes = p.strikes || []
+    host.insertAdjacentHTML('beforebegin', `<div class="setting-block hs-trust" id="hsTrust"><h3>Email and safety</h3>
+      <form data-hs3form="email" class="hs-email-row"><label for="hsEmail">Email <span class="hs-fine">(never shown to anyone)</span></label>
+        <div><input id="hsEmail" class="setting-field" type="email" maxlength="254" value="${esc(p.email || '')}" placeholder="you@example.com" autocomplete="email">
+        <button class="button">${p.email && !p.emailVerified ? 'Resend link' : p.email ? 'Change' : 'Add email'}</button></div>
+        <small class="hs-fine">${p.email ? (p.emailVerified ? '\u2713 Verified' : 'Not verified yet: check your inbox for the link.') : 'Needed to reset your password' + (t.gates ? ', send messages and meet people.' : '.')}</small></form>
+      <div class="hs-trust-level"><b>${esc(LEVEL[t.level] || 'Account')}</b>${t.missing && t.missing.length ? `<span>Random video with strangers opens once you: ${t.missing.map(esc).join(' \u00b7 ')}.</span>` : t.can && t.can.random ? '<span>Everything is open to you, including random video.</span>' : ''}</div>
+      ${strikes.length ? `<div class="hs-strikes"><b>Warnings on your account</b>${strikes.map(s => `<div class="hs-strike"><span>${esc(ACTION[s.action] || s.action)}: ${esc(s.reason)} <small>${esc(new Date(s.t).toLocaleDateString())}</small></span><button class="button small" data-hs3="appeal" data-id="${s.id}">Appeal</button></div>`).join('')}<small class="hs-fine">Warnings stop counting after 90 days.</small></div>` : ''}
+    </div>`)
+  }
+  const _r = window.render
+  window.render = function () { _r.apply(this, arguments); try { panel() } catch (e) { console.error('trust panel', e) } }
+  document.addEventListener('submit', async e => {
+    if (e.target.dataset.hs3form !== 'email') return
+    e.preventDefault()
+    try { await K.api('POST', '/api/me/email', { email: $('#hsEmail').value.trim() }); toast('Check your inbox for the link.'); await K.refresh() } catch (err) { toast(err.message || 'Could not send the email.') }
+  }, true)
+  document.addEventListener('click', async e => {
+    const b = e.target.closest('[data-hs3="appeal"]'); if (!b) return
+    const text = prompt('Tell a moderator why you think this was a mistake:'); if (!text) return
+    try { await K.api('POST', '/api/appeals', { strikeId: Number(b.dataset.id), text }); toast('Appeal sent. A moderator will reply in your notifications.') } catch (err) { toast(err.message || 'Could not send the appeal.') }
+  })
+})()
+;(function () { // v20: light / dark / system (public/theme.js). Settings > Appearance.
+  const draw = () => {
+    if (route !== 'settings-appearance' || document.getElementById('hsTheme') || !window.hsTheme) return
+    const host = document.querySelector('#view .setting-block'); if (!host) return
+    const cur = hsTheme.get(), opt = (v, t, d) => `<button class="hs-theme-opt ${cur === v ? 'on' : ''}" data-hstheme="${v}" aria-pressed="${cur === v}"><span class="hs-theme-sw ${v}"></span><b>${t}</b><small>${d}</small></button>`
+    host.insertAdjacentHTML('beforebegin', `<div class="setting-block" id="hsTheme"><h3>Light or dark</h3><p>Video calls and rooms always stay dark, so faces stand out.</p>
+      <div class="hs-theme-row">${opt('system', 'Match my device', 'Changes with your phone or computer')}${opt('light', 'Light', 'Warm paper')}${opt('dark', 'Dark', 'Easy at night')}</div></div>`)
+  }
+  const _r = window.render
+  window.render = function () { _r.apply(this, arguments); try { draw() } catch (e) { console.error('theme panel', e) } }
+  document.addEventListener('click', e => { const b = e.target.closest('[data-hstheme]'); if (!b) return; hsTheme.set(b.dataset.hstheme); document.getElementById('hsTheme')?.remove(); draw() })
+})()
+;(function () { // v20: when video uploads are off (production, until videos can be checked), file pickers only offer photos
+  let videos = true
+  fetch('/api/config').then(r => r.json()).then(c => { videos = c.videoUploads !== false; fix() }).catch(() => {})
+  const fix = () => { if (videos) return; for (const i of document.querySelectorAll('input[type=file][accept*="video"]')) { i.accept = i.accept.split(',').filter(a => !/video/.test(a)).join(','); i.title = 'Photos only for now: videos can\u2019t be checked for safety yet' } }
+  new MutationObserver(fix).observe(document.documentElement, { childList: true, subtree: true })
+})()

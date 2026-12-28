@@ -298,6 +298,7 @@ try {
   const kev = (await RU.kbb.api('POST', '/api/events', { title: 'Jazz night', description: 'Records and talk', mode: 'in-person', country: 'GB', city: 'Leeds', venue: 'Pub' })).j
   const far = (await RU.kbb.api('POST', '/api/events', { title: 'Jazz night', description: 'Records and talk', mode: 'in-person', country: 'FR', city: 'Paris', venue: 'Bar' })).j
   const evAll = (await RU.kaa.api('GET', '/api/bootstrap')).j.recs.events, evR = evAll[kev.id] // both from ONE ranking (meaning may finish reading new events between two requests)
+  if (process.env.DBG) console.log('DBG ev', JSON.stringify(evR), JSON.stringify(evAll[far.id]))
   ok(evR.why.includes('In Leeds') && evR.why.some(w => /About jazz/.test(w)) && evR.s > evAll[far.id].s + 1, 'events in your town about your interests beat the same event abroad')
   // reset
   await RU.kaa.api('DELETE', '/api/me/recs')

@@ -16,7 +16,7 @@ async function person(handle, name, photo, dob = '1995-05-05') {
   const ctx = await browser.newContext({ permissions: ['camera', 'microphone'] }), page = await ctx.newPage()
   const errs = []; page.on('pageerror', e => errs.push(e.message))
   await page.goto(BASE); await page.waitForSelector('#authBox')
-  await page.click('[data-k="auth-mode"]'); await page.fill('#authBox [name=handle]', handle); await page.fill('#authBox [name=dob]', dob); await page.fill('#authBox [name=name]', name); await page.fill('#authBox [name=password]', 'password123')
+  await page.click('[data-k="auth-mode"][data-mode="signup"]'); await page.fill('#authBox [name=handle]', handle); await page.fill('#authBox [name=dob]', dob); await page.fill('#authBox [name=name]', name); await page.fill('#authBox [name=password]', 'password123')
   await page.click('#authBox button.primary'); await page.waitForSelector('#authWrap', { state: 'detached' })
   // new accounts go through the 3-step setup
   await page.waitForSelector('#hsOnboard'); await page.fill('#obBio', 'I play records too loud and talk about them too much.'); await page.fill('#obAdd', 'Music'); await page.press('#obAdd', 'Enter'); await page.click('[data-hs2="ob-next"]')

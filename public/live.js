@@ -1,12 +1,16 @@
 // hellosame live layer: presence, Go Live studio, live dock + request queue, 1:1 call v2, rooms (lobby + in-room). Loaded after kindred.js.
-// CLUE: one WebSocket (/ws, session cookie). The server relays handshakes only; video is peer-to-peer (Google STUN, no TURN yet).
+// CLUE: one WebSocket (/ws, session cookie). The server relays handshakes only; video is peer-to-peer, through Cloudflare TURN when
+//       direct fails (short-lived credentials from /api/ice). public/guard.js checks both videos ON THIS DEVICE (docs/SAFETY_DESIGN.md).
 // CLUE: MIRRORING is CSS only (video.self + body.hs-mirror -> scaleX(-1)) on YOUR OWN previews. The transmitted stream is never flipped.
 // CLUE: Home calls window.liveGrid(); hs.js reads window.HSLive.state(). Overlays (#hsStudio, #hsDock, #hsLobby, #liveOverlay) live
 //       outside #view so render() never destroys them.
-// TODO(launch): TURN server; SFU for rooms past ~6-8 people (mesh).
+// TODO(launch): SFU for rooms past ~6-8 people (mesh).
 (function () {
   'use strict'
-  const ICE = { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] }
+  let ICE = { iceServers: [{ urls: 'stun:stun.cloudflare.com:3478' }] }
+  // relay credentials (Cloudflare TURN) are short-lived: fetched on load and refreshed every 2 hours
+  const refreshIce = () => (window.K && K.api ? K.api('GET', '/api/ice') : fetch('/api/ice').then(r => r.json())).then(j => { if (j && Array.isArray(j.iceServers) && j.iceServers.length) ICE = { iceServers: j.iceServers } }).catch(() => {})
+  setTimeout(refreshIce, 1500); setInterval(refreshIce, 2 * 3600e3)
   const PREF = 'hs-mirror' // UI preference only (not content)
   const S = {
     ws: null, wsOpen: false, want: false, retry: null,
@@ -57,7 +61,8 @@
     }
     S.ws.onmessage = ev => { let m; try { m = JSON.parse(ev.data) } catch { return } onMsg(m) }
   }
-  const RANDOM_DENIED = { age: 'Random video chat is for adults only.', 'age-required': 'Add your date of birth first.', busy: 'Leave your current conversation first.', slow: 'You have started a lot of chats in the last hour. Take a break and come back later.' }
+  const RANDOM_DENIED = { age: 'Random video chat is for adults only.', 'age-required': 'Add your date of birth first.', busy: 'Leave your current conversation first.', slow: 'You have started a lot of chats in the last hour. Take a break and come back later.',
+    trust: 'Random video opens once you\u2019re set up:', cooldown: 'You\u2019re on a break from random video.' }
   const UNAVAILABLE = { busy: 'They have a full queue or are busy right now. Try again in a moment.', gone: 'They are no longer live.', shared: 'They are only taking requests from people with shared interests.', following: 'They are only taking requests from people they follow.' }
   function onMsg(m) {
     switch (m.type) {
@@ -65,7 +70,7 @@
       case 'changed': window.K && K.refresh(); break
       case 'rooms': for (const r of openRooms) r.occupancy = m.occupancy[r.id] || 0; if (!S.room) rerender(); break
       case 'live-ok': if (S.afterLive) { const id = S.afterLive; S.afterLive = null; sendRequest(id) } break
-      case 'not-live': S.live = false; S.afterLive = null; toast('You are not live. Check "Show me in people discovery" in Settings.'); renderDock(); releaseMedia(); rerender(); break
+      case 'not-live': S.live = false; S.afterLive = null; toast(m.reason === 'verify' ? 'Verify your email to go live. Check your inbox, or resend it in Settings.' : 'You are not live. Check "Show me in people discovery" in Settings.'); renderDock(); releaseMedia(); rerender(); break
       case 'incoming': if (!S.queue.some(q => q.id === m.from.id)) S.queue.push({ ...m.from, at: Date.now() }); S.dockMin = false; renderDock(); rerender(); break
       case 'cancelled': S.queue = S.queue.filter(q => q.id !== m.id); renderDock(); rerender(); break
       case 'queue-cleared': S.queue = []; renderDock(); rerender(); break
@@ -74,7 +79,7 @@
       case 'unavailable': S.pendingOut = null; toast(UNAVAILABLE[m.reason] || 'That person is not available right now.'); rerender(); break
       case 'matched': if (m.random) { const r = S.random; closeRandom(true); startCall(m.partner, m.initiator, { random: true, shared: m.shared || [], mode: r ? r.mode : 'anyone' }) } else startCall(m.partner, m.initiator); break
       case 'random-waiting': if (S.random) { S.random.waiting = true; drawRandom() } break
-      case 'random-denied': if (S.random) { S.random.waiting = false; drawRandom() } toast(RANDOM_DENIED[m.reason] || 'Random chat is not available right now.'); if (m.reason === 'age' || m.reason === 'age-required') closeRandom(); break
+      case 'random-denied': if (S.random) { S.random.waiting = false; drawRandom() } toast((RANDOM_DENIED[m.reason] || 'Random chat is not available right now.') + (m.missing && m.missing.length ? ' ' + m.missing.join(' \u00b7 ') + '.' : '')); if (m.reason === 'age' || m.reason === 'age-required') closeRandom(); break
       case 'random-left': break
       case 'signal': onSignal(m.data); break
       case 'call-chat': if (S.call) { S.call.chat.push({ name: m.name, text: m.text }); if (S.call.panel !== 'chat') S.call.unread++; drawCallSide(); drawCallCtrls() } break
@@ -86,7 +91,7 @@
       case 'room-chat': if (S.room) { S.room.chat.push(m.msg); if (S.room.panel !== 'chat') S.room.unread++; drawRoomSide(); drawRoomCtrls() } break
       case 'room-info': if (S.room) { S.room.info = { ...S.room.info, ...m.info }; drawRoomTop(); drawRoomSide(); themeRoom() } break
       case 'room-full': toast('This room is full.'); closeLobby(); releaseMedia(); break
-      case 'room-denied': toast(m.reason === 'locked' ? 'The host has locked this room.' : m.reason === 'removed' ? 'The host removed you from this room.' : 'You cannot join this room.'); closeLobby(); releaseMedia(); break
+      case 'room-denied': toast(m.reason === 'verify' ? 'Verify your email to join video rooms. Check your inbox, or resend it in Settings.' : m.reason === 'locked' ? 'The host has locked this room.' : m.reason === 'removed' ? 'The host removed you from this room.' : 'You cannot join this room.'); closeLobby(); releaseMedia(); break
       case 'room-kicked': toast('The host removed you from the room.'); leaveRoom(false); break
       case 'room-ended': toast('The host ended the room.'); leaveRoom(false); break
       case 'room-mute-request': showBanner('The host asked you to mute your microphone.', S.micOn ? '<button class="button small primary" data-live="mute-now">Mute me</button>' : ''); break
@@ -318,6 +323,59 @@
   window.liveRandom = openRandom
 
   // ======================= 1:1 call v2 =======================
+  // ---------- camera guard (public/guard.js): on THIS device only, frames never leave it ----------
+  let stopIn = null, stopOut = null
+  function stopGuard() { stopIn && stopIn(); stopOut && stopOut(); stopIn = stopOut = null }
+  function startGuard(rv, p) {
+    stopGuard(); if (!window.HSGuard) return
+    const stage = $id('hsStage'), random = S.call && S.call.random
+    // random calls open blurred until the first check of their video is done (min 1.5s): nobody is flashed in the first second
+    if (random) { stage.classList.add('hs-blur-start'); const t0 = Date.now(); S.call.unblur = safe => { if (!safe) return; setTimeout(() => stage.classList.remove('hs-blur-start'), Math.max(0, 1500 - (Date.now() - t0))) } }
+    stopIn = HSGuard.watch(rv, { dir: 'in',
+      onFirst: (safe, why) => { S.call?.unblur?.(safe || why === 'unavailable'); if (why === 'unavailable') stage.classList.remove('hs-blur-start') },
+      onFlag: () => {
+        stage.classList.remove('hs-blur-start')
+        if (S.guardShown && Date.now() - S.guardShown < 15000) return // you chose to see it: no nagging for 15s
+        if (stage.classList.contains('hs-guard-blur')) return
+        stage.classList.add('hs-guard-blur')
+        stage.insertAdjacentHTML('beforeend', `<div class="hs-guard-msg" id="hsGuardMsg" role="alert"><b>We blurred this for you</b><span>It may show nudity. Only your device checked it: nothing was recorded or sent.</span>
+          <div><button class="button primary" data-live="call-report">Report and leave</button><button class="button" data-live="hangup">Leave</button><button class="hs-textlink" data-live="guard-show">Show anyway</button></div></div>`)
+        K.api('POST', '/api/safety/flag', { dir: 'in', partner: p.userId }).catch(() => {})
+      } })
+    const lv = $id('localVideo')
+    if (lv) stopOut = HSGuard.watch(lv, { dir: 'out', onFlag: async () => {
+      if (!S.camOn) return
+      S.camOn = false; applyEnabled(); redrawToggles(); if (S.call) drawCallCtrls()
+      const pip = lv.closest('.hs-pip'); $id('hsGuardSelf')?.remove()
+      pip?.insertAdjacentHTML('afterend', `<div class="hs-guard-self" id="hsGuardSelf" role="alert"><b>Your camera was paused</b><span>It may have shown nudity, which isn't allowed here. Only your device checked: nothing was sent.</span><button class="button small" data-live="guard-resume">Turn camera back on</button></div>`)
+      try { const r = await K.api('POST', '/api/safety/flag', { dir: 'out' }); if (r && r.cooldown) { toast('You\u2019re on a 24-hour break from random video. A moderator will check.'); if (S.call?.random) closeCall(true) } } catch {}
+    } })
+  }
+  // reporting from inside a call: what YOU saw (their last frame) and the call chat go with it as evidence; the call ends at once
+  let reasons = null
+  async function callReport() {
+    if (!reasons) try { reasons = (await K.api('GET', '/api/config')).reasons } catch { reasons = [{ k: 'other', label: 'Something else' }] }
+    const p = S.call?.partner; if (!p) return
+    S.reportFrame = HSGuard?.snapshot($id('remoteVideo')) || ''
+    S.reportChat = (S.call.chat || []).slice(-20).map(m => [m.me ? 'You' : (m.name || p.name), m.text])
+    S.reportWho = { id: p.userId, name: p.name }
+    $id('hsCReport')?.remove()
+    document.getElementById('liveOverlay')?.insertAdjacentHTML('beforeend', `<div class="hs-creport" id="hsCReport" role="dialog" aria-label="Report ${esc(p.name)}"><div class="hs-creport-in">
+      <h2>Report ${esc(p.name)}</h2><p>The call ends and they're blocked for you straight away. You'll never be matched with them again.</p>
+      <div class="hs-creport-list">${reasons.map((r, i) => `<label><input type="radio" name="crr" value="${esc(r.k)}" ${i === 1 ? 'checked' : ''}><span>${esc(r.label)}</span></label>`).join('')}</div>
+      <textarea id="hsCRDetails" maxlength="1500" placeholder="Anything else a moderator should know? (optional)"></textarea>
+      <p class="hs-fine">${S.reportFrame ? 'A still of what was on your screen and the call chat go with your report, to moderators only.' : 'The call chat goes with your report, to moderators only.'} If someone is in danger right now, call your local emergency number.</p>
+      <div class="hs-creport-acts"><button class="button" data-live="creport-cancel">Cancel</button><button class="button primary" data-live="creport-send">Send report and end call</button></div></div></div>`)
+  }
+  async function sendCallReport() {
+    const w = S.reportWho; if (!w) return
+    const reason = document.querySelector('#hsCReport input[name=crr]:checked')?.value || 'other', details = $id('hsCRDetails')?.value || ''
+    $id('hsCReport')?.remove()
+    try { await K.api('POST', '/api/reports', { type: 'person', id: w.id, reason, details, frame: S.reportFrame, chat: S.reportChat, inCall: true }); toast('Report sent. ' + w.name + ' is blocked for you.') } catch (e) { toast(e.message || 'Could not send the report. Try again from their profile.') }
+    S.reportFrame = ''; S.reportChat = []; S.reportWho = null
+    if (S.call) { const random = S.call.random; closeCall(true); if (!random) stopLive(true) }
+    window.K && K.refresh && K.refresh()
+  }
   function startCall(p, initiator, extra) {
     closeStudio(true); S.queue = []; S.pendingOut = null
     S.call = { pc: null, partner: p, pending: [], chat: [], started: 0, unread: 0, panel: null, random: !!extra?.random, shared: extra?.shared || [], mode: extra?.mode || 'anyone' }
@@ -338,6 +396,7 @@
     if (why) setTimeout(() => $id("hsIce")?.classList.add("gone"), 20000) // the reason stays in the header afterwards
     drawCallCtrls(); attachSelf()
     const rv = $id('remoteVideo')
+    startGuard(rv, p)
     const fit = () => rv.classList.toggle('portrait', rv.videoHeight > rv.videoWidth)
     rv.addEventListener('loadedmetadata', fit); rv.addEventListener('resize', fit)
     if (typeof RTCPeerConnection === 'undefined') return
@@ -345,7 +404,7 @@
     S.stream?.getTracks().forEach(t => pc.addTrack(t, S.stream))
     pc.ontrack = e => { rv.srcObject = e.streams[0]; $id('liveWait')?.remove(); if (S.call && !S.call.started) S.call.started = Date.now() }
     pc.onicecandidate = e => { if (e.candidate) tx({ type: 'signal', to: p.id, data: { candidate: e.candidate } }) }
-    pc.onconnectionstatechange = () => { if (pc.connectionState === 'failed') { const w = $id('liveWait'); if (w) w.textContent = 'Could not connect directly. This network may need a relay (TURN) server, which hellosame does not have yet.' } }
+    pc.onconnectionstatechange = () => { if (pc.connectionState === 'failed') { const w = $id('liveWait'); if (w) w.textContent = 'Could not connect. One of your networks is blocking video calls. Try another network (mobile data or different Wi-Fi).' } }
     if (initiator) pc.createOffer().then(x => pc.setLocalDescription(x)).then(() => tx({ type: 'signal', to: p.id, data: { sdp: pc.localDescription } }))
   }
   function drawCallCtrls() {
@@ -385,6 +444,7 @@
   }
   function closeCall(notify, how, keepMedia) {
     if (!S.call) return
+    stopGuard()
     // CLUE: after a call that actually connected, public/hs2.js shows the "follow / message / meet again" card
     const was = S.call
     // still in random chat (Next, or they moved on): no blocking card, the Talk-to-someone screen offers Follow instead
@@ -586,7 +646,11 @@
     else if (a === 'random-cancel') { tx({ type: 'random-leave' }); if (S.random) { S.random.waiting = false; drawRandom() } }
     else if (a === 'random-close') closeRandom()
     else if (a === 'call-panel') { if (!S.call) return; S.call.panel = b.dataset.panel && S.call.panel !== b.dataset.panel ? b.dataset.panel : (b.closest('.hs-side-tabs') && b.dataset.panel ? b.dataset.panel : null); drawCallSide(); drawCallCtrls() }
-    else if (a === 'call-report') { if (!S.call) return; const p = S.call.partner; if (!confirm(`End the call and report ${p.name}?`)) return; window.__report = { type: 'person', id: p.userId }; closeCall(true); stopLive(true); go('report') }
+    else if (a === 'call-report') { if (S.call) callReport() }
+    else if (a === 'guard-show') { $id('hsStage')?.classList.remove('hs-guard-blur'); S.guardShown = Date.now(); $id('hsGuardMsg')?.remove() }
+    else if (a === 'guard-resume') { S.camOn = true; applyEnabled(); redrawToggles(); $id('hsGuardSelf')?.remove(); if (S.call) drawCallCtrls() }
+    else if (a === 'creport-send') sendCallReport()
+    else if (a === 'creport-cancel') $id('hsCReport')?.remove()
     else if (a === 'room-leave') leaveRoom(true)
     else if (a === 'room-panel') { if (!S.room) return; S.room.panel = b.dataset.panel && (S.room.panel !== b.dataset.panel || b.closest('.hs-side-tabs')) ? b.dataset.panel : null; drawRoomSide(); drawRoomCtrls() }
     else if (a === 'room-invite') { const u = `${location.origin}/?room=${encodeURIComponent(S.room?.id || id)}`; copy(u).then(ok => toast(ok ? 'Invite link copied.' : u)) }

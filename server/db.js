@@ -135,3 +135,19 @@ db.exec(`CREATE TABLE IF NOT EXISTS rec_feedback(user_id TEXT NOT NULL REFERENCE
 // v19 Resonance (server/meaning.js): meaning vectors of PUBLISHED things only, and sides people chose not to be matched on
 db.exec(`CREATE TABLE IF NOT EXISTS meaning(key TEXT PRIMARY KEY, hash TEXT NOT NULL, vec BLOB NOT NULL, t INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS meaning_mute(user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, vec BLOB NOT NULL, label TEXT NOT NULL DEFAULT '', t INTEGER NOT NULL)`)
+// v20 safety (server/safety.js, docs/SAFETY_DESIGN.md)
+addCol('users', 'email', "TEXT NOT NULL DEFAULT ''")            // never shown to anyone else
+addCol('users', 'email_verified', 'INTEGER NOT NULL DEFAULT 0')
+addCol('users', 'cooldown_until', 'INTEGER NOT NULL DEFAULT 0') // no random video until then
+addCol('reports', 'severity', 'INTEGER NOT NULL DEFAULT 1')
+addCol('reports', 'evidence', "TEXT NOT NULL DEFAULT '{}'")     // { frame: file in DATA_DIR/evidence (never public), chat: [...] }
+db.exec(`CREATE TABLE IF NOT EXISTS tokens(hash TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, kind TEXT NOT NULL, email TEXT NOT NULL DEFAULT '', expires_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS strikes(id INTEGER PRIMARY KEY AUTOINCREMENT, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, reason TEXT NOT NULL, note TEXT NOT NULL DEFAULT '', severe INTEGER NOT NULL DEFAULT 0, action TEXT NOT NULL, report_id INTEGER, by TEXT NOT NULL, created_at INTEGER NOT NULL, removed INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS appeals(id INTEGER PRIMARY KEY AUTOINCREMENT, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, strike_id INTEGER, text TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'open', answer TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL, resolved_at INTEGER);
+CREATE TABLE IF NOT EXISTS video_flags(user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, dir TEXT NOT NULL, created_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS user_net(user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, kind TEXT NOT NULL, hash TEXT NOT NULL, last_seen INTEGER NOT NULL, PRIMARY KEY(user_id, kind, hash));
+CREATE TABLE IF NOT EXISTS net_bans(kind TEXT NOT NULL, hash TEXT NOT NULL, user_id TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL, PRIMARY KEY(kind, hash));
+CREATE TABLE IF NOT EXISTS mod_log(id INTEGER PRIMARY KEY AUTOINCREMENT, by TEXT NOT NULL, action TEXT NOT NULL, target TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS idx_strikes_user ON strikes(user_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_flags_user ON video_flags(user_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_users_email ON users(email)`)

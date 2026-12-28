@@ -162,14 +162,22 @@ assert '--sidebar:256px' in css, 'sidebar/top vars not found'
 
 # ---------- 4. write outputs ----------
 header = '// KINDRED: port of reference/kindred_full_prototype_v10.html with seeded data emptied. Search KINDRED-PATCH and see docs/CHECKPOINT.md.\n'
-html = ref.replace(m_style.group(0), '<link rel="stylesheet" href="/styles.css">\n<link rel="preload" href="/fonts/fraunces-latin.woff2" as="font" type="font/woff2" crossorigin>\n<link rel="preload" href="/fonts/figtree-latin.woff2" as="font" type="font/woff2" crossorigin>\n<link rel="stylesheet" href="/fonts/fonts.css">\n<link rel="stylesheet" href="/hs.css">\n<link rel="stylesheet" href="/look.css">')
-html = html.replace(m_script.group(0), '<script src="/app.js"></script>\n<script src="/kindred.js"></script>\n<script src="/live.js"></script>\n<script src="/hs.js"></script>\n<script src="/hs2.js"></script>\n<script src="/hs3.js"></script>')
+html = ref.replace(m_style.group(0), '<meta name="theme-color" content="#0f0e10">\n<script src="/theme.js"></script>\n<link rel="stylesheet" href="/styles.css">\n<link rel="preload" href="/fonts/fraunces-latin.woff2" as="font" type="font/woff2" crossorigin>\n<link rel="preload" href="/fonts/figtree-latin.woff2" as="font" type="font/woff2" crossorigin>\n<link rel="stylesheet" href="/fonts/fonts.css">\n<link rel="stylesheet" href="/hs.css">\n<link rel="stylesheet" href="/look.css">')
+html = html.replace(m_script.group(0), '<script src="/app.js"></script>\n<script src="/kindred.js"></script>\n<script src="/guard.js"></script>\n<script src="/live.js"></script>\n<script src="/hs.js"></script>\n<script src="/hs2.js"></script>\n<script src="/hs3.js"></script>\n<script src="/legal.js"></script>')
 html = html.replace('<body>', '<body class="booting">', 1)
 html = html.replace('Kindred prototype', 'Kindred').replace('Kindred · demo content', 'Kindred')
 html = BRAND.sub('hellosame', html)
 css += '\nbody.booting .app-header,body.booting .sidebar,body.booting .main{visibility:hidden}\n'
 css += '\n/* CLUE: bigger profile banner (user feedback) */.profile-cover{height:300px;filter:none}.profile-head{margin-top:-64px;gap:20px}.profile-head img{width:116px;height:116px}.profile-head h1{font-size:32px}.profile-head p{font-size:16px}.profile-stats{font-size:16px}.profile-about p,.profile-about .interest-list span{font-size:16px}.detail-cover.person-cover{height:300px}@media(max-width:760px){.profile-cover{height:200px}.profile-head{margin-top:-48px}.profile-head img{width:88px;height:88px}}\n'
 pathlib.Path('public').mkdir(exist_ok=True)
+# CLUE: light/dark mode: hard-coded colours become theme tokens (scripts/theme_tokens.py; tokens defined in public/look.css)
+import sys as _sys; _sys.path.insert(0, 'scripts'); import theme_tokens
+css = theme_tokens.convert(css)
+for _sel in ('::selection{', '.button.primary{', '.button.primary:hover{', '.chat-compose button{'):  # text on accent: fixed dark ink
+    _i = css.find(_sel)
+    while _i != -1:
+        _j = css.index('}', _i); css = css[:_i] + css[_i:_j].replace('color:var(--on-text)', 'color:var(--on-accent)') + css[_j:]; _i = css.find(_sel, _j)
+import re as _re; css = _re.sub(r'color:var\(--accent\)([;}!])', r'color:var(--accent-text)\1', css) # accent as TEXT gets a readable shade in light mode
 pathlib.Path('public/styles.css').write_text(css, encoding='utf-8')
 # CLUE: hellosame coral (#ff8a6b) is the default accent and the first choice (public/look.css)
 js = js.replace("accent:'#b8a0f2'", "accent:'#ff8a6b'").replace("['#b8a0f2','#84c7df'", "['#ff8a6b','#b8a0f2','#84c7df'")
