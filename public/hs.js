@@ -502,7 +502,7 @@
 window.HS_MARK = `<svg class="hs-mark" viewBox="0 0 34 24" aria-hidden="true"><defs><clipPath id="hsMarkB"><circle cx="12" cy="12" r="10"/></clipPath></defs><circle class="lit" cx="22" cy="12" r="10" clip-path="url(#hsMarkB)"/><circle cx="12" cy="12" r="10" fill="none" stroke="currentColor" stroke-width="2.2"/><circle cx="22" cy="12" r="10" fill="none" stroke="currentColor" stroke-width="2.2"/></svg>`
 ;(function () { // the hellosame mark: two people, the overlap lit (public/look.css)
   const b = document.querySelector('.brand'); if (!b || b.querySelector('.hs-mark')) return
-  b.setAttribute('aria-label', 'hellosame')
+  b.setAttribute('aria-label', 'hellosame, go to Home')
   b.innerHTML = `<svg class="hs-mark" viewBox="0 0 34 24" aria-hidden="true"><defs><clipPath id="hsMarkA"><circle cx="12" cy="12" r="10"/></clipPath></defs>
     <circle class="lit" cx="22" cy="12" r="10" clip-path="url(#hsMarkA)"/><circle cx="12" cy="12" r="10" fill="none" stroke="currentColor" stroke-width="2.2"/><circle cx="22" cy="12" r="10" fill="none" stroke="currentColor" stroke-width="2.2"/></svg><span>hello<em>same</em></span>`
 })()

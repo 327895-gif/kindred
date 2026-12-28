@@ -186,3 +186,23 @@
   const fix = () => { if (videos) return; for (const i of document.querySelectorAll('input[type=file][accept*="video"]')) { i.accept = i.accept.split(',').filter(a => !/video/.test(a)).join(','); i.title = 'Photos only for now: videos can\u2019t be checked for safety yet' } }
   new MutationObserver(fix).observe(document.documentElement, { childList: true, subtree: true })
 })()
+;(function () { // search (server/search.js, POST /api/search): exact matches first, then things that mean something similar
+  const U = window.HSU, LABEL = { person: 'People', community: 'Communities', post: 'Posts', event: 'Events' }
+  let last = '', got = null, failed = false, n = 0
+  async function ask(q) { const mine = ++n; last = q; got = null; failed = false; try { const r = await K.api('POST', '/api/search', { q }); if (mine === n) got = r } catch { if (mine === n) failed = true } if (mine === n && route === 'search') render() }
+  const card = {
+    person: id => { const p = people.find(x => x.id === id); return p && personCard(p) }, community: id => { const c = groups.find(x => x.id === id); return c && communityCard(c) },
+    post: id => { const p = basePosts.find(x => x.id === id); return p && window.hsPostCard(p) },
+    event: id => { const e = events.find(x => x.id === id); return e && `<article class="event-card"><div><h3><button data-event="${esc(e.id)}">${esc(e.title)}</button></h3><p>${esc(e.date || '')}${e.place ? ' \u00b7 ' + esc(e.place) : ''}</p></div></article>` },
+  }, GRID = { person: 'people-grid', community: 'community-grid', post: 'hs-masonry', event: 'event-list' }
+  const group = list => Object.keys(LABEL).map(k => { const c = list.filter(x => x.kind === k).map(x => card[k](x.id)).filter(Boolean); return c.length ? `<h3 class="hs-search-kind">${LABEL[k]}</h3><div class="${GRID[k]}">${c.join('')}</div>` : '' }).join('') // empty kinds are simply not there
+  window.searchPage = function () {
+    const q = String(params.q || '').trim(); if (q !== last) ask(q)
+    const head = `<div class="page-head"><div><h1>\u201c${esc(q)}\u201d</h1></div></div>`
+    if (failed) return `<div class="page active">${head}<div class="hs-empty"><strong>Search didn\u2019t load</strong>Check your connection and search again.</div></div>`
+    if (!got) return `<div class="page active" aria-busy="true">${head}<p class="hs-fine">Searching\u2026</p></div>`
+    const a = group(got.exact), b = group(got.close)
+    return `<div class="page active">${head}${a}${b ? `<h2 class="section-title hs-search-close">${a ? 'Close to what you searched' : 'No exact matches, but these are close'}</h2>${b}` : ''}
+      ${a || b ? '' : `<div class="hs-empty"><strong>Nothing about that yet</strong>Try fewer words, or post about it so the next person finds you.<br><button class="button primary" data-go="explore">Post about it</button></div>`}</div>`
+  }
+})()

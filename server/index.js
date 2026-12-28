@@ -15,6 +15,7 @@ import * as Rec from './recs.js'
 import * as Age from './age.js'
 import * as Lat from './lattice.js'
 import * as Mean from './meaning.js'
+import { search } from './search.js'
 import * as Talk from './talk.js'
 import * as Safety from './safety.js'
 import * as ImageCheck from './imagecheck.js'
@@ -525,7 +526,7 @@ app.post('/api/signup', botCheck, (req, res) => {
   if (netBanned(req)) return fail(res, 403, 'New accounts can\u2019t be made from this device.')
   if (one('SELECT 1 x FROM users WHERE id=?', id)) return fail(res, 409, 'That handle is taken.')
   const salt = crypto.randomBytes(16).toString('hex')
-  run('INSERT INTO users(id,name,bio,interests,salt,hash,created_at,onboarded,dob,accent) VALUES(?,?,?,?,?,?,?,0,?,\'#ff8a6b\')', id, name, clip(req.body.bio, 300), JSON.stringify(cleanInterests(req.body.interests)), salt, hashPw(pw, salt), now(), String(req.body.dob).trim())
+  run('INSERT INTO users(id,name,bio,interests,salt,hash,created_at,onboarded,dob,accent) VALUES(?,?,?,?,?,?,?,0,?,\'#efe2b0\')', id, name, clip(req.body.bio, 300), JSON.stringify(cleanInterests(req.body.interests)), salt, hashPw(pw, salt), now(), String(req.body.dob).trim())
   startSession(req, res, id); latticeSoon(); changed(allUsers())
   if (email) { run('UPDATE users SET email=? WHERE id=?', email, id); sendVerify(id, email).catch(e => console.error('verify mail', e.message)) }
   res.json({ ok: true })
@@ -607,6 +608,28 @@ app.get('/api/meaning/near', auth((req, res, me) => {
   const pool = [...mvec].filter(([k, v]) => v.kind === 'post' && k !== 'p:' + id && !blocked.has(v.owner) && (v.owner === me.id || canReach(me, v.owner))).map(([k, v]) => ({ id: k.slice(2), vec: v.vec }))
   const posts = Mean.near(it.vec, pool, 6, Mean.PARAMS.shown).filter(x => visiblePost(me, x.id)).map(x => x.id)
   res.json({ ready: true, people, posts })
+}))
+// search by meaning + words (server/search.js). POST, so what people look for never lands in a URL or a log.
+// CLUE: it only searches what bootstrap() already lets this person see, so blocks, bans, age groups and private communities
+//       can't be got around by searching. The query is not stored and teaches nothing.
+app.post('/api/search', auth(async (req, res, me) => {
+  if (limited(req, 'search:' + me.id, 120, 600e3)) return fail(res, 429, 'That\u2019s a lot of searching. Try again in a few minutes.')
+  const text = clip(req.body.q, 200); if (!text) return res.json({ exact: [], close: [], meaning: false })
+  let qv = null
+  if (mReady && embedder) { let tm; try { qv = (await Promise.race([embedder.embed([text]), new Promise((_, no) => { tm = setTimeout(() => no(new Error('slow')), 1500) })]))[0] } catch {} finally { clearTimeout(tm) } } // words still work if the model is slow
+  const b = bootstrap(me), short = text.split(/\s+/).length <= 3, at = Object.fromEntries(q('SELECT id, created_at t FROM posts').map(r => [r.id, r.t]))
+  const listed = new Set(q('SELECT id, settings FROM users WHERE banned=0').filter(u => settingsOf(u).discoverable).map(u => u.id)) // discovery off = found by name only
+  const docs = [
+    ...b.people.filter(p => p.id !== me.id).map(p => ({ kind: 'person', id: p.id, title: p.name + ' ' + p.id, text: listed.has(p.id) ? [p.about, ...(p.interests || [])].join(' ') : '' })),
+    ...b.basePosts.map(p => ({ kind: 'post', id: p.id, title: p.title, text: p.body, t: at[p.id] })),
+    ...b.groups.map(c => ({ kind: 'community', id: c.id, title: c.name, text: c.description + ' ' + c.topic })),
+    ...b.events.map(e => ({ kind: 'event', id: e.id, title: e.title, text: e.description + ' ' + (e.place || '') }))]
+  const near = d => {
+    if (!qv) return 0
+    if (d.kind === 'person') return listed.has(d.id) ? Mean.fit(sidesFor(d.id), qv, short)?.fit || 0 : 0
+    const it = mvec.get({ post: 'p:', community: 'c:', event: 'e:' }[d.kind] + d.id); return it ? Mean.cal(Mean.dot(qv, it.vec), short, false) : 0
+  }
+  res.json({ ...search(text, docs, { close: near, bar: short ? Mean.PARAMS.shownShort : Mean.PARAMS.shown }), meaning: !!qv })
 }))
 // "don't match me on this": switch one of your sides off (or back on). Stores only that side's direction, for you.
 app.post('/api/me/sides/mute', auth((req, res, me) => {

@@ -9,8 +9,9 @@
   'use strict'
   let ICE = { iceServers: [{ urls: 'stun:stun.cloudflare.com:3478' }] }
   // relay credentials (Cloudflare TURN) are short-lived: fetched on load and refreshed every 2 hours
-  const refreshIce = () => (window.K && K.api ? K.api('GET', '/api/ice') : fetch('/api/ice').then(r => r.json())).then(j => { if (j && Array.isArray(j.iceServers) && j.iceServers.length) ICE = { iceServers: j.iceServers } }).catch(() => {})
-  setTimeout(refreshIce, 1500); setInterval(refreshIce, 2 * 3600e3)
+  // CLUE: only when signed in. Asked for earlier, the 401 made kindred.js show the sign-in form and wipe a half-typed sign-up.
+  const refreshIce = () => !(window.K && K.ready) ? Promise.resolve() : K.api('GET', '/api/ice').then(j => { if (j && Array.isArray(j.iceServers) && j.iceServers.length) ICE = { iceServers: j.iceServers } }).catch(() => {})
+  setInterval(refreshIce, 2 * 3600e3)
   const PREF = 'hs-mirror' // UI preference only (not content)
   const S = {
     ws: null, wsOpen: false, want: false, retry: null,
@@ -108,7 +109,7 @@
     S.live = false; S.queue = []; S.livePeople = []; closeStudio(); closeLobby(); renderDock(); releaseMedia(true)
     try { S.ws && S.ws.close() } catch {} S.ws = null; S.wsOpen = false
   }
-  window.liveConnect = connect
+  window.liveConnect = () => { refreshIce(); return connect() }
   window.liveDisconnect = disconnect
 
   // ======================= media =======================

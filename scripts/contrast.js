@@ -2,7 +2,7 @@
 // Returns the failures: WCAG ratio < 4.5 (normal text) or < 3 (large/bold text). Text over a photo/gradient is
 // reported as 'on image' when its colour is dark (text on images must be light in both themes).
 window.hsContrast = function () {
-  const px = c => { const m = c.match(/rgba?\(([^)]+)\)/); if (!m) return null; const p = m[1].split(/[ ,/]+/).filter(Boolean).map(Number); return { r: p[0], g: p[1], b: p[2], a: p.length > 3 ? p[3] : 1 } }
+  const px = c => { const g = c.match(/^color\(srgb ([^)]+)\)/); if (g) { const p = g[1].split(/[ /]+/).map(Number); return { r: p[0] * 255, g: p[1] * 255, b: p[2] * 255, a: p.length > 3 ? p[3] : 1 } } const m = c.match(/rgba?\(([^)]+)\)/); if (!m) return null; const p = m[1].split(/[ ,/]+/).filter(Boolean).map(Number); return { r: p[0], g: p[1], b: p[2], a: p.length > 3 ? p[3] : 1 } }
   const L = c => { const f = v => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4) }; return 0.2126 * f(c.r) + 0.7152 * f(c.g) + 0.0722 * f(c.b) }
   const mix = (top, bot) => ({ r: top.r * top.a + bot.r * (1 - top.a), g: top.g * top.a + bot.g * (1 - top.a), b: top.b * top.a + bot.b * (1 - top.a), a: 1 })
   const out = [], seen = new Set()
@@ -20,7 +20,7 @@ window.hsContrast = function () {
     const text = el.textContent.trim().slice(0, 40), key = text + '|' + el.className
     if (seen.has(key)) continue; seen.add(key)
     if (onImage) { if (L(fg) < 0.35) out.push({ text, cls: String(el.className).slice(0, 40), why: 'dark text on image' }); continue }
-    let bg = { r: 255, g: 255, b: 255, a: 1 }; const root = px(getComputedStyle(document.body).backgroundColor); if (root && root.a) bg = mix(root, bg)
+    let bg = { r: 255, g: 255, b: 255, a: 1 }; const root = px(getComputedStyle(document.documentElement).backgroundColor); if (root && root.a) bg = mix(root, bg)
     for (const b of layers.reverse()) bg = mix(b, bg)
     if (fg.a < 1) fg = mix(fg, bg)
     const k = (Math.max(L(fg), L(bg)) + 0.05) / (Math.min(L(fg), L(bg)) + 0.05), big = parseFloat(cs.fontSize) >= 24 || (parseFloat(cs.fontSize) >= 18.6 && +cs.fontWeight >= 700)

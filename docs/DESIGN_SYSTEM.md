@@ -1,4 +1,6 @@
 # Design system (as built, read from `public/styles.css` + `public/hs.css`)
+
+> **v22:** the current look is "dusk" in `public/dusk.css` (tokens, type and shapes there override the ones below). The meaning scale still applies.
 Visual reference: `reference/kindred_full_prototype_v10.html`. Dark, warm, big readable type, display-serif headings. The owner hates bloat and notices bad formatting fast.
 
 ## Tokens (`:root` in styles.css)

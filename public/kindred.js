@@ -87,7 +87,8 @@
     })
     if (!signalsTimer) state.interestSignals = d.interestSignals || {}
     if (!messageTarget && d.messageContacts.length) messageTarget = d.messageContacts[0]
-    document.documentElement.style.setProperty('--accent', d.accent)
+    if (d.accent === '#ff8a6b') d.accent = state.accent = '#efe2b0' // the old default colour becomes the new one
+    document.documentElement.style.setProperty('--accent', d.accent); document.documentElement.toggleAttribute('data-moon', d.accent === '#efe2b0')
     for (const p of d.people) setPersonImgs(p)
     setPersonImgs({ id: d.profile.id, name: d.profile.name, avatarUrl: d.profile.avatarUrl, bannerUrl: d.profile.bannerUrl, bannerStyle: d.profile.bannerStyle })
     for (const g of d.groups) ensureImg(g.img)
@@ -147,11 +148,11 @@
     // the welcome side: what hellosame is, in true statements (no invented numbers or people)
     w.innerHTML = `<aside class="hs-welcome" aria-hidden="true"><svg class="hs-welcome-mark" viewBox="0 0 34 24"><defs><clipPath id="hsMarkW"><circle cx="12" cy="12" r="10"/></clipPath></defs><circle class="lit" cx="22" cy="12" r="10" clip-path="url(#hsMarkW)"/><circle cx="12" cy="12" r="10" fill="none" stroke="currentColor" stroke-width="1.4"/><circle cx="22" cy="12" r="10" fill="none" stroke="currentColor" stroke-width="1.4"/></svg>
       <h2>Meet people who get <em>the thing you love.</em></h2>
-      <ul><li><b>Talk face to face</b>, one-to-one or in small rooms, with people who share what you're into.</li><li><b>See why</b> you'd get on before you say hello. Never a made-up match score.</li><li><b>Your messages and calls stay yours.</b> They are never read to profile you.</li></ul></aside>
+      <p>Wander through things people love. Find out who else loves them. Say hello.</p></aside>
       <form id="authBox" data-kform="auth" autocomplete="on">
       <div class="brand hs-auth-brand">${window.HS_MARK || ''}<span>hello<em>same</em></span></div>
       <h1>${{ signup: 'Create your account', forgot: 'Reset your password', reset: 'Choose a new password' }[mode] || 'Welcome back'}</h1>
-      <p class="sub">${{ signup: 'Pick a handle people can find you by. Your password is stored hashed and never shown to anyone.', forgot: 'We\u2019ll email you a link. It only works if your email was verified.', reset: 'This signs you out everywhere else.' }[mode] || 'Sign in to find people, communities and things worth discovering.'}</p>
+      <p class="sub">${{ signup: 'Pick a handle people can find you by. Your password is stored hashed and never shown to anyone.', forgot: 'We\u2019ll email you a link. It only works if your email was verified.', reset: 'This signs you out everywhere else.' }[mode] || 'Your people are where you left them.'}</p>
       ${mode === 'forgot' ? `<div class="form-field"><label>Your handle or email</label><input class="setting-field" name="who" required maxlength="254" autocomplete="username"></div>
         <div id="tsBox"></div><div class="err" id="authErr"></div><button class="button primary" style="width:100%">Email me a reset link</button>
         <div class="swap"><button type="button" data-k="auth-mode" data-mode="login">Back to sign in</button></div>`
@@ -202,10 +203,9 @@
     else if (qs.get('community')) go('community-detail', { id: qs.get('community'), tab: 'posts' })
     else if (qs.get('room')) go('room-detail', { id: qs.get('room') })
     else render()
-    // CLUE: new accounts get the 3-step setup (interests, location, photo) from public/hs2.js
+    // CLUE: new accounts are NOT stopped by a setup form. Home shows a small, skippable card that opens it (public/hs4.js)
     // CLUE: accounts from before age safety have no date of birth: ask once (public/hs2.js), then onboarding as usual
     if (state.profile && state.profile.ageBand === 'unknown' && window.hsAgeGate) window.hsAgeGate()
-    else if (state.profile && state.profile.onboarded === false && window.hsOnboard) window.hsOnboard()
     if (qs.toString()) history.replaceState(null, '', location.pathname + '#' + route)
   }
   async function logout() {
@@ -290,7 +290,7 @@
       const id = d.rsvp, on = !state.rsvps.includes(id); state.rsvps = toggleIn(state.rsvps, id, on); render()
       try { await mut('POST', `/api/events/${id}/rsvp`, { on }); await refresh(); toast(on ? 'You are going' : 'RSVP removed') } catch (err) { await refresh(); throw err }
     })
-    if (d.color) return take(async () => { state.accent = d.color; document.documentElement.style.setProperty('--accent', d.color); await mut('PATCH', '/api/me/accent', { accent: d.color }) })
+    if (d.color) return take(async () => { state.accent = d.color; document.documentElement.style.setProperty('--accent', d.color); document.documentElement.toggleAttribute('data-moon', d.color === '#efe2b0'); await mut('PATCH', '/api/me/accent', { accent: d.color }) })
     if (d.action && actions[d.action]) return take(() => actions[d.action](b))
   }, true)
 

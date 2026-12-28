@@ -96,6 +96,15 @@ Built (v15): Moderation page (route #admin, sidebar link only for KINDRED_ADMINS
 - ChatGPT reviewed M2 (.ai-collab/illusions-review-m2.md): 2 points accepted + fixed (per-person NDCG, tie-breaking), 1 disproved with a test (PPR equals power iteration).
 - Directive docs: docs/PROJECT_VISION, CURRENT_ARCHITECTURE, PRODUCT_GAPS, RECOMMENDATION_ENGINE, DESIGN_SYSTEM, DEVELOPMENT_ROADMAP, ARCHITECTURE_DECISIONS, QA_REPORT.
 
+## v22 (2026-12-28): "dusk", a new look and a new way in
+Owner: the site felt bland, setup "puts you on the spot", wants to flow in, layered like YouTube's side panel, no corporate look, not compact.
+- **Home opens on one real thing** somebody put up, with the people into it beside it (public/hs4.js). "Something else" shows the next; nothing autoplays. Empty site says so. Then who is here, open rooms, more things.
+- **Post page**: same shape, one layer deeper. **Trail**: the things and people you came through (memory only).
+- **Setup is optional**: a card on Home, not a wall. First question is now "Been into anything lately?".
+- **Look** (public/dusk.css, loaded last; remove the link to go back): evening blue, moon cream, leaf green for "here now", text posts on paper, Averia Serif Libre (OFL, self-hosted). The background is one still colour (a glow taken from the post was tried and the owner disliked it). New default accent #efe2b0; the old default #ff8a6b is shown as the new one.
+- **Fixed**: the logo goes Home. The filter drawer's preset interest list is gone. /api/ice was asked for before sign-in and its 401 wiped a half-typed sign-up (live bug, regression test in guard.browser). guard.browser clicked before the camera was ready.
+- **Not verified**: real phones, Safari, Firefox.
+
 ## v21 (2026-12-28): talk about something, start by typing, people like the people you get on with
 Ideas taken from looking at nightcap.chat (only its public write-ups; the site blocks automated reading). No design or code copied.
 - **Topic matching** (server/talk.js, queue in server/index.js): Talk to someone asks "What do you want to talk about right now?" (optional, 140 characters). Lines are compared by meaning with each other, and with what people published. Opens up to anyone after 30 s (`RANDOM_WIDEN_MS`), and says so before and after. "Anyone" stays unranked. The text is in memory only, never in the database.

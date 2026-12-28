@@ -18,7 +18,7 @@ async function person(handle, name, interests) {
   await page.goto(BASE); await page.waitForSelector('#authBox')
   await page.click('[data-k="auth-mode"][data-mode="signup"]'); await page.fill('#authBox [name=handle]', handle); await page.fill('#authBox [name=dob]', '1995-05-05'); await page.fill('#authBox [name=name]', name); await page.fill('#authBox [name=password]', 'password123')
   await page.click('#authBox button.primary'); await page.waitForSelector('#authWrap', { state: 'detached' }); await wait(300)
-  await page.waitForSelector('#hsOnboard')
+  await page.click('[data-hs4="setup"]'); await page.waitForSelector('#hsOnboard')
   if (handle === 'mira') { // walk through the setup for real, with screenshots
     await shot(page, '19a-setup-interests')
     await page.fill('#obBio', 'I shoot 35mm on long walks and cook too much on Sundays.')

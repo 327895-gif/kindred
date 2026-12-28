@@ -100,3 +100,6 @@ body #authBox .swap,body #authBox .swap button{font-size:14px}
 .hs-ob-mine{margin-bottom:6px}
 .hs-ob-top .hs-textlink{white-space:nowrap}
 .button.subtle{color:var(--text2)}
+/* search + community names: these two still fell back to the browser's serif instead of the display font */
+.section-title, .community-card h3 { font-family: Fraunces, Georgia, serif; }
+.hs-search-close { margin-top: 40px; } .hs-search-kind { margin: 24px 0 14px; } .hs-empty .button { margin-top: 14px; }

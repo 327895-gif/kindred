@@ -56,7 +56,11 @@ try {
   submit(f)
   ok(await until(() => !$('#authWrap') && !d.body.classList.contains('booting')), 'sign-up through the form signs you in')
   // onboarding: interests -> location -> photo/bio
-  ok(await until(() => !!$('#hsOnboard') && /talk about for hours/.test($('#hsOnboard').textContent)), 'a new account gets the setup steps, starting with what you love in your own words')
+  ok(!$('#hsOnboard') && await until(() => !!$('[data-hs4="setup"]')), 'a new account lands on Home, with setup offered and not forced')
+  ok(!$('input[name=filter-interest]'), 'no preset interest list in the filter drawer')
+  G('go')('explore'); click($('.app-header .brand')); await wait(30); ok(G('route') === 'home', 'the logo goes Home')
+  click($('[data-hs4="setup"]'))
+  ok(await until(() => !!$('#hsOnboard') && /Been into anything lately/.test($('#hsOnboard').textContent)), 'the card opens the setup steps, starting with one small thing')
   ok(!$('[data-hs2="ob-int"][data-t="Music"]') && !$('[data-hs2="ob-int"][data-t="Basketball"]'), 'no preset category list: on an empty site there are no made-up suggestions')
   click($('[data-hs2="ob-next"]')); await wait(30)
   ok(!!$('#hsOnboard') && /Write a line about what you love/.test($('#obErr').textContent), 'Continue needs your own words or one specific thing')

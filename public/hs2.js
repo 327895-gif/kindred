@@ -96,18 +96,18 @@
     if (!el) { el = document.createElement('div'); el.id = 'hsOnboard'; el.className = 'hs-ob-wrap'; document.body.appendChild(el); document.body.classList.add('hs-noscroll') }
     if (ob.step === 1 && me().ageBand !== 'adult') ob.step = ob.back ? 0 : 2 // location is for adults only
     ob.back = false
-    const steps = ['What could you talk about for hours?', 'Where are you?', 'Put a face to the name']
+    const steps = ['Been into anything lately?', 'Where are you?', 'Put a face to the name']
     const dots = steps.map((_, i) => `<i class="${i === ob.step ? 'on' : i < ob.step ? 'done' : ''}"></i>`).join('')
     let body = ''
     if (ob.step === 0) {
       const mine = [...ob.interests], sug = suggestions(), broad = mine.filter(x => broadSet.has(x.toLowerCase()))
-      body = `<p class="hs-ob-sub">Not categories: you. hellosame reads what you write for its meaning, so the more like you it sounds, the better the people you'll find.</p>
-        <div class="form-field hs-ob-love"><label for="obBio">In your own words</label><textarea id="obBio" maxlength="300" rows="3" placeholder="e.g. I record the hum of empty train stations at night, and I've replayed Silent Hill 3 more times than I'll admit.">${esc(ob.bio)}</textarea><small class="hs-fine">This becomes your bio. Optional, but it's the best way to find your people.</small></div>
-        <div class="form-field"><label for="obAdd">Specific things you're into</label>
+      body = `<p class="hs-ob-sub">A song on repeat, a game you went back to, a place you keep walking past. One small thing is plenty.</p>
+        <div class="form-field"><label for="obAdd">One thing you like</label>
         <form class="hs-ob-add" data-hs2form="ob-add"><input id="obAdd" class="setting-field" maxlength="30" placeholder="A band, a game, a craft, a place, a show… then Enter"><button class="button">Add</button></form></div>
         ${mine.length ? `<div class="hs-ob-chips hs-ob-mine">${mine.map(t => `<button class="chip active" data-hs2="ob-int" data-t="${esc(t)}" aria-label="Remove ${esc(t)}">${esc(t)} ×</button>`).join('')}</div>` : ''}
         ${broad.length ? `<p class="hs-ob-nudge">“${esc(broad[0])}” is a big one. Which ${esc(broad[0].toLowerCase())}? A name, a style, a favourite: the specific thing finds the people who really share it.</p>` : ''}
         ${sug.length ? `<p class="hs-fine hs-ob-suglabel">What people on hellosame are into right now</p><div class="hs-ob-chips">${sug.map(t => `<button class="chip" data-hs2="ob-int" data-t="${esc(t)}">+ ${esc(t)}</button>`).join('')}</div>` : ''}
+        <div class="form-field hs-ob-love"><label for="obBio">Want to say more? (optional)</label><textarea id="obBio" maxlength="300" rows="3" placeholder="e.g. I record the hum of empty train stations at night.">${esc(ob.bio)}</textarea><small class="hs-fine">This becomes your bio. You can change it whenever you like.</small></div>
         <p class="hs-fine">${ob.interests.size > 12 ? 'Only the first 12 are kept.' : 'Write something or add at least one thing to continue.'}</p>`
     } else if (ob.step === 1) {
       body = `<p class="hs-ob-sub">So you can find people in your town or country with the nearby filters. You type it; hellosame never uses GPS or your IP address.</p>
@@ -452,7 +452,6 @@
     try { await api('POST', '/api/me/dob', { dob: $('#hsAgeDob').value }) } catch (x) { err.textContent = x.message || 'Could not save that.'; return }
     await K.refresh() // load everyone in your age group BEFORE the screen closes, so nothing flashes empty
     $('#hsAgeGate')?.remove(); document.body.classList.remove('hs-noscroll')
-    if (state.profile && state.profile.onboarded === false && window.hsOnboard) window.hsOnboard()
   }, true)
 
   // keep the after-meet card and admin link in step with data refreshes

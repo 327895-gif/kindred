@@ -26,17 +26,22 @@ async function person(handle, name) {
   await page.goto(BASE); await page.waitForSelector('#authBox')
   await page.click('[data-k="auth-mode"][data-mode="signup"]'); await page.fill('#authBox [name=handle]', handle); await page.fill('#authBox [name=dob]', '1995-05-05'); await page.fill('#authBox [name=name]', name); await page.fill('#authBox [name=password]', 'password123')
   await page.click('#authBox button.primary'); await page.waitForSelector('#authWrap', { state: 'detached' })
-  await page.waitForSelector('#hsOnboard'); await page.fill('#obAdd', 'Field recording'); await page.press('#obAdd', 'Enter'); await page.click('[data-hs2="ob-next"]')
+  await page.click('[data-hs4="setup"]'); await page.waitForSelector('#hsOnboard'); await page.fill('#obAdd', 'Field recording'); await page.press('#obAdd', 'Enter'); await page.click('[data-hs2="ob-next"]')
   await page.selectOption('#obCountry', 'GB'); await page.fill('#obCity', 'Leeds'); await page.click('[data-hs2="ob-next"]'); await page.click('[data-hs2="ob-next"]'); await page.waitForSelector('#hsOnboard', { state: 'detached' })
   return { page, errs }
 }
 const flowing = (page, sel) => page.evaluate(s => { const v = document.querySelector(s); return !!v && v.videoWidth > 0 && !v.paused }, sel)
 async function match(A, B) {
-  for (const P of [A, B]) { if (await P.page.$('[data-hs2="af-close"]')) await P.page.click('[data-hs2="af-close"]'); await P.page.evaluate(() => go('home')); await P.page.click('[data-live="random"]'); await P.page.click('input[name=hsRandStart][value=video]'); await P.page.waitForSelector('#hsRandom #hsPreview'); await P.page.click('[data-live="random-go"]') }
+  for (const P of [A, B]) { if (await P.page.$('[data-hs2="af-close"]')) await P.page.click('[data-hs2="af-close"]'); await P.page.evaluate(() => go('home')); await P.page.click('[data-live="random"]'); await P.page.click('input[name=hsRandStart][value=video]'); await P.page.waitForSelector('#hsRandom #hsPreview'); await P.page.waitForFunction(() => document.querySelector('#hsPreview')?.videoWidth > 0, null, { timeout: 15000 }); await P.page.click('[data-live="random-go"]') }
   // wait until BOTH see each other's live video (the call UI is drawn as soon as they're matched)
   let t = 0; while (t++ < 200 && !((await flowing(A.page, '#remoteVideo')) && (await flowing(B.page, '#remoteVideo')))) await wait(200)
 }
 try {
+  { // somebody who types slowly: nothing in the background may wipe the sign-up form (it did until v22: /api/ice 401)
+    const c = await browser.newContext(), p = await c.newPage(), early = []; p.on('request', r => { if (r.url().includes('/api/ice')) early.push(1) })
+    await p.goto(BASE); await p.waitForSelector('#authBox'); await p.click('[data-k="auth-mode"][data-mode="signup"]'); await p.fill('#authBox [name=handle]', 'slowtypist'); await wait(3000)
+    ok(!early.length && await p.inputValue('#authBox [name=handle]') === 'slowtypist' && await p.locator('#authBox [name=dob]').count() === 1, 'a half-typed sign-up is still there after a few seconds'); await c.close()
+  }
   const A = await person('amy', 'Amy'), B = await person('bob', 'Bob')
   await match(A, B)
   ok(await flowing(A.page, '#remoteVideo'), 'a random call connects with the guard running')
@@ -78,9 +83,9 @@ try {
   {
     const ctx = await browser.newContext({ colorScheme: 'light' }), pg = await ctx.newPage(); await pg.goto(BASE); await pg.waitForSelector('#authBox')
     ok(await pg.evaluate(() => document.documentElement.dataset.theme) === 'light', 'a device set to light mode gets the light theme from the first paint (sign-in screen included)')
-    const bg = await pg.evaluate(() => getComputedStyle(document.body).backgroundColor)
+    const bg = await pg.evaluate(() => getComputedStyle(document.documentElement).backgroundColor)
     await pg.emulateMedia({ colorScheme: 'dark' }); await wait(800)
-    ok(await pg.evaluate(() => document.documentElement.dataset.theme) === 'dark' && bg !== await pg.evaluate(() => getComputedStyle(document.body).backgroundColor), '"Match my device" follows the device live when it switches to dark')
+    ok(await pg.evaluate(() => document.documentElement.dataset.theme) === 'dark' && bg !== await pg.evaluate(() => getComputedStyle(document.documentElement).backgroundColor), '"Match my device" follows the device live when it switches to dark')
     await ctx.close()
   }
   if (await A.page.$('[data-hs2="af-close"]')) await A.page.click('[data-hs2="af-close"]')
@@ -90,7 +95,7 @@ try {
   await A.page.click('[data-hstheme="light"]')
   ok(await A.page.evaluate(() => document.documentElement.dataset.theme) === 'light', 'Settings > Appearance: choosing Light switches straight away')
   await A.page.reload(); await A.page.waitForSelector('#view'); await wait(300)
-  ok(await A.page.evaluate(() => document.documentElement.dataset.theme) === 'light' && await A.page.evaluate(() => getComputedStyle(document.body).backgroundColor) === 'rgb(247, 244, 240)', '...and it is still light after a reload')
+  ok(await A.page.evaluate(() => document.documentElement.dataset.theme) === 'light' && await A.page.evaluate(() => getComputedStyle(document.documentElement).backgroundColor) === 'rgb(223, 232, 238)', '...and it is still light after a reload')
   if (await A.page.$('[data-hs2="af-close"]')) await A.page.click('[data-hs2="af-close"]')
   await A.page.evaluate(() => go('settings-appearance')); await A.page.waitForSelector('#hsTheme')
   await snap(A.page, 'g6-appearance-light')
