@@ -2,9 +2,8 @@
 // PURE module (no database). server/index.js gathers the inputs every few minutes and calls build(); tests import it directly.
 // Design + the decisions behind it: .ai-collab/shared-notes.md "Milestone 2" (Claude and Illusions both designed it).
 //
-// CLUE: nodes are concepts (canonical interests from recs.js canon()), plus two kinds of BRIDGE nodes that never get recommended
-//       themselves: facets 'f:<vibe>' and families 'fam:<name>'. Every edge keeps where its evidence came from and how sure we are:
-//         curated      hand-made families/related families in recs.js (small, the cold-start backbone)
+// CLUE: nodes are concepts (canonical interests from recs.js canon()), plus BRIDGE nodes that never get recommended
+//       themselves: facets 'f:<vibe>'. No hand-written topics: every link comes from people. Every edge keeps where its evidence came from and how sure we are:
 //         vibes        people tag the vibe of THEIR OWN interests from a fixed list (user-approved associations)
 //         profiles     interests listed together on profiles (NPMI, shrunk by support)
 //         connections  interests on either side of a GOOD connection (3+ min call, mutual follow): if people into A keep
@@ -13,31 +12,12 @@
 //       Evidence from different sources is combined with noisy-OR: w = 1 - prod(1 - w_i * c_i).
 // CLUE: relevance = Personalized PageRank from a person's seeds (restart 0.45, at most 3 hops). Bridges carry mass but are
 //       dropped from the final vector, so "both in the music family" alone never looks like a deep match.
-import { canon, familiesOf, FAMILY_NAMES, RELATED_PAIRS } from './recs.js'
+import { canon, conceptWords } from './recs.js'
 
 // Fixed vibe list (no free text: can't be used to write insults onto someone's interest). Plain, neutral words.
 export const FACETS = ['atmospheric', 'nostalgic', 'cozy', 'high-energy', 'experimental', 'handmade', 'competitive', 'deep-dive', 'outdoorsy', 'social', 'calm', 'funny']
 export const FACET_LABEL = { atmospheric: 'atmospheric', nostalgic: 'nostalgic', cozy: 'cozy', 'high-energy': 'high-energy', experimental: 'experimental', handmade: 'handmade', competitive: 'competitive', 'deep-dive': 'deep-dive', outdoorsy: 'outdoorsy', social: 'social', calm: 'calm', funny: 'funny' }
-// Small curated base so a brand-new site isn't empty. Low confidence on purpose: people's own tags outvote it quickly.
-const LEXICON = {
-  atmospheric: 'ambient, lo-fi, film photography, street photography, photography, architecture, urban exploration, indie games, synths, electronic, astronomy, jazz, classical, cinema, film',
-  nostalgic: 'vinyl, records, retro games, film photography, thrifting, vintage, anime, comics, manga, polaroid',
-  cozy: 'baking, knitting, tea, books, board games, cats, plants, gardening, coffee, crafts, journaling, sewing',
-  'high-energy': 'edm, techno, house, metal, punk, festivals, dance, football, basketball, crossfit, boxing, mma, skateboarding, esports',
-  experimental: 'electronic, synths, music production, digital art, 3d art, ai, modular synths, noise, game dev, 3d printing',
-  handmade: 'pottery, woodworking, knitting, sewing, crafts, calligraphy, diy, baking, leathercraft, jewellery',
-  competitive: 'chess, esports, poker, football, tennis, formula 1, speedrunning, boxing, debate, basketball',
-  'deep-dive': 'history, philosophy, physics, astronomy, programming, linux, warhammer, dungeons & dragons, documentaries, science',
-  outdoorsy: 'hiking, camping, climbing, bouldering, surfing, cycling, birdwatching, fishing, running, walking, mountains, nature',
-  social: 'karaoke, nightlife, board games, volunteering, dance, festivals, concerts, comedy, improv, book club',
-  calm: 'yoga, meditation, tea, gardening, fishing, birdwatching, reading, books, painting, pottery, walking',
-  funny: 'comedy, stand-up, improv, memes, podcasts'
-}
-// built on first use: recs.js and this file import each other, so nothing here may call canon() while modules load
-let LEX = null
-const lex = () => { if (!LEX) { LEX = new Map(); for (const [f, list] of Object.entries(LEXICON)) for (const t of list.split(',').map(x => canon(x.trim()))) (LEX.get(t) || LEX.set(t, new Set()).get(t)).add(f) } return LEX }
-
-export const PARAMS = { restart: 0.45, hops: 3, iters: 25, keep: 60, curatedFam: 0.6, curatedRel: 0.3, lexicon: 0.35, lexiconConf: 0.5, vibeW: 0.7, minSupport: 2, shrink: 3 }
+export const PARAMS = { restart: 0.45, hops: 3, iters: 25, keep: 60, vibeW: 0.7, minSupport: 2, shrink: 3 }
 
 const key = (a, b) => a < b ? a + '\u0001' + b : b + '\u0001' + a
 /** normalised PMI in [-1, 1] from counts */
@@ -62,12 +42,6 @@ export function build({ profiles = [], vibes = [], connections = [], contents = 
   const concepts = new Set([...df.keys()])
   for (const v of vibes) concepts.add(canon(v.concept))
   for (const l of contents) for (const c of l) concepts.add(canon(c))
-  // curated
-  for (const c of concepts) {
-    for (const f of familiesOf(c)) add(c, 'fam:' + f, 'curated', P.curatedFam, 0.6)
-    for (const f of lex().get(c) || []) add(c, 'f:' + f, 'curated', P.lexicon, P.lexiconConf)
-  }
-  for (const f of FAMILY_NAMES) for (const g of FAMILY_NAMES) if (f < g && RELATED_PAIRS.has(f + '|' + g)) add('fam:' + f, 'fam:' + g, 'curated', P.curatedRel, 0.6)
   // vibes: votes per (concept, facet), one per person
   const votes = new Map()
   for (const v of vibes) { const c = canon(v.concept); if (!c || !FACETS.includes(v.facet)) continue; const k = c + '\u0001' + v.facet; (votes.get(k) || votes.set(k, new Set()).get(k)).add(v.user) }
@@ -103,20 +77,7 @@ export function build({ profiles = [], vibes = [], connections = [], contents = 
   return { adj, df, N, stats: { concepts: concepts.size, edges, bySrc } }
 }
 
-export const isBridge = n => n.startsWith('f:') || n.startsWith('fam:')
-// an interest the lattice hasn't seen yet (typed a moment ago, before the next rebuild) still gets its obvious curated links,
-// so a brand-new interest is never worse off than in the old flat scorer
-const VIRT = new Map()
-function virtualEdges(n) {
-  if (isBridge(n)) return null
-  if (VIRT.has(n)) return VIRT.get(n)
-  const m = new Map()
-  for (const f of familiesOf(n)) m.set('fam:' + f, { w: PARAMS.curatedFam, c: 0.6, src: new Set(['curated']) })
-  for (const f of lex().get(n) || []) m.set('f:' + f, { w: PARAMS.lexicon, c: PARAMS.lexiconConf, src: new Set(['curated']) })
-  if (VIRT.size > 5000) VIRT.clear()
-  VIRT.set(n, m); return m
-}
-
+export const isBridge = n => n.startsWith('f:')
 /**
  * Personalized PageRank (power iteration, truncated at PARAMS.hops). seeds: Map(concept -> weight).
  * Returns Map(concept -> score), concepts only (bridges removed), top PARAMS.keep, scores sum to <= 1.
@@ -133,7 +94,7 @@ export function ppr(g, seeds, opts = {}) {
   for (let h = 1; h <= P.hops; h++) {
     const next = new Map()
     for (const [n, m] of frontier) {
-      const nb = g.adj.get(n) || virtualEdges(n); if (!nb || !nb.size) continue
+      const nb = g.adj.get(n); if (!nb || !nb.size) continue
       let sw = 0; for (const e of nb.values()) sw += e.w
       for (const [x, e] of nb) next.set(x, (next.get(x) || 0) + (1 - P.restart) * m * (e.w / sw))
     }
@@ -184,9 +145,7 @@ export function bestPath(g, mine, theirs) {
   return best && best.score > 0.02 ? best : null
 }
 
-/** "learning guitar" <-> "guitar", plus a short list of pairs where one person's thing needs the other's */
-const COMPLEMENT = [['photography', 'fashion'], ['photography', 'modelling'], ['screenwriting', 'acting'], ['game dev', 'digital art'], ['songwriting', 'music production'], ['singing', 'music production'], ['filmmaking', 'acting'], ['web development', 'design'], ['startups', 'programming'], ['podcasts', 'comedy']]
-const COMP = new Set(COMPLEMENT.flatMap(([a, b]) => [a + '|' + b, b + '|' + a]))
+/** "learning guitar" <-> "guitar" */
 export function complement(mine, theirs) {
   const raw = l => (l || []).map(x => String(x || '').toLowerCase().trim())
   const A = raw(mine), B = raw(theirs), Bc = new Set(B.map(canon)), out = []
@@ -195,7 +154,6 @@ export function complement(mine, theirs) {
     if (m && Bc.has(canon(m[2]))) out.push({ kind: 'learn', mine: canon(m[2]), theirs: canon(m[2]) })
   }
   for (const b of B) { const m = /^(learning|learn|beginner|new to|getting into)\s+(.+)$/.exec(b); if (m && A.map(canon).includes(canon(m[2]))) out.push({ kind: 'teach', mine: canon(m[2]), theirs: canon(m[2]) }) }
-  for (const a of A.map(canon)) for (const b of Bc) if (COMP.has(a + '|' + b)) out.push({ kind: 'pair', mine: a, theirs: b })
   return out
 }
 
@@ -237,5 +195,5 @@ export function intraListSimilarity(order, sigOf, k = 10) {
   for (let i = 0; i < ids.length; i++) for (let j = i + 1; j < ids.length; j++) { const a = sigOf(ids[i]), b = sigOf(ids[j]); let x = 0; for (const t of a) if (b.has(t)) x++; s += a.size + b.size - x ? x / (a.size + b.size - x) : 0; n++ }
   return n ? s / n : 0
 }
-/** the set used for diversity: concepts plus their families */
-export function signature(interests) { const s = new Set(); for (const c of (interests || []).map(canon).filter(Boolean)) { s.add(c); for (const f of familiesOf(c)) s.add('fam:' + f) } return s }
+/** the set used for diversity: the interests plus the words inside them */
+export function signature(interests) { const s = new Set(); for (const c of (interests || []).map(canon).filter(Boolean)) { s.add(c); for (const w of conceptWords(c)) s.add('w:' + w) } return s }

@@ -4,17 +4,18 @@ let failed = 0
 const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) failed++ }
 
 // ---- vocabulary ----
-ok(R.canon('  Movies ') === 'film' && R.canon('Soccer') === 'football' && R.canon('Synth') === 'synths' && R.canon('Film-Photography') === 'film photography', 'synonyms, plurals, case and dashes are normalised')
-ok(R.sim('Jazz', 'jazz') === 1, 'same interest = 1')
-ok(R.sim('Jazz', 'Music') === 0.5 && R.sim('Hiking', 'Camping') === 0.5, 'same family (jazz~music, hiking~camping) = 0.5')
-ok(R.sim('Gaming', 'Board games') === 0.25, 'related families (video games ~ board games) = 0.25')
-ok(R.sim('Chess', 'Jazz') === 0, 'unrelated = 0')
-ok(R.sim('jazz piano', 'Blues') === 0.5, 'unknown multi-word interests borrow meaning from known words inside them')
+ok(R.canon('  Film-Photography ') === 'film photography' && R.canon('CAFÉ') === 'cafe', 'case, dashes, spaces and accents do not matter')
+ok(R.canon('映画') === '映画' && R.sim('映画', '映画') === 1, 'interests work in any alphabet')
+ok(R.sim('Jazz', 'jazz') === 1 && R.sim('Synth', 'synths') === 1, 'same interest = 1, plural or not')
+ok(R.sim('jazz piano', 'Jazz') === 0.5, 'sharing a word makes two interests close')
+ok(R.sim('Zorbel', 'Quint') === 0 && R.sim('Chess', 'Jazz') === 0, 'nothing in common = 0')
+{ const fs = await import('node:fs'); ok(!['recs', 'lattice', 'feed'].some(f => /FAMILIES|SYNONYMS|LEXICON|COMPLEMENT/.test(fs.readFileSync(new URL(`../server/${f}.js`, import.meta.url), 'utf8'))), 'no hand-written topic list anywhere in the matching') }
 ok(R.sim('Knitting', 'Climbing') === 0, 'before learning, knitting and climbing are unrelated')
 R.learnLinks([['Climbing', 'Knitting'], ['climbing', 'knitting', 'jazz'], ['Climbing', 'Knitting', 'Chess']])
 ok(R.sim('Knitting', 'Climbing') > 0.4, 'links learned from real profiles ("people who list climbing also list knitting")')
+R.learnLinks([['Coffee', 'Night walks'], ['Vorble']])
+ok(R.interestsInText('Sunday night walk, bring some coffee').sort().join() === 'coffee,night walks' && !R.interestsInText('football').length, 'event text is matched to interests people here really wrote')
 R.learnLinks([])
-ok(R.interestsInText('Sunday walk, bring a camera and some coffee').sort().join() === 'coffee,photography,walking', 'event text is mapped to interests')
 
 // ---- learning rules ----
 const L = R.callLessons
@@ -29,7 +30,7 @@ ok(Math.abs(R.decayed('i:jazz', 10, 0, R.HALF_LIFE.i) - 5) < 1e-9 && Math.abs(R.
 const now = Date.now(), old = now - 90 * 86400e3
 const people = new Map([
   ['jazzfan', { id: 'jazzfan', name: 'Jazz Fan', interests: ['Jazz'], created: old }],
-  ['musico', { id: 'musico', name: 'Musico', interests: ['Music', 'Baking'], created: old }],
+  ['musico', { id: 'musico', name: 'Musico', interests: ['Jazz piano', 'Baking'], created: old }],
   ['chessy', { id: 'chessy', name: 'Chessy', interests: ['Chess'], created: old }],
   ['local', { id: 'local', name: 'Local', interests: ['Chess'], city: 'Leeds', country: 'GB', created: old }],
   ['newbie', { id: 'newbie', name: 'Newbie', interests: ['Chess'], created: now - 86400e3 }],
@@ -38,9 +39,9 @@ const people = new Map([
 const base = (over = {}) => ({ me: { id: 'me', interests: ['Jazz', 'Cooking'], city: 'Leeds', country: 'GB', learn: true }, aff: { i: new Map(), p: new Map() }, follows: new Set(), followersOf: new Map(), people, reports: new Map(), now, ...over })
 const S = (ctx, id) => R.scorePerson(ctx, people.get(id), { noJitter: true })
 let c = base()
-ok(S(c, 'jazzfan').s > S(c, 'musico').s && S(c, 'musico').s > S(c, 'chessy').s, 'exact match > same family > unrelated')
+ok(S(c, 'jazzfan').s > S(c, 'musico').s && S(c, 'musico').s > S(c, 'chessy').s, 'exact match > shares a word > unrelated')
 ok(S(c, 'jazzfan').direct && S(c, 'jazzfan').why[0] === 'You both like Jazz', 'exact match reason: "You both like Jazz"')
-ok(S(c, 'musico').related && /close to your/.test(S(c, 'musico').why[0]), 'family match reason: "Into music, close to your jazz"')
+ok(S(c, 'musico').related && /close to your/.test(S(c, 'musico').why[0]), 'close match reason: "Into jazz piano, close to your jazz"')
 ok(S(c, 'local').s > S(c, 'chessy').s && S(c, 'local').why.includes('Also in Leeds'), 'same town ranks higher, with "Also in Leeds"')
 ok(S(c, 'newbie').s > S(c, 'chessy').s && S(c, 'newbie').why.includes('New to hellosame'), 'new people get a boost so they get seen')
 c = base({ aff: { i: new Map(), p: new Map([['chessy', 4]]) } })

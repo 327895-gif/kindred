@@ -71,7 +71,6 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) failed+
 // ---------------- 4. complementary ----------------
 {
   ok(L.complement(['Learning guitar'], ['Guitar'])[0]?.kind === 'learn' && L.complement(['Guitar'], ['learning guitar'])[0]?.kind === 'teach', '"Learning guitar" pairs with "Guitar" (both directions)')
-  ok(L.complement(['Photography'], ['Fashion'])[0]?.kind === 'pair', 'photography + fashion is a complementary pair')
 }
 
 // ---------------- 5. scorePerson with the lattice ----------------

@@ -92,7 +92,7 @@ const feedAct = (uid, item, kind, on = true) => on ? run('INSERT INTO feed_acts(
 //       Nothing is recorded when "Learn from my activity" (learnFromKindred) is off. Tests speed time up with REC_TIME_SCALE.
 const TS = Number(process.env.REC_TIME_SCALE) || 1
 const canLearn = uid => { const u = one('SELECT settings FROM users WHERE id=?', uid); return !!u && settingsOf(u).learnFromKindred }
-const rejectedOf = uid => new Set(q("SELECT concept c FROM interest_feedback WHERE user_id=? AND verdict='rejected'", uid).map(r => r.c))
+const rejectedOf = uid => new Set(q("SELECT concept c FROM interest_feedback WHERE user_id=? AND verdict='rejected'", uid).map(r => Rec.canon(r.c)))
 function learnKey(uid, key, delta, kind = 'other') {
   if (!delta) return
   if (key.startsWith('i:') && one("SELECT 1 x FROM interest_feedback WHERE user_id=? AND concept=? AND verdict='rejected'", uid, key.slice(2))) return // they said "not me"
@@ -116,7 +116,7 @@ function learnAbout(uid, about, personDelta, interestDelta, extraInterests, kind
 function learnTopics(uid, topics, delta, kind) { if (uid && canLearn(uid)) learnInterests(uid, topics, delta, kind) }
 function affinityOf(uid) {
   const i = new Map(), p = new Map(), t = now()
-  for (const r of q('SELECT key, w, t FROM affinity WHERE user_id=?', uid)) { const w = Rec.decayed(r.key, r.w, r.t, t); if (Math.abs(w) < 0.05) continue; (r.key[0] === 'p' ? p : i).set(r.key.slice(2), w) }
+  for (const r of q('SELECT key, w, t FROM affinity WHERE user_id=?', uid)) { const w = Rec.decayed(r.key, r.w, r.t, t); if (Math.abs(w) < 0.05) continue; if (r.key[0] === 'p') p.set(r.key.slice(2), w); else { const c = Rec.canon(r.key.slice(2)); i.set(c, (i.get(c) || 0) + w) } }
   // views/likes tracked in the browser (users.signals) count a little, on a log scale
   const sig = J(one('SELECT signals FROM users WHERE id=?', uid)?.signals, {}) || {}
   for (const [k, v] of Object.entries(sig)) { const c = Rec.canon(k); if (c) i.set(c, (i.get(c) || 0) + 0.3 * Math.log1p(Math.max(0, v))) }

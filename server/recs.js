@@ -9,65 +9,18 @@ import * as LAT from './lattice.js'
 //   3. every score comes with short human reasons ("You both like jazz", "Theo is going"), shown on the cards.
 
 // ---------- 1. interest vocabulary ----------
-const FAMILIES = {
-  music: 'music, jazz, hip hop, rap, rock, metal, punk, indie, pop, k-pop, classical, opera, electronic, edm, techno, house, dj, djing, synths, vinyl, records, guitar, piano, drums, bass, singing, choir, songwriting, music production, r&b, soul, funk, country, folk, blues, reggae, afrobeats, latin, concerts, festivals, karaoke, lo-fi',
-  film: 'film, tv, documentaries, animation, anime, filmmaking, screenwriting, acting, theatre, cinema, netflix, k-drama',
-  performing: 'dance, theatre, acting, singing, comedy, stand-up, improv, karaoke, musicals, magic',
-  gaming: 'gaming, esports, minecraft, pc gaming, console gaming, nintendo, playstation, xbox, speedrunning, retro games, indie games, game dev, vr',
-  tabletop: 'board games, card games, chess, dungeons & dragons, tabletop, puzzles, poker, magic the gathering, warhammer',
-  sports: 'sports, football, basketball, baseball, american football, cricket, rugby, tennis, golf, formula 1, motorsport, boxing, mma, wrestling, hockey, volleyball, badminton, table tennis, athletics, skating, skateboarding, snowboarding, skiing, surfing, swimming, martial arts, cycling',
-  fitness: 'fitness, gym, running, cycling, yoga, pilates, weightlifting, crossfit, calisthenics, climbing, bouldering, hiking, marathons, wellness, meditation, swimming',
-  outdoors: 'outdoors, hiking, camping, nature, gardening, fishing, birdwatching, walking, climbing, mountains, beach, plants',
-  food: 'food, cooking, baking, coffee, tea, wine, beer, cocktails, vegan, restaurants, bbq, street food, recipes',
-  travel: 'travel, backpacking, languages, culture, road trips, vanlife',
-  art: 'art, drawing, painting, illustration, sculpture, design, graphic design, photography, film photography, street photography, crafts, knitting, sewing, pottery, calligraphy, tattoos, digital art, 3d art, animation, architecture',
-  reading: 'books, writing, poetry, fiction, fantasy, sci-fi, manga, comics, journaling, history, philosophy, book club',
-  tech: 'tech, programming, ai, web development, startups, crypto, gadgets, hardware, linux, cybersecurity, robotics, data science, game dev, 3d printing, electronics',
-  science: 'science, space, astronomy, physics, biology, chemistry, maths, psychology, history, environment, philosophy',
-  fashion: 'fashion, streetwear, sneakers, makeup, beauty, skincare, thrifting, vintage, jewellery',
-  pets: 'pets, dogs, cats, animals, horses, birds, reptiles',
-  community: 'volunteering, activism, politics, debate, spirituality, religion, parenting, mental health, self improvement, career, business, entrepreneurship, investing, personal finance, podcasts, memes, nightlife',
-  making: 'diy, woodworking, home improvement, mechanics, cars, motorbikes, 3d printing, electronics, crafts, sewing'
-}
-const RELATED = [['music', 'performing'], ['film', 'performing'], ['film', 'reading'], ['film', 'art'], ['gaming', 'tabletop'], ['gaming', 'tech'], ['sports', 'fitness'],
-  ['fitness', 'outdoors'], ['outdoors', 'travel'], ['food', 'travel'], ['art', 'fashion'], ['art', 'making'], ['reading', 'science'], ['tech', 'science'], ['tech', 'making'],
-  ['making', 'sports'], ['pets', 'outdoors'], ['community', 'reading']]
-const SYNONYMS = {
-  movies: 'film', movie: 'film', films: 'film', cinema: 'film', 'tv shows': 'tv', series: 'tv', television: 'tv', 'video games': 'gaming', games: 'gaming', 'videogames': 'gaming', gamer: 'gaming',
-  coding: 'programming', code: 'programming', 'software': 'programming', 'web dev': 'web development', dnd: 'dungeons & dragons', 'd&d': 'dungeons & dragons', f1: 'formula 1',
-  reading: 'books', 'hip-hop': 'hip hop', hiphop: 'hip hop', 'sci fi': 'sci-fi', scifi: 'sci-fi', 'science fiction': 'sci-fi', motorcycles: 'motorbikes', bikes: 'cycling', biking: 'cycling',
-  soccer: 'football', 'working out': 'fitness', workout: 'fitness', lifting: 'weightlifting', 'rock climbing': 'climbing', photo: 'photography', photos: 'photography', analog: 'film photography',
-  'analogue photography': 'film photography', '35mm': 'film photography', synth: 'synths', synthesizers: 'synths', 'electronic music': 'electronic', 'classical music': 'classical',
-  'board game': 'board games', boardgames: 'board games', 'stand up': 'stand-up', 'standup': 'stand-up', 'house music': 'house', plant: 'plants', houseplants: 'plants', 'ai art': 'digital art',
-  walk: 'walking', walks: 'walking', camera: 'photography', cameras: 'photography', recipe: 'recipes', picnic: 'food', hike: 'hiking', hikes: 'hiking', run: 'running', gig: 'concerts', gigs: 'concerts',
-  math: 'maths', mathematics: 'maths', astro: 'astronomy', 'mental health': 'mental health', meditating: 'meditation', 'k pop': 'k-pop', kpop: 'k-pop', 'lofi': 'lo-fi', 'lo fi': 'lo-fi'
-}
-const FAM_OF = new Map()   // canonical term -> Set(family)
-for (const [f, list] of Object.entries(FAMILIES)) for (const t of list.split(',').map(s => s.trim())) (FAM_OF.get(t) || FAM_OF.set(t, new Set()).get(t)).add(f)
-for (const f of Object.keys(FAMILIES)) (FAM_OF.get(f) || FAM_OF.set(f, new Set()).get(f)).add(f) // a family name belongs to itself
-const REL = new Set(RELATED.flatMap(([a, b]) => [a + '|' + b, b + '|' + a]))
-const TERMS = [...FAM_OF.keys(), ...Object.keys(SYNONYMS)].sort((a, b) => b.length - a.length)
-
-/** "  Film-Photography " -> "film photography"; "Movies" -> "film"; "Synth" -> "synths" */
-export function canon(t) {
-  let s = String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9&+#' -]+/g, ' ').replace(/\s+/g, ' ').trim()
-  if (!s) return ''
-  if (SYNONYMS[s]) return SYNONYMS[s]
-  if (FAM_OF.has(s)) return s
-  const sp = s.replace(/-/g, ' '); if (SYNONYMS[sp]) return SYNONYMS[sp]; if (FAM_OF.has(sp)) return sp
-  if (s.endsWith('s') && (FAM_OF.has(s.slice(0, -1)) || SYNONYMS[s.slice(0, -1)])) return SYNONYMS[s.slice(0, -1)] || s.slice(0, -1)
-  if (FAM_OF.has(s + 's')) return s + 's'
-  return s
-}
-/** families of a term; unknown multi-word terms borrow from known words inside them ("jazz piano" -> music) */
-export function familiesOf(c) {
-  if (FAM_OF.has(c)) return FAM_OF.get(c)
-  const out = new Set(); const words = ' ' + c + ' '
-  for (const t of TERMS) if (t.length > 2 && words.includes(' ' + t + ' ')) for (const f of FAM_OF.get(canon(t)) || []) out.add(f)
-  return out
-}
+// CLUE: there used to be a hand-written list of topics, families and synonyms here. It is gone and must not come back (owner's rule:
+//       "it doesn't need a keyword for every possible thing in existence"). Interests are whatever people type. Two are close when they
+//       are the same words, share a word, or real people list them together; what words MEAN is handled by server/meaning.js.
+/** "  Film-Photography " -> "film photography" */
+export const canon = t => String(t || '').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^\p{L}\p{N}&+#' ]+/gu, ' ').replace(/\s+/g, ' ').trim().normalize('NFC')
+const stem = w => w.length > 3 && w.endsWith('s') && !w.endsWith('ss') ? w.slice(0, -1) : w
+const wordsIn = new Map()
+/** the words inside an interest, for spotting "jazz" in "jazz piano" */
+export function conceptWords(c) { let w = wordsIn.get(c); if (!w) { if (wordsIn.size > 20000) wordsIn.clear(); wordsIn.set(c, w = new Set(c.split(' ').filter(x => x.length > 2).map(stem))) } return w }
 /** learned links from the site's own users: co-occurrence of interests on profiles. Rebuilt by the server every few minutes. */
 let learnedLinks = new Map() // "a|b" -> 0..1
+let known = new Map()        // every interest on a profile here -> its words
 export function learnLinks(interestLists) {
   const n = new Map(), co = new Map(), spell = new Map()
   for (const list of interestLists) for (const raw of list) { const c = canon(raw), t = String(raw || '').trim(); if (!c || !t || t === t.toLowerCase() && c === t) continue; const m = spell.get(c) || spell.set(c, new Map()).get(c); m.set(t, (m.get(t) || 0) + 1) }
@@ -77,27 +30,26 @@ export function learnLinks(interestLists) {
     for (const a of u) n.set(a, (n.get(a) || 0) + 1)
     for (let i = 0; i < u.length; i++) for (let j = i + 1; j < u.length; j++) { const k = u[i] < u[j] ? u[i] + '|' + u[j] : u[j] + '|' + u[i]; co.set(k, (co.get(k) || 0) + 1) }
   }
+  known = new Map([...n.keys()].filter(c => c.length > 2).map(c => [c, c.split(' ').map(stem)]))
   const out = new Map()
   for (const [k, c] of co) { if (c < 2) continue; const [a, b] = k.split('|'); const v = c / Math.sqrt(n.get(a) * n.get(b)); if (v >= 0.2) { out.set(a + '|' + b, v); out.set(b + '|' + a, v) } }
   learnedLinks = out; return out.size / 2
 }
-/** how close two interests are: 1 same, 0.5 same family, 0.25 related families, up to 0.6 learned from users */
+/** how close two interests are: 1 same, up to 0.5 when they share words, up to 0.6 learned from users */
 export function sim(a, b) {
   a = canon(a); b = canon(b); if (!a || !b) return 0
   if (a === b) return 1
-  let s = 0
-  const fa = familiesOf(a), fb = familiesOf(b)
-  for (const f of fa) { if (fb.has(f)) { s = 0.5; break } }
-  if (s < 0.25) for (const f of fa) for (const g of fb) if (REL.has(f + '|' + g)) { s = 0.25; break }
+  const A = conceptWords(a), B = conceptWords(b); let n = 0; for (const w of A) if (B.has(w)) n++
+  let s = n && A.size === B.size && n === A.size ? 1 : n ? 0.5 * n / Math.min(A.size, B.size) : 0
   const l = learnedLinks.get(a + '|' + b); if (l) s = Math.max(s, Math.min(0.6, l * 0.75))
   return s
 }
-/** interests mentioned in free text (event titles/descriptions) */
+/** interests mentioned in free text (event titles/descriptions): only ones real people here have written on their profile */
 export function interestsInText(text) {
-  const words = ' ' + String(text || '').toLowerCase().replace(/[^a-z0-9&+' -]+/g, ' ').replace(/\s+/g, ' ') + ' '
-  const out = new Set()
-  for (const t of TERMS) if (t.length > 2 && words.includes(' ' + t + ' ')) out.add(canon(t))
-  return [...out]
+  const words = canon(text).split(' ').map(stem), at = new Map(), out = []
+  words.forEach((w, i) => (at.get(w) || at.set(w, []).get(w)).push(i))
+  for (const [c, parts] of known) if ((at.get(parts[0]) || []).some(i => parts.every((p, k) => words[i + k] === p))) out.push(c)
+  return out
 }
 export const pretty = t => String(t || '').trim()
 /** canonical concept -> display label: 'film photography' -> 'Film photography', 'dj' -> 'DJ' */
@@ -269,5 +221,3 @@ export function scoreEvent(ctx, e, goingIds) {
   return { s: Math.round(s * 100) / 100, why: why.slice(0, 2) }
 }
 // for server/lattice.js (the Connection Lattice builds its curated backbone from these)
-export const FAMILY_NAMES = Object.keys(FAMILIES)
-export const RELATED_PAIRS = REL
