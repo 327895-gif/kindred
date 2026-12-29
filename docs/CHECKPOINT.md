@@ -2,7 +2,7 @@
 
 (Repo and some identifiers still say Kindred: kindred.js, learnFromKindred, kindred.db. The product is **hellosame**, always lowercase.)
 
-## v31, where things sit: a pass over every page (2026-12-29). READ THIS ONE FIRST
+## v32, where things sit: a pass over every page (2026-12-29). READ THIS ONE FIRST
 Every page was photographed at desktop and phone size, dark and partly light, and fixed from the pictures. Code: `public/pages.js` (Settings, Safety, About, new post) and the last block of public/shell.css.
 - **Home, nobody live**: the people who are not live stand beside the random chat box, instead of an empty right half.
 - **Settings**: rebuilt. Opens on Account. Real switches only. Removed because nothing was behind them: Connect YouTube / Spotify, email notifications, reduce motion, text size, "who can contact you", camera preview, and the site accent colour (ignored since v27). Added: Guestbook open, Show which room I'm in.
