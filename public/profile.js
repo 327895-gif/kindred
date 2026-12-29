@@ -26,7 +26,7 @@
 
   // ---------- the guestbook ----------
   const COLORS = ['#1f1f1f', '#d0312d', '#e8902c', '#f2cf3b', '#2f7d4f', '#2d63c8', '#8b4fb3', '#f4f1ea']
-  let pen = { c: COLORS[0], w: 8 }, strokes = [], stroke = null, book = ''
+  let pen = { c: COLORS[0], w: 8 }, strokes = [], book = ''
   const form = id => `<form id="gbForm" class="gb-form" data-keep="book:${esc(id)}"><textarea id="gbText" name="text" maxlength="500" rows="2" placeholder="Write to ${esc(first(id))}" aria-label="Write in ${esc(first(id))}’s guestbook"></textarea>
     <div id="gbDraw" hidden><canvas id="gbSheet" width="${W}" height="${H}" aria-label="Draw something for ${esc(first(id))}"></canvas><div class="pl-pens" role="group" aria-label="Pens">${COLORS.map(c => `<button type="button" class="pl-ink" data-pf="ink" data-c="${c}" style="--ink-c:${c}" aria-label="${c === '#f4f1ea' ? 'Rub out' : 'Colour ' + c}" aria-pressed="${c === pen.c}"></button>`).join('')}<input type="range" id="gbWidth" min="2" max="50" value="${pen.w}" aria-label="Pen size"><button type="button" class="button" data-pf="undo">Undo</button></div></div>
     <div class="gb-row"><button type="button" class="button" data-pf="draw" aria-expanded="false">Draw something</button><button class="button primary">Sign</button><small>Anyone who can see this page can read it.</small></div></form>`
@@ -53,16 +53,7 @@
   window.hsOnNow = id => { const t = (state.playingNow || {})[id]; return t ? `<button class="pn-line" data-r3="tab" data-v="playing"><small>Playing now</small> <span>${esc(t)}</span></button>` : '' }
 
   // ---------- drawing in someone's book ----------
-  function line(x, s) { x.strokeStyle = s.c; x.lineWidth = s.w; x.lineCap = x.lineJoin = 'round'; x.beginPath(); x.moveTo(s.p[0], s.p[1]); if (s.p.length === 2) x.lineTo(s.p[0], s.p[1] + .01); for (let i = 2; i < s.p.length; i += 2) x.lineTo(s.p[i], s.p[i + 1]); x.stroke() }
-  function paint() { const x = $('#gbSheet')?.getContext('2d'); if (!x) return; x.fillStyle = '#f4f1ea'; x.fillRect(0, 0, W, H); for (const s of strokes) line(x, s); if (stroke) line(x, stroke) }
-  const spot = e => { const r = $('#gbSheet').getBoundingClientRect(), c = (v, m) => Math.min(m, Math.max(0, Math.round(v))); return [c((e.clientX - r.left) / r.width * W, W), c((e.clientY - r.top) / r.height * H, H)] }
-  const end = () => { if (stroke) strokes.push(stroke); stroke = null }
-  document.addEventListener('pointerdown', e => { if (e.target.id !== 'gbSheet' || e.button || stroke) return; e.preventDefault(); try { e.target.setPointerCapture(e.pointerId) } catch {} stroke = { c: pen.c, w: pen.w, p: spot(e), pid: e.pointerId }; paint() })
-  document.addEventListener('pointermove', e => {
-    if (!stroke || e.pointerId !== stroke.pid) return; if (!$('#gbSheet')) return void (stroke = null)
-    for (const ev of e.getCoalescedEvents?.() || [e]) { const [a, b] = spot(ev), p = stroke.p, n = p.length; if (Math.hypot(a - p[n - 2], b - p[n - 1]) < 4) continue; line($('#gbSheet').getContext('2d'), { ...stroke, p: [p[n - 2], p[n - 1], a, b] }); p.push(a, b); if (p.length >= 598) { const { c, w, pid } = stroke; end(); stroke = { c, w, pid, p: [a, b] } } }
-  })
-  for (const t of ['pointerup', 'pointercancel']) document.addEventListener(t, e => { if (stroke && e.pointerId === stroke.pid) end() })
+  const P = window.HSPen({ id: 'gbSheet', pen: () => pen, base: x => { x.fillStyle = '#f4f1ea'; x.fillRect(0, 0, W, H); for (const s of strokes) window.HSPen.line(x, s) }, done: s => strokes.push(s) }), paint = P.paint
   document.addEventListener('input', e => { if (e.target.id === 'gbWidth') pen.w = Number(e.target.value) })
 
   // ---------- clicks and forms ----------
@@ -96,7 +87,7 @@
   const _render = window.render
   window.render = function () {
     const old = $('#view form[data-keep]'), a = document.activeElement, had = old?.contains(a) ? { a, s: a.selectionStart, e: a.selectionEnd } : null
-    if (book && showing() !== book) { strokes = []; stroke = null; book = '' } // a drawing belongs to the person it was for
+    if (book && showing() !== book) { strokes = []; P.drop(); book = '' } // a drawing belongs to the person it was for
     _render.apply(this, arguments)
     const now = $('#view form[data-keep]'), key = showing()
     if (old && now && old !== now && old.dataset.keep === now.dataset.keep) { now.replaceWith(old); if (had) { had.a.focus(); try { had.a.setSelectionRange(had.s, had.e) } catch {} } } else if (now) paint()

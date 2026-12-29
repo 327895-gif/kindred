@@ -35,6 +35,8 @@
     leave: '<path d="M4 15c4-4 12-4 16 0l-2 3-3-1v-2.5a10 10 0 0 0-6 0V17l-3 1z"/>',
     shuffle: '<path d="M3 7h3c4 0 6 10 10 10h5M3 17h3c1.6 0 2.8-1.6 3.9-3.5M14 9.5C15 8 16 7 18 7h3M18 4l3 3-3 3M18 14l3 3-3 3"/>',
     users: '<circle cx="9" cy="8" r="3"/><path d="M3 20c0-4 3-6 6-6s6 2 6 6M16 5a3 3 0 0 1 0 6M18 14c2 1 3 3 3 6"/>',
+    look: '<circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M18.4 5.6L17 7M7 17l-1.4 1.4"/>',
+    table: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 15l3-4 3 3 2-2 3 3"/>',
     link: '<path d="M10 14a4 4 0 0 0 6 0l3-3a4 4 0 0 0-6-6l-1 1M14 10a4 4 0 0 0-6 0l-3 3a4 4 0 0 0 6 6l1-1"/>'
   }
   const ic = n => `<svg viewBox="0 0 24 24" class="hs-i" aria-hidden="true">${SVG[n]}</svg>`
@@ -72,6 +74,7 @@
       case 'presence': S.livePeople = m.people; if (S.pendingOut && !m.people.some(p => p.id === S.pendingOut)) S.pendingOut = null; rerender(); break
       case 'changed': window.K && K.refresh(); window.dispatchEvent(new CustomEvent('hs-ws', { detail: m })); break
       case 'here': case 'place-changed': case 'place-gone': case 'guestbook-changed': window.dispatchEvent(new CustomEvent('hs-ws', { detail: m })); break // public/places.js, public/profile.js
+      case 'table': case 'table-ink': case 'table-no': if (S.call) window.HSCalls?.msg(m); break // public/calls.js
       case 'rooms': for (const r of openRooms) r.occupancy = m.occupancy[r.id] || 0; if (!S.room) rerender(); break
       case 'live-ok': if (S.afterLive) { const id = S.afterLive; S.afterLive = null; sendRequest(id) } break
       case 'not-live': S.live = false; S.afterLive = null; toast(m.reason === 'verify' ? 'Verify your email to go live. Check your inbox, or resend it in Settings.' : 'You are not live. Check "Show me in people discovery" in Settings.'); renderDock(); releaseMedia(); rerender(); break
@@ -129,13 +132,22 @@
   }
   function applyEnabled() {
     S.stream?.getAudioTracks().forEach(t => { t.enabled = S.micOn })
-    S.stream?.getVideoTracks().forEach(t => { t.enabled = S.camOn })
+    S.stream?.getVideoTracks().forEach(t => { t.enabled = S.camOn }); if (S.look) S.look.enabled = S.camOn
+    refreshLook()
     document.querySelectorAll('.hs-camoff-self').forEach(el => { el.hidden = S.camOn })
   }
   function releaseMedia(force) {
     if (!force && (S.live || S.call || S.room || S.studio || S.lobby || S.random || S.homeCam)) return
-    S.homeCam = false; stopMeter(); S.stream?.getTracks().forEach(t => t.stop()); S.stream = null
+    S.homeCam = false; stopMeter(); window.HSLooks?.stop(); S.look = S.shown = null; S.stream?.getTracks().forEach(t => t.stop()); S.stream = null
   }
+  // CLUE: what others get is the camera, or the camera with your look on it (public/looks.js). S.stream always stays the real camera.
+  function outVideo() {
+    const raw = S.stream?.getVideoTracks()[0], X = window.HSLooks, t = raw && S.camOn && X?.on() ? X.use(raw) : null // camera off = the real, switched-off camera at once, not whenever the next picture gets drawn
+    if (!t) { X?.stop(); S.look = S.shown = null; return raw }
+    if (S.look !== t) { S.look = t; S.shown = new MediaStream([t]) } return t
+  }
+  const outTracks = () => [...(S.stream?.getAudioTracks() || []), outVideo()].filter(Boolean)
+  function refreshLook() { if (!S.stream) return; const was = S.look, t = outVideo(); if (S.look !== was) { for (const s of allSenders()) if (s.track?.kind === 'video') s.replaceTrack(t).catch(() => {}) } attachSelf() }
   function allSenders() {
     const pcs = []; if (S.call?.pc) pcs.push(S.call.pc); if (S.room) for (const r of S.room.peers.values()) if (r.pc) pcs.push(r.pc)
     return pcs.flatMap(pc => pc.getSenders())
@@ -146,12 +158,13 @@
     let ns; try { ns = await navigator.mediaDevices.getUserMedia({ [kind]: { deviceId: { exact: id } } }) } catch { return toast('Could not switch to that device.') }
     const nt = kind === 'video' ? ns.getVideoTracks()[0] : ns.getAudioTracks()[0]; if (!nt) return
     const old = kind === 'video' ? S.stream.getVideoTracks()[0] : S.stream.getAudioTracks()[0]
-    for (const s of allSenders()) if (s.track && s.track.kind === nt.kind) s.replaceTrack(nt).catch(() => {})
+    if (kind === 'video' && S.look) window.HSLooks.use(nt) // the look carries on with the new camera
+    else for (const s of allSenders()) if (s.track && s.track.kind === nt.kind) s.replaceTrack(nt).catch(() => {})
     if (old) { S.stream.removeTrack(old); old.stop() }
     S.stream.addTrack(nt); applyEnabled(); attachSelf()
     if (kind === 'audio') startMeter()
   }
-  function attachSelf() { document.querySelectorAll('video.self').forEach(v => { if (v.srcObject !== S.stream) v.srcObject = S.stream; try { const p = v.play?.(); p?.catch?.(() => {}) } catch {} }) }
+  function attachSelf() { document.querySelectorAll('video.self, #hsRaw').forEach(v => { const want = v.id !== 'hsRaw' && S.shown || S.stream; if (v.srcObject !== want) v.srcObject = want; try { const p = v.play?.(); p?.catch?.(() => {}) } catch {} }) }
   async function fillDevices() {
     if (!navigator.mediaDevices?.enumerateDevices) return
     let list = []; try { list = await navigator.mediaDevices.enumerateDevices() } catch { return }
@@ -380,8 +393,8 @@
           <div><button class="button primary" data-live="call-report">Report and leave</button><button class="button" data-live="hangup">Leave</button><button class="hs-textlink" data-live="guard-show">Show anyway</button></div></div>`)
         K.api('POST', '/api/safety/flag', { dir: 'in', partner: p.userId }).catch(() => {})
       } })
-    const lv = $id('localVideo')
-    if (lv) stopOut = HSGuard.watch(lv, { dir: 'out', onFlag: async () => {
+    const lv = $id('localVideo'), raw = $id('hsRaw') // the check looks at the real camera, never at the look on top of it
+    if (lv) stopOut = HSGuard.watch(raw || lv, { dir: 'out', onFlag: async () => {
       if (!S.camOn) return
       S.camOn = false; applyEnabled(); redrawToggles(); if (S.call) drawCallCtrls()
       const pip = lv.closest('.hs-pip'); $id('hsGuardSelf')?.remove()
@@ -394,7 +407,7 @@
   async function callReport() {
     if (!reasons) try { reasons = (await K.api('GET', '/api/config')).reasons } catch { reasons = [{ k: 'other', label: 'Something else' }] }
     const p = S.call?.partner; if (!p) return
-    S.reportFrame = HSGuard?.snapshot($id('remoteVideo')) || ''
+    S.reportFrame = HSGuard?.snapshot($id('remoteVideo')) || ''; if (window.HSCalls?.hasTable()) S.reportFrame = await HSCalls.evidence(S.reportFrame) || ''
     S.reportChat = (S.call.chat || []).slice(-20).map(m => [m.me ? 'You' : (m.name || p.name), m.text])
     S.reportWho = { id: p.userId, name: p.name }
     $id('hsCReport')?.remove()
@@ -430,7 +443,7 @@
     o.innerHTML = `<header class="hs-top"><img src="${esc(avatarOf(p.userId, p.name, p.avatarUrl))}" alt=""><div class="hs-top-who"><b>${esc(p.name)}</b><small class="${why ? 'hs-top-why' : ''}">${esc(sub)}</small></div><span class="hs-timer" id="hsTimer">00:00</span><div class="hs-sp"></div>
       <button class="button small" data-live="call-panel" data-panel="profile">View profile</button><button class="button small subtle" data-live="call-report">Report</button></header><div id="hsBanner"></div>
       <div class="hs-main"><div class="hs-stage-wrap"><div class="hs-stage" id="hsStage"><video id="remoteVideo" autoplay playsinline></video><div class="hs-wait" id="liveWait">Connecting to ${esc(p.name)}…</div>${why ? `<div class="hs-ice" id="hsIce"><b>${esc(why)}</b><span>A good place to start.</span></div>` : ''}
-        <div class="hs-pip"><video id="localVideo" class="self" autoplay playsinline muted></video><div class="hs-camoff hs-camoff-self" ${S.camOn ? 'hidden' : ''}>Camera off</div></div></div></div>
+        <div class="hs-pip"><video id="localVideo" class="self" autoplay playsinline muted></video><video id="hsRaw" autoplay playsinline muted aria-hidden="true"></video><div class="hs-camoff hs-camoff-self" ${S.camOn ? 'hidden' : ''}>Camera off</div></div></div></div>
         <aside class="hs-side" id="hsSide" hidden></aside></div>
       <footer class="hs-ctrls" id="hsCtrls"></footer>`
     document.body.appendChild(o); document.body.classList.add('hs-noscroll')
@@ -464,7 +477,7 @@
     rv.addEventListener('loadedmetadata', fit); rv.addEventListener('resize', fit)
     if (typeof RTCPeerConnection === 'undefined') return
     const pc = S.call.pc = new RTCPeerConnection(ICE)
-    S.stream?.getTracks().forEach(t => pc.addTrack(t, S.stream))
+    outTracks().forEach(t => pc.addTrack(t, S.stream)); attachSelf()
     pc.ontrack = e => { rv.srcObject = e.streams[0]; $id('liveWait')?.remove(); if (S.call && !S.call.started) S.call.started = Date.now() }
     pc.onicecandidate = e => { if (e.candidate) tx({ type: 'signal', to: p.id, data: { candidate: e.candidate } }) }
     pc.onconnectionstatechange = () => { if (pc.connectionState === 'failed') { const w = $id('liveWait'); if (w) w.textContent = 'Could not connect. One of your networks is blocking video calls. Try another network (mobile data or different Wi-Fi).' } }
@@ -481,15 +494,19 @@
     c.innerHTML = `<button class="hs-ctrl ${S.micOn ? '' : 'off'}" data-live="mic">${ic(S.micOn ? 'mic' : 'micoff')}<span>${S.micOn ? 'Mute' : 'Unmute'}</span></button>
       <button class="hs-ctrl ${S.camOn ? '' : 'off'}" data-live="cam">${ic(S.camOn ? 'cam' : 'camoff')}<span>${S.camOn ? 'Stop video' : 'Start video'}</span></button>
       <button class="hs-ctrl ${S.call.panel === 'chat' ? 'on' : ''}" data-live="call-panel" data-panel="chat">${ic('chat')}<span>Chat${S.call.unread ? ` (${S.call.unread})` : ''}</span></button>
+      <button class="hs-ctrl ${S.call.panel === 'table' ? 'on' : ''}" data-live="call-panel" data-panel="table">${ic('table')}<span>Table</span></button>
+      <button class="hs-ctrl ${S.call.panel === 'looks' ? 'on' : ''}" data-live="call-panel" data-panel="looks">${ic('look')}<span>Looks</span></button>
       <button class="hs-ctrl" data-live="next" title="${S.call.random ? 'End this call and meet someone new' : 'End this call and stay live for the next person'}">${ic('next')}<span>Next</span></button>
       <button class="hs-ctrl danger" data-live="hangup">${ic('leave')}<span>Leave</span></button>`
   }
-  function drawCallSide() {
+  function drawCallSide(again) {
     const s = $id('hsSide'); if (!s || !S.call) return
     s.hidden = !S.call.panel; document.querySelector('#liveOverlay')?.classList.toggle('side-open', !!S.call.panel)
     if (!S.call.panel) return
     const p = S.call.partner, prof = personOf(p.userId) || {}, inp0 = $id('hsChatInput'), draft = inp0 ? inp0.value : '' // a new message must not wipe what you're typing
-    const tabs = `<div class="hs-side-tabs"><button class="${S.call.panel === 'chat' ? 'on' : ''}" data-live="call-panel" data-panel="chat">Chat</button><button class="${S.call.panel === 'profile' ? 'on' : ''}" data-live="call-panel" data-panel="profile">Profile</button><button class="hs-x small" data-live="call-panel" data-panel="" aria-label="Close panel">×</button></div>`
+    const tabs = `<div class="hs-side-tabs"><button class="${S.call.panel === 'chat' ? 'on' : ''}" data-live="call-panel" data-panel="chat">Chat</button><button class="${S.call.panel === 'profile' ? 'on' : ''}" data-live="call-panel" data-panel="profile">Profile</button>${S.call.text ? '' : ['table', 'looks'].map(k => `<button class="${S.call.panel === k ? 'on' : ''}" data-live="call-panel" data-panel="${k}">${k === 'table' ? 'Table' : 'Looks'}</button>`).join('')}<button class="hs-x small" data-live="call-panel" data-panel="" aria-label="Close panel">×</button></div>`
+    if (S.call.panel === 'table' || S.call.panel === 'looks') { if (s.dataset.kind === S.call.panel && !again) return; const top = s.querySelector('.cl-panel')?.scrollTop || 0; s.dataset.kind = S.call.panel; s.innerHTML = tabs + window.HSCalls.panel(S.call.panel, true); if (again) s.querySelector('.cl-panel').scrollTop = top; return } // a message arriving must not pull a slider out of your hand
+    s.dataset.kind = ''
     if (S.call.panel === 'chat') {
       const y = S.call.say || {}, quoted = /^(They|You) want to talk about/.test(S.call.why || '') && (S.call.why || '').includes('\u2194')
       const opener = S.call.random && (y.mine || y.theirs || S.call.why) ? `<div class="hs-opener">${S.call.wide ? '<p>Nobody was on your topic just now, so here\u2019s someone else who\u2019s looking.</p>' : ''}${y.theirs ? `<div><small>${esc(p.name)} wants to talk about</small><b>${esc(y.theirs)}</b></div>` : ''}${y.mine ? `<div><small>You want to talk about</small><b>${esc(y.mine)}</b></div>` : ''}${quoted ? `<p>${esc(S.call.why)}</p>` : !y.theirs && S.call.why ? `<div><b>${esc(S.call.why)}</b></div>` : ''}</div>` : ''
@@ -522,7 +539,7 @@
     if (was.random && keepMedia) S.lastRandom = was.started ? { userId: was.partner.userId, name: was.partner.name } : null
     else if (was.started && window.hsAfterMeet) setTimeout(() => window.hsAfterMeet({ kind: 'call', secs: Math.round((Date.now() - was.started) / 1000), people: [{ userId: was.partner.userId, name: was.partner.name }] }), 0)
     if (notify) tx({ type: 'hangup', reason: how || 'leave' })
-    try { S.call.pc?.close() } catch {}
+    try { S.call.pc?.close() } catch {} window.HSCalls?.end()
     S.call = null; $id('liveOverlay')?.remove(); document.body.classList.remove('hs-noscroll')
     if (S.live) announce() // CLUE: the server hides you from the live list during a call; re-announce afterwards
     renderDock(); if (!keepMedia) releaseMedia(); rerender()
@@ -587,13 +604,16 @@
       <button class="hs-ctrl ${S.camOn ? '' : 'off'}" data-live="cam">${ic(S.camOn ? 'cam' : 'camoff')}<span>${S.camOn ? 'Stop video' : 'Start video'}</span></button>
       <button class="hs-ctrl ${S.room.panel === 'chat' ? 'on' : ''}" data-live="room-panel" data-panel="chat">${ic('chat')}<span>Chat${S.room.unread ? ` (${S.room.unread})` : ''}</span></button>
       <button class="hs-ctrl ${S.room.panel === 'people' ? 'on' : ''}" data-live="room-panel" data-panel="people">${ic('users')}<span>People</span></button>
+      <button class="hs-ctrl ${S.room.panel === 'looks' ? 'on' : ''}" data-live="room-panel" data-panel="looks">${ic('look')}<span>Looks</span></button>
       <button class="hs-ctrl danger" data-live="room-leave">${ic('leave')}<span>Leave</span></button>`
   }
-  function drawRoomSide() {
+  function drawRoomSide(again) {
     const s = $id('hsSide'); if (!s || !S.room) return
     const R = S.room; s.hidden = !R.panel; $id('liveOverlay')?.classList.toggle('side-open', !!R.panel); layoutGrid()
     if (!R.panel) return
-    const tabs = `<div class="hs-side-tabs">${['chat', 'people', 'about'].map(t => `<button class="${R.panel === t ? 'on' : ''}" data-live="room-panel" data-panel="${t}">${t[0].toUpperCase() + t.slice(1)}</button>`).join('')}<button class="hs-x small" data-live="room-panel" data-panel="" aria-label="Close panel">×</button></div>`
+    const tabs = `<div class="hs-side-tabs">${['chat', 'people', 'looks', 'about'].map(t => `<button class="${R.panel === t ? 'on' : ''}" data-live="room-panel" data-panel="${t}">${t[0].toUpperCase() + t.slice(1)}</button>`).join('')}<button class="hs-x small" data-live="room-panel" data-panel="" aria-label="Close panel">×</button></div>`
+    if (R.panel === 'looks') { if (s.dataset.kind === 'looks' && !again) return; const top = s.querySelector('.cl-panel')?.scrollTop || 0; s.dataset.kind = 'looks'; s.innerHTML = tabs + window.HSCalls.panel('looks', false); if (again) s.querySelector('.cl-panel').scrollTop = top; return }
+    s.dataset.kind = ''
     if (R.panel === 'chat') {
       s.innerHTML = tabs + `<div class="hs-chat" id="hsChat">${R.chat.map(m => `<div class="hs-msg ${m.userId === state.profile.id ? 'me' : ''}">${m.userId === state.profile.id ? '' : `<b>${esc(m.from)}</b>`}<span>${esc(m.text)}</span></div>`).join('') || '<p class="hs-fine">Say hello. Room chat is not saved after everyone leaves.</p>'}</div>
         <form class="hs-chat-form" data-live-form="room-chat"><input id="hsChatInput" maxlength="500" placeholder="Message the room…" autocomplete="off"><button class="button small primary">Send</button></form>`
@@ -651,7 +671,7 @@
   function makeRoomPc(peerId) {
     const rec = S.room.peers.get(peerId); if (typeof RTCPeerConnection === 'undefined') return rec
     const p = rec.pc = new RTCPeerConnection(ICE)
-    S.stream?.getTracks().forEach(t => p.addTrack(t, S.stream))
+    outTracks().forEach(t => p.addTrack(t, S.stream)); attachSelf()
     p.ontrack = e => { const v = document.querySelector('#tile-' + CSS.escape(peerId) + ' video'); if (v && v.srcObject !== e.streams[0]) { v.srcObject = e.streams[0]; watchLevel(peerId, e.streams[0]) } }
     p.onicecandidate = e => { if (e.candidate) tx({ type: 'room-signal', to: peerId, data: { candidate: e.candidate } }) }
     return rec
@@ -770,7 +790,7 @@
   window.addEventListener('beforeunload', () => { try { S.ws?.close() } catch {} })
 
   // ======================= Home hooks =======================
-  window.HSLive = { send: tx, attachSelf, homeCam, state: () => ({ homeCam: !!S.homeCam && !!S.stream, connected: S.wsOpen, live: S.live, people: S.livePeople, queue: S.queue, pendingOut: S.pendingOut, inCall: !!S.call, inRoom: !!S.room, random: S.random ? { ...S.random } : null, callRandom: !!S.call?.random }), openStudio, joinRoom, openRandom }
+  window.HSLive = { send: tx, attachSelf, homeCam, refreshLook, partner: () => S.call?.partner || null, closePanel: () => { if (S.call) { S.call.panel = null; drawCallSide(); drawCallCtrls() } }, redrawPanel: () => S.call ? drawCallSide(true) : S.room && drawRoomSide(true), state: () => ({ homeCam: !!S.homeCam && !!S.stream, connected: S.wsOpen, live: S.live, people: S.livePeople, queue: S.queue, pendingOut: S.pendingOut, inCall: !!S.call, inRoom: !!S.room, random: S.random ? { ...S.random } : null, callRandom: !!S.call?.random }), openStudio, joinRoom, openRandom }
   window.liveButton = () => `<button class="button small ${S.live ? '' : 'primary'}" data-live="${S.live ? 'stop' : 'studio'}">${S.live ? 'Stop being live' : 'Go live'}</button>`
   const DAY = 86400e3
   function rankedPeople() {

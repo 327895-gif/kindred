@@ -17,9 +17,9 @@ const snap = async (page, name) => { if (SHOTS) await page.screenshot({ path: pa
 let failed = 0; const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) failed++ }
 for (let i = 0; i < 60; i++) { try { await fetch(BASE + '/api/health'); break } catch { await wait(100) } }
 const browser = await chromium.launch({ args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--autoplay-policy=no-user-gesture-required'] })
-// stand-in model: window.__fake = { in: bool, out: bool } decides per video (own camera = video.self)
+// stand-in model: window.__fake = { in: bool, out: bool } decides per video (own camera = #hsRaw, the real camera: checking #localVideo instead would miss what a look covers, and must fail here)
 const STUB = () => { window.__fake = { in: false, out: false }; window.nsfwjs = { load: async () => ({ classify: async c => { const own = c.__own; const bad = own ? window.__fake.out : window.__fake.in; return [{ className: 'Porn', probability: bad ? 0.97 : 0.01 }, { className: 'Neutral', probability: bad ? 0.03 : 0.99 }] } }) }
-  const d = HTMLCanvasElement.prototype.getContext; HTMLCanvasElement.prototype.getContext = function (t, o) { const g = d.call(this, t, o); if (g && !g.__w) { const di = g.drawImage; g.drawImage = function (v, ...a) { this.canvas.__own = !!(v && v.classList && v.classList.contains('self')); return di.call(this, v, ...a) }; g.__w = 1 } return g } }
+  const d = HTMLCanvasElement.prototype.getContext; HTMLCanvasElement.prototype.getContext = function (t, o) { const g = d.call(this, t, o); if (g && !g.__w) { const di = g.drawImage; g.drawImage = function (v, ...a) { this.canvas.__own = !!(v && v.id === 'hsRaw'); return di.call(this, v, ...a) }; g.__w = 1 } return g } }
 async function person(handle, name) {
   const ctx = await browser.newContext({ permissions: ['camera', 'microphone'] }), page = await ctx.newPage()
   await page.addInitScript(STUB)

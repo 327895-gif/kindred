@@ -2,7 +2,18 @@
 
 (Repo and some identifiers still say Kindred: kindred.js, learnFromKindred, kindred.db. The product is **hellosame**, always lowercase.)
 
-## v29, the profile tabs: guestbook, Playing now, following a board (2026-12-29). READ THIS ONE FIRST
+## v30, in a call: the table and looks (2026-12-29). READ THIS ONE FIRST
+Code: `server/table.js`, `public/calls.js` (both panels), `public/looks.js` (the camera part), `public/pen.js` (drawing, shared with guestbooks), `.ct-*` and `.cl-*` in public/shell.css.
+- **Table** (one-to-one calls): put something from one of your boards between you; it sits beside their picture. Both draw on it, Undo takes back only your own line, either can clear or take it off, and the other person can save it to a board of theirs. It is in memory only and gone when the call ends.
+- **Who can put what**: only things already on boards (so photos were checked), and only if BOTH people are allowed to see it.
+- **Looks** (your own camera only, one-to-one and group calls): light taken from a picture on your boards or from the other person's picture, cool to warm, slow candle flicker, four lenses (camcorder, dots, low-res, heat), and Come in slowly (big squares that sharpen over a minute, can be skipped). Runs on the device, forgotten when the page is reloaded.
+- **Safety**: the nudity check on your camera watches `#hsRaw`, the real camera, never the look. Camera off drops the look at once and sends black. A report made during a call carries what is on the table too.
+- **CLUE**: `S.stream` in live.js is always the real camera; `outVideo()` decides what others get. Never point the check at `#localVideo`.
+- **CLUE**: a slow computer skips and shrinks pictures (looks.js `R.took`), or the whole page stops answering.
+- **Not built**: Place (another background) and Wear (things on your face), which both need a model that finds people in a picture; hello clips, because videos cannot be safety-checked yet. **Not tested**: looks on a real camera, a real phone or a weak laptop. The tests use a fake camera.
+- Test: tests/calls.browser.test.mjs, in two halves, `table` and `looks` (npm run test:video).
+
+## v29, the profile tabs: guestbook, Playing now, following a board (2026-12-29)
 Code: `server/profile.js`, `public/profile.js`, `.gb-*` and `.pn-*` in public/shell.css. No cameras, so it works with LIVE_ENABLED off.
 - **Guestbook**: write a line, draw something, or both. The owner reads it on their own page and can take down any line, or close the book (what is there stays). Three a day per person per book.
 - **Guestbook rules are the message rules**: verified email, age groups, blocks, and teens only when both follow each other. Blocking someone removes what you two wrote in each other's books, for good.
@@ -11,7 +22,7 @@ Code: `server/profile.js`, `public/profile.js`, `.gb-*` and `.pn-*` in public/sh
 - **Following a board**: Follow on anyone's board. New things show in Explore under Following and get the same small push in For you as people you follow; one notice per board until it is read. The owner is told; nobody else sees which boards you follow.
 - **Moderation**: guestbook lines, drawings and Playing now can be reported and removed. Privacy page updated.
 - **CLUE**: forms with `data-keep` are carried over when the page redraws, or a half-drawn picture would vanish.
-- **Not built**: Looks panel and shared table in calls, hello clips. **Not measured**: how much "the same thing on" should count (it uses the weight of a shared board item). Linking a music or game account is not built; people type it.
+- **Not measured**: how much "the same thing on" should count (it uses the weight of a shared board item). Linking a music or game account is not built; people type it.
 - Tests: tests/profile.test.mjs (npm test), tests/profile.browser.test.mjs (npm run test:video).
 
 ## v28, rooms inside a community (2026-12-29)

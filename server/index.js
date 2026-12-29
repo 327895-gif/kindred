@@ -20,6 +20,7 @@ import * as Mean from './meaning.js'
 import { search } from './search.js'
 import * as Places from './places.js'
 import * as Profile from './profile.js'
+import * as Table from './table.js'
 import * as Talk from './talk.js'
 import * as Safety from './safety.js'
 import * as ImageCheck from './imagecheck.js'
@@ -1501,7 +1502,7 @@ function hangup(me, how = 'leave') {
     const secs = (now() - me.callStart) / 1000 / TS
     for (const l of Rec.callLessons(secs, me.user.id, me.user.id, other.user.id, how)) learnAbout(l.user, l.about, l.person, l.interests, [...(l.user === me.user.id ? other : me).topics, ...Rec.interestsInText((l.user === me.user.id ? other : me).said)], 'call')
   }
-  for (const c of [me, other]) if (c) { c.callStart = 0; c.random = c.text = c.wantVideo = false; c.said = '' }
+  for (const c of [me, other]) if (c) { c.callStart = 0; c.random = c.text = c.wantVideo = false; c.said = ''; c.table = null }
 }
 function leaveRoom(me) {
   if (!me.room) return
@@ -1523,6 +1524,7 @@ function pushRoomInfo(roomId) {
   for (const pid of roomPeers.get(roomId) || []) send(conns.get(pid), { type: 'room-info', info: { name: r.name, description: r.description, rules: r.rules, theme: r.theme, tags: J(r.tags, []), locked: !!r.locked, capacity: r.capacity } })
 }
 
+const table = Table.mount({ send, conns, one, clip, fresh: c => userRow(c.user.id), see: visibleThing })
 const server = http.createServer(app)
 const wss = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024 })
 server.on('upgrade', (req, socket, head) => {
@@ -1621,6 +1623,7 @@ wss.on('connection', (ws, req, user) => {
         break
       }
       case 'call-chat': { const text = clip(m.text, 500); if (me.partner && text) send(conns.get(me.partner), { type: 'call-chat', name: me.name, text }); break }
+      case 'table-put': case 'table-ink': case 'table-undo': case 'table-wipe': case 'table-off': table.handle(me, m); break
       case 'hangup': hangup(me, m.reason === 'next' ? 'next' : 'leave'); broadcastPresence(); break
       case 'room-join': {
         const room = one('SELECT * FROM rooms WHERE id=?', String(m.roomId || '')); if (!room || me.room || me.partner) return
