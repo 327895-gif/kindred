@@ -276,8 +276,8 @@
     const t = r.target, o = r.owner
     let preview = '<p class="hs-fine">Nothing to preview for this report.</p>', acts = ''
     if (t?.kind === 'person') {
-      preview = `<div class="hs-adm-person">${t.bannerUrl ? `<img class="hs-adm-banner" src="${esc(t.bannerUrl)}" alt="Banner">` : ''}${t.avatarUrl ? `<img class="hs-adm-av" src="${esc(t.avatarUrl)}" alt="Profile picture">` : ''}<div><b>${esc(t.name)}</b><p>${esc(t.bio || '')}</p></div></div>`
-      if (t.live) acts += `<button class="button" data-person="${esc(r.targetId)}">View profile</button>${t.avatarUrl || t.bannerUrl ? `<button class="button" data-hs2="adm" data-do="clear-images" data-id="${esc(r.targetId)}">Remove picture + banner</button>` : ''}`
+      preview = `<div class="hs-adm-person">${t.bannerUrl ? `<img class="hs-adm-banner" src="${esc(t.bannerUrl)}" alt="Banner">` : ''}${t.avatarUrl ? `<img class="hs-adm-av" src="${esc(t.avatarUrl)}" alt="Profile picture">` : ''}${t.helloUrl ? `<img class="hs-adm-hello" src="${esc(t.helloUrl)}" alt="Hello clip">` : ''}<div><b>${esc(t.name)}</b><p>${esc(t.bio || '')}</p></div></div>`
+      if (t.live) acts += `<button class="button" data-person="${esc(r.targetId)}">View profile</button>${t.avatarUrl || t.bannerUrl || t.helloUrl ? `<button class="button" data-hs2="adm" data-do="clear-images" data-id="${esc(r.targetId)}">Remove pictures + clip</button>` : ''}`
     } else if (t?.kind === 'post') {
       preview = `${t.mediaUrl ? (t.mediaKind === 'video' ? `<video src="${esc(t.mediaUrl)}" controls muted class="hs-adm-media"></video>` : `<img src="${esc(t.mediaUrl)}" alt="" class="hs-adm-media">`) : ''}<b>${esc(t.title)}</b><p>${esc(t.body)}</p>${t.link ? `<p class="hs-fine">${esc(t.link)}</p>` : ''}`
       if (t.live) acts += `<button class="button" data-post="${esc(r.targetId)}">Open post</button><button class="button k-danger" data-hs2="adm" data-do="remove-post" data-id="${esc(r.targetId)}">Remove post</button>`
@@ -328,7 +328,7 @@
   window.homePage = function () { return route === 'admin' ? adminPage() : _home() }
   async function admDo(b) {
     const id = b.dataset.id, x = b.dataset.do
-    const ask = { 'remove-post': 'Remove this post for everyone?', 'close-room': 'Close this room? Everyone inside is sent out.', 'remove-event': 'Remove this event for everyone?', 'clear-images': 'Remove this person\u2019s profile picture and banner?', ban: `Ban @${id}? They are signed out everywhere, can't sign back in, and everything they posted disappears.` }[x]
+    const ask = { 'remove-post': 'Remove this post for everyone?', 'close-room': 'Close this room? Everyone inside is sent out.', 'remove-event': 'Remove this event for everyone?', 'clear-images': 'Remove this person\u2019s profile picture, banner and hello clip?', ban: `Ban @${id}? They are signed out everywhere, can't sign back in, and everything they posted disappears.` }[x]
     if (ask && !confirm(ask)) return
     let dob = ''
     let note = '', days = 1

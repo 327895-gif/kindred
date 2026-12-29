@@ -40,7 +40,9 @@
 
   // ---------- 2. Home ----------
   let homeTab = 'for-you', meet = 'foryou', shown = 24
-  const pic = (p, badge = '', words = '') => `<span class="r3-pic">${p.avatarUrl ? `<img src="${esc(p.avatarUrl)}" alt="" loading="lazy">` : `<span class="hm-said">${esc(cut(words || p.name, 120))}</span>`}${badge}</span>`
+  // a hello clip moves, unless the person looking asked their computer for less motion
+  const clip = p => `<picture><source media="(prefers-reduced-motion: reduce)" srcset="${esc(p.helloStill)}"><img src="${esc(p.helloUrl)}" alt="" loading="lazy"></picture>`
+  const pic = (p, badge = '', words = '') => `<span class="r3-pic">${p.helloUrl ? clip(p) : p.avatarUrl ? `<img src="${esc(p.avatarUrl)}" alt="" loading="lazy">` : `<span class="hm-said">${esc(cut(words || p.name, 120))}</span>`}${badge}</span>`
   function liveTile(p) {
     const says = String(p.headline || p.about || '').trim(), why = reason(recOf('people', p.userId)), asked = L().pendingOut === p.id
     return `<article class="r3-tile hm-live"><button class="hm-person" data-person="${esc(p.userId)}" aria-label="${esc(p.name)}, live">${pic(p, '<span class="hm-on">Live</span>', says)}</button>
@@ -48,7 +50,14 @@
   }
   function personTile(p) {
     const about = String(p.about || '').trim(), why = reason(recOf('people', p.id))
-    return `<article class="r3-tile"><button class="hm-person" data-person="${esc(p.id)}" aria-label="${esc(p.name)}">${pic(p, '', about)}</button><div class="r3-under"><div><b>${esc(p.name)}</b>${p.avatarUrl && about ? `<i class="hs-desc">${esc(cut(about, 90))}</i>` : ''}${why ? `<small>${esc(why)}</small>` : ''}</div></div></article>`
+    return `<article class="r3-tile"><button class="hm-person" data-person="${esc(p.id)}" aria-label="${esc(p.name)}">${pic(p, p.helloUrl ? '<span class="hm-on quiet">Clip</span>' : '', about)}</button><div class="r3-under"><div><b>${esc(p.name)}</b>${(p.avatarUrl || p.helloUrl) && about ? `<i class="hs-desc">${esc(cut(about, 90))}</i>` : ''}${why ? `<small>${esc(why)}</small>` : ''}</div>${p.helloUrl && p.id !== me().id ? `<button class="button" data-action="message-person" data-id="${esc(p.id)}">Say hi</button>` : ''}</div></article>`
+  }
+  // your own tile: what other people see when you're not here
+  function myTile() {
+    const m = me(); if (!adult() || (L().live && canLive())) return ''
+    if (m.helloChecking) return `<article class="r3-tile r3-mine"><div class="r3-pic hc-blank"><small>Being checked</small></div><div class="r3-under"><div><b>You</b><i class="hs-desc">Your clip goes up in about a minute. You don’t have to wait here.</i></div></div></article>`
+    return m.helloUrl ? `<article class="r3-tile r3-mine"><button class="hm-person" data-go="profile" aria-label="Your hello clip">${pic(m, '<span class="hm-on quiet">You</span>')}</button><div class="r3-under"><div><b>You</b><i class="hs-desc">What people see while you’re away</i></div><button class="button" data-hello="open">Redo</button></div></article>`
+      : `<article class="r3-tile r3-mine"><div class="r3-pic hc-blank"><button class="button" data-hello="open">Record a hello</button></div><div class="r3-under"><div><b>You</b><i class="hs-desc">Three silent seconds, so people see you while you’re away</i></div></div></article>`
   }
   function starter() {
     const cam = L().homeCam, opt = (v, t) => `<button class="r3-chip ${meet === v ? 'on' : ''}" aria-pressed="${meet === v}" data-r3="meet" data-v="${v}">${t}</button>`
@@ -62,7 +71,7 @@
     const mine = me(), on = canLive(), s = id => recOf('people', id)?.s ?? -99, gone = id => !!recOf('people', id)?.hidden, near = id => { const a = me(), b = personById(id) || {}; return !!a.city && a.country === b.country && U.norm(a.city) === U.norm(b.city) }
     const tab = on ? homeTab : 'for-you', keep = id => tab === 'following' ? state.following.includes(id) : tab === 'near' ? near(id) : true
     const live = on ? [...(L().people || [])].filter(p => p.userId !== mine.id && !gone(p.userId) && keep(p.userId)).sort((a, b) => s(b.userId) - s(a.userId)) : [], ids = new Set(live.map(p => p.userId))
-    const rest = people.filter(p => p.id !== mine.id && !ids.has(p.id) && !gone(p.id) && keep(p.id) && (p.avatarUrl || String(p.about || '').trim())).sort((a, b) => !!b.avatarUrl - !!a.avatarUrl || s(b.id) - s(a.id))
+    const rest = people.filter(p => p.id !== mine.id && !ids.has(p.id) && !gone(p.id) && keep(p.id) && (p.helloUrl || p.avatarUrl || String(p.about || '').trim())).sort((a, b) => !!b.helloUrl - !!a.helloUrl || !!b.avatarUrl - !!a.avatarUrl || s(b.id) - s(a.id)) // clips, then photos, then words
     const bar = on ? `<div class="r3-bar">${chips('home', tab, [['for-you', 'For you'], ['near', 'Near me'], ['groups', 'Groups'], ['following', 'Following']])}<button class="button" data-live="${L().live ? 'stop' : 'studio'}">${L().live ? 'Stop being live' : 'Go live'}</button></div>` : ''
     const page = h => `<div class="page active hm-home">${bar}${h}</div>${footer()}`
     if (tab === 'groups') return page(openRooms.length ? `<div class="r3-grid">${openRooms.map(roomCard).join('')}</div>` : empty('No group calls are open', 'Start one and it shows up here for everyone.', '<button class="button primary" data-go="create-room">Start a group call</button>'))
@@ -71,11 +80,11 @@
     if (on) first = starter()
     else if (!mine.avatarUrl) first = `<section class="r3-start r3-photo"><h2>${rest.length ? 'Add a photo of you' : 'Nobody is here yet'}</h2><p>With a photo and a line about you, you show up here for other people.</p><button class="button primary" data-go="edit-profile">Add my photo</button></section>`
     const quiet = on && !live.length ? `<p class="r3-note">${tab === 'near' ? 'Nobody near you is live right now.' : tab === 'following' ? 'Nobody you follow is live right now.' : 'Nobody else is live right now.'}</p>` : ''
-    const more = rest.slice(0, Math.max(0, shown - live.length))
-    // nobody live: the people who aren't live stand beside the random chat instead of an empty half (matches the column counts in shell.css)
-    const cols = innerWidth >= 1700 ? 5 : innerWidth > 1240 ? 4 : innerWidth > 1060 ? 3 : 2, by = on && !live.length && cols > 2 ? more.splice(0, (cols - 2) * 2) : []
-    if (by.length) return page(`<div class="r3-grid">${first}<section class="r3-beside"><h2 class="hm-h">Not live right now</h2><div>${by.map(personTile).join('')}</div></section></div>${more.length ? `<div class="r3-grid">${more.map(personTile).join('')}</div>` : ''}${rest.length > more.length + by.length ? '<div class="r3-more" data-more="home"></div>' : ''}`)
-    return page(`<div class="r3-grid">${first}${live.map(liveTile).join('')}</div>${quiet}${more.length ? `${on ? '<h2 class="hm-h">Not live right now</h2>' : ''}<div class="r3-grid">${more.map(personTile).join('')}</div>` : ''}${rest.length > more.length ? '<div class="r3-more" data-more="home"></div>' : ''}${!on && mine.avatarUrl && !rest.length ? empty('You’re the first one here', 'When other people add a photo or a line about themselves, you’ll see them here.') : ''}`)
+    const own = tab === 'for-you' ? myTile() : '', more = rest.slice(0, Math.max(0, shown - live.length))
+    // nobody live: the people who aren't live stand beside the random chat instead of an empty half (matches the column counts in shell.css). Your own tile takes the first place.
+    const cols = innerWidth >= 1700 ? 5 : innerWidth > 1240 ? 4 : innerWidth > 1060 ? 3 : 2, beside = on && !live.length && cols > 2, by = beside ? more.splice(0, (cols - 2) * 2 - (own ? 1 : 0)) : []
+    if (by.length || (beside && own)) return page(`<div class="r3-grid">${first}<section class="r3-beside"><h2 class="hm-h">${by.length ? 'Not live right now' : 'Nobody else is live right now'}</h2><div>${own}${by.map(personTile).join('')}</div></section></div>${more.length ? `<div class="r3-grid">${more.map(personTile).join('')}</div>` : ''}${rest.length > more.length + by.length ? '<div class="r3-more" data-more="home"></div>' : ''}`)
+    return page(`<div class="r3-grid">${first}${live.map(liveTile).join('')}</div>${quiet}${more.length || own ? `${on ? '<h2 class="hm-h">Not live right now</h2>' : ''}<div class="r3-grid">${own}${more.map(personTile).join('')}</div>` : ''}${rest.length > more.length ? '<div class="r3-more" data-more="home"></div>' : ''}${!on && mine.avatarUrl && !rest.length ? empty('You’re the first one here', 'When other people add a photo or a line about themselves, you’ll see them here.') : ''}`)
   }
 
   // ---------- 3. Explore ----------
@@ -200,7 +209,7 @@
       : (bs.length ? `<div class="r3-grid">${bs.map(boardCard).join('')}</div>` : empty(mine ? 'No boards yet' : 'No boards yet', mine ? 'Press Save on anything in Explore, or add your own photo, link or words.' : '')) + (mine && theirs.length ? `<h2 class="hm-h">Boards you follow</h2><div class="r3-grid">${theirs.map(s => boardCard(s).replace('</article>', `<button class="r3-by" data-person="${esc(s.owner)}">${avatar(s.owner)}<span>${esc(nameOf(s.owner))}</span></button></article>`)).join('')}</div>` : '')
     return `<div class="page active hs-profile r3-profile" ${has ? '' : 'data-plain'}>${has ? `<div class="r3-banner"><img src="${img('banner:' + uid)}" alt=""></div>` : ''}
       <header class="r3-who">${avatar(uid, 118)}<div><h1>${esc(p.name)}</h1><small>@${esc(String(p.handle || uid).replace('@', ''))}${town ? ` · ${esc(town)}` : ''}${live ? ' · Live now' : ''}</small></div><div class="hs-pactions">${acts}</div></header>
-      ${about ? `<p class="hs-desc r3-about">${esc(about)}</p>` : mine ? '<p class="r3-note">Say a little about yourself in Edit profile.</p>' : ''}${(p.interests || []).length ? `<p class="r3-into">${p.interests.map(esc).join(', ')}</p>` : ''}${window.hsOnNow?.(uid) || ''}${why ? `<small class="r3-why">${esc(why)}</small>` : ''}
+      ${about ? `<p class="hs-desc r3-about">${esc(about)}</p>` : mine ? '<p class="r3-note">Say a little about yourself in Edit profile.</p>' : ''}${mine && p.helloChecking ? '<p class="r3-note">Your new clip is being checked. It goes up in about a minute. <button class="hs-textlink" data-hello="remove">Cancel</button></p>' : ''}${p.helloUrl ? `<figure class="hc-mine"><span class="r3-pic">${clip(p)}</span><figcaption><small>Clip from ${new Date(p.helloAt).toLocaleDateString([], { day: 'numeric', month: 'long' })}</small>${mine && !p.helloChecking ? '<button class="hs-textlink" data-hello="open">Record again</button><button class="hs-textlink" data-hello="remove">Take it down</button>' : ''}</figcaption></figure>` : mine && adult() && !p.helloChecking ? '<p><button class="button" data-hello="open">Record a hello</button></p>' : ''}${(p.interests || []).length ? `<p class="r3-into">${p.interests.map(esc).join(', ')}</p>` : ''}${window.hsOnNow?.(uid) || ''}${why ? `<small class="r3-why">${esc(why)}</small>` : ''}
       <div class="r3-bar r3-tabs"><div class="detail-tabs">${tabs.map(([v, t]) => `<button class="${tab === v ? 'active' : ''}" data-r3="tab" data-v="${v}">${t}</button>`).join('')}</div>${mine && tab === 'boards' ? '<button class="button" data-sh="add">Add to a board</button>' : ''}</div>${body}
       ${mine ? '' : `<div class="r3-quiet"><button class="hs-textlink" data-action="request-person" data-id="${esc(uid)}" ${state.conversationRequests.includes(uid) ? 'disabled' : ''}>${state.conversationRequests.includes(uid) ? 'Request sent' : 'Request a conversation'}</button><button class="hs-textlink" data-action="report-person" data-id="${esc(uid)}">Report</button><button class="hs-textlink" data-k="block" data-id="${esc(uid)}">Block</button></div>`}</div>${footer()}`
   }

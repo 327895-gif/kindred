@@ -87,6 +87,8 @@ function addCol(table, col, def) {
 }
 addCol('notifications', 'by_id', "TEXT NOT NULL DEFAULT ''") // whose face to show
 addCol('users', 'avatar', "TEXT NOT NULL DEFAULT ''")
+addCol('users', 'hello', "TEXT NOT NULL DEFAULT ''") // hello clip: <name>.webp, with its still beside it as <name>.jpg
+addCol('users', 'hello_at', 'INTEGER NOT NULL DEFAULT 0')
 addCol('users', 'banner', "TEXT NOT NULL DEFAULT ''")
 addCol('users', 'banner_style', "TEXT NOT NULL DEFAULT '{}'")
 addCol('users', 'profile_accent', "TEXT NOT NULL DEFAULT ''")

@@ -24,7 +24,7 @@ try {
   const w = dom.window, d = w.document, $ = s => d.querySelector('#view ' + s), $$ = s => [...d.querySelectorAll('#view ' + s)]
   const until = async f => { for (let i = 0; i < 80; i++) { try { if (f()) return true } catch {} await wait(50) } return false }
   const text = () => { const c = d.querySelector('#view').cloneNode(true); c.querySelectorAll('footer,.footer').forEach(x => x.remove()); return c.textContent }
-  const home = async () => { await w.K.refresh(false); w.go('home'); await wait(30) }, tiles = () => $$('.r3-tile'), names = () => tiles().map(x => x.querySelector('.r3-under b').textContent)
+  const home = async () => { await w.K.refresh(false); w.go('home'); await wait(30) }, tiles = () => $$('.r3-tile:not(.r3-mine)'), names = () => tiles().map(x => x.querySelector('.r3-under b').textContent)
   const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
   const clean = n => {
     ok(!$('[data-go="create-room"],[data-room],[data-homefilter],[data-hs="place"],[data-hs="place-setup"]') && !/\b0 |\d+ (people )?live|quiet right now/i.test(text()), `${n}: no rooms, locations or live counter`)
@@ -41,9 +41,9 @@ ok(!tiles().length && /Nobody else is live right now/.test(text()) && $('.button
 
   // ---------- one person, in words, then with a photo ----------
   await ben.api('PATCH', '/api/me', { name: 'Ben', bio: 'Fixing up my first car.', interests: [] }); await home(); clean('one')
-  ok(names().join() === 'Ben' && /Fixing up my first car/.test($('.hm-said').textContent) && !$('.r3-tile img'), 'without a photo, their own words are the picture')
+  ok(names().join() === 'Ben' && /Fixing up my first car/.test($('.hm-said').textContent) && !$('.r3-tile img') && $$('.r3-mine [data-hello=open]').length === 1, 'without a photo, their own words are the picture')
   await ben.api('PATCH', '/api/me/appearance', { avatar: PNG }); await home()
-  ok($('.r3-tile img')?.getAttribute('src').startsWith('/uploads/') && /Fixing up my first car/.test($('.r3-tile .hs-desc').textContent), 'with a photo, the photo is large and their words are under the name')
+  ok($('.r3-tile img')?.getAttribute('src').startsWith('/uploads/') && /Fixing up my first car/.test($('.r3-tile:not(.r3-mine) .hs-desc').textContent), 'with a photo, the photo is large and their words are under the name')
   $('.hm-person').click(); await wait(60); ok(w.eval('route') === 'person-detail' && w.eval('params.id') === 'ben', 'pressing a tile opens that person')
 
   // ---------- communities and posts exist, and stay off Home ----------

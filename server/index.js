@@ -289,11 +289,12 @@ function inferredOf(me) {
 //       Others never receive a city unless loc_share='city', nor a country unless loc_share is 'city' or 'country'.
 const LIVE = Safety.CONFIG.liveEnabled, LIVE_OFF = 'Live video, rooms and location are switched off for now.'
 const placeOf = u => !LIVE || Age.bandOf(u) !== 'adult' ? { city: '', country: '' } : ({ city: u.loc_share === 'city' ? u.city : '', country: u.loc_share === 'city' || u.loc_share === 'country' ? u.country : '' })
+const helloOf = u => u.hello && Age.bandOf(u) === 'adult' ? { helloUrl: '/uploads/' + u.hello + '.webp', helloStill: '/uploads/' + u.hello + '.jpg', helloAt: u.hello_at } : { helloUrl: '', helloStill: '', helloAt: 0 }
 function personShape(u, myInterests) {
   const interests = J(u.interests, [])
   const shared = interests.filter(i => myInterests.has(lc(i))).map(lc)
   return { id: u.id, name: u.name, handle: '@' + u.id, img: 'banner:' + u.id, avatar: 'avatar:' + u.id, about: u.bio, interests, overlap: shared.slice(0, 3).join(' · '), created: u.created_at,
-    ...placeOf(u), avatarUrl: u.avatar ? '/uploads/' + u.avatar : '', bannerUrl: u.banner ? '/uploads/' + u.banner : '', bannerStyle: J(u.banner_style, {}) || {}, accent: u.profile_accent || '' }
+    ...placeOf(u), ...helloOf(u), avatarUrl: u.avatar ? '/uploads/' + u.avatar : '', bannerUrl: u.banner ? '/uploads/' + u.banner : '', bannerStyle: J(u.banner_style, {}) || {}, accent: u.profile_accent || '' }
 }
 // everyone's shelves this viewer may see. name = { id: name } of reachable people, postIds = posts they can open
 function shelvesFor(name, postIds) {
@@ -400,7 +401,7 @@ function bootstrap(me) {
   const recs = computeRecs(me, users, basePosts, events, rooms, eventAttendees, likeCounts, commentCounts, { ...shelf, followedBoards, playing: profiles.joined(name, me.id) }, groups)
   return {
     recs, liveEnabled: LIVE, shelves: shelf.shelves, things: shelf.things, followedBoards, playingNow: profiles.latest(name),
-    profile: { id: me.id, name: me.name, handle: me.id, bio: me.bio, interests: J(me.interests, []), avatarUrl: me.avatar ? '/uploads/' + me.avatar : '', bannerUrl: me.banner ? '/uploads/' + me.banner : '', bannerStyle: J(me.banner_style, {}) || {}, accent: me.profile_accent || '', city: LIVE ? me.city : '', country: LIVE ? me.country : '', locShare: LIVE ? me.loc_share : 'none', onboarded: !!me.onboarded, isAdmin: ADMINS.includes(me.id), ageBand: band === 'child' ? 'unknown' : band, email: me.email, emailVerified: !!me.email_verified, trust: trustFor(me), strikes: q('SELECT id, reason, action, created_at t FROM strikes WHERE user_id=? AND removed=0 ORDER BY id DESC LIMIT 10', me.id) },
+    profile: { id: me.id, name: me.name, handle: me.id, bio: me.bio, interests: J(me.interests, []), ...helloOf(me), helloChecking: helloBusy.has(me.id), avatarUrl: me.avatar ? '/uploads/' + me.avatar : '', bannerUrl: me.banner ? '/uploads/' + me.banner : '', bannerStyle: J(me.banner_style, {}) || {}, accent: me.profile_accent || '', city: LIVE ? me.city : '', country: LIVE ? me.country : '', locShare: LIVE ? me.loc_share : 'none', onboarded: !!me.onboarded, isAdmin: ADMINS.includes(me.id), ageBand: band === 'child' ? 'unknown' : band, email: me.email, emailVerified: !!me.email_verified, trust: trustFor(me), strikes: q('SELECT id, reason, action, created_at t FROM strikes WHERE user_id=? AND removed=0 ORDER BY id DESC LIMIT 10', me.id) },
     meaning: { on: !!embedder, ready: mReady, sides: mySidesView(me.id) }, // YOUR sides only; nobody else's are ever sent
     interestModel: { explicit: J(me.interests, []), inferred: recs.inferred || [], rejected: [...rejectedOf(me.id)].map(c => ({ concept: c, label: Rec.label(c) })), vibes: vibesOf(me.id), facets: Lat.FACETS },
     settings: settingsOf(me), accent: me.accent, interestSignals: J(me.signals, {}),
@@ -518,6 +519,7 @@ function saveImage(dataUrl, maxBytes) {
   fs.writeFileSync(path.join(DATA_DIR, 'uploads', file), buf); return file
 }
 const rmFile = f => { if (f) fs.rmSync(path.join(DATA_DIR, 'uploads', f), { force: true }) }
+const rmHello = u => { if (u.hello) { rmFile(u.hello + '.webp'); rmFile(u.hello + '.jpg') } }
 function saveMedia(dataUrl) {
   const m = /^data:((?:image\/(?:png|jpeg|gif|webp))|(?:video\/(?:mp4|webm)));base64,([A-Za-z0-9+/=]+)$/.exec(String(dataUrl || ''))
   if (!m) return null
@@ -771,6 +773,31 @@ app.patch('/api/me/appearance', auth((req, res, me) => {
   run('UPDATE users SET avatar=?, banner=?, banner_style=?, profile_accent=? WHERE id=?', avatar, banner, JSON.stringify(style), acc, me.id)
   changed(allUsers()); res.json({ ok: true })
 }))
+// hello clip: a few silent seconds of you, for people who come by when you're not here. Adults only, like everything with a camera.
+// Checking every still takes a while, so the page gets its answer at once and the clip appears when it has passed. Nobody sees it before.
+const helloBusy = new Map() // user id -> the clip being checked; taking yours down in the meantime cancels it
+app.post('/api/me/hello', auth(async (req, res, me) => {
+  if (Age.bandOf(me) !== 'adult') return fail(res, 403, 'Hello clips are for adults only.')
+  if (helloBusy.has(me.id)) return fail(res, 429, 'Your last clip is still being checked.')
+  if (limited(req, 'hello:' + me.id, 10, 3600e3)) return fail(res, 429, 'That\u2019s a lot of clips in an hour. Try again later.')
+  const name = rid(9); helloBusy.set(me.id, name)
+  const s = await ImageCheck.helloStills(req.body?.frames)
+  if (s.error) { helloBusy.delete(me.id); return fail(res, 400, s.error) }
+  res.json({ ok: true, checking: true })
+  const no = why => notify(me.id, 'moderation', 'Your hello clip isn\u2019t up', why, '')
+  try {
+    const r = await ImageCheck.hello(s.stills), was = userRow(me.id)
+    if (r.code === 'nudity' && was) uploadRefused(me, 'hello clip', r.nsfw) // counts even if it was cancelled
+    if (!was || helloBusy.get(me.id) !== name) return // the account is gone, or they changed their mind
+    if (r.error) return no(r.code === 'nudity' ? r.error : 'It couldn\u2019t be checked just now. Please record it again later.')
+    if (Age.bandOf(was) !== 'adult') return
+    const put = (ext, buf) => fs.writeFileSync(path.join(DATA_DIR, 'uploads', name + ext), buf); put('.webp', r.loop); put('.jpg', r.poster)
+    run('UPDATE users SET hello=?, hello_at=? WHERE id=?', name, now(), me.id); rmHello(was)
+    if (r.review) uploadReview(me, '/api/me/hello', '', 'hello clip', r.nsfw)
+  } catch (e) { console.error('hello clip:', e); no('Something went wrong on our side. Please record it again.') }
+  finally { if (helloBusy.get(me.id) === name) helloBusy.delete(me.id); changed(allUsers()) }
+}))
+app.delete('/api/me/hello', auth((req, res, me) => { helloBusy.delete(me.id); rmHello(me); run("UPDATE users SET hello='', hello_at=0 WHERE id=?", me.id); changed(allUsers()); res.json({ ok: true }) }))
 app.patch('/api/me/accent', auth((req, res, me) => {
   if (!/^#[0-9a-f]{6}$/i.test(String(req.body.accent || ''))) return fail(res, 400, 'Invalid colour.')
   run('UPDATE users SET accent=? WHERE id=?', req.body.accent, me.id); res.json({ ok: true })
@@ -792,7 +819,7 @@ app.delete('/api/me', auth((req, res, me) => {
   for (const p of q("SELECT media FROM posts WHERE author=? AND media<>''", me.id)) fs.rmSync(path.join(DATA_DIR, 'uploads', p.media), { force: true })
   for (const t of q("SELECT media FROM things WHERE owner=? AND media<>''", me.id)) rmFile(t.media)
   for (const f of places.filesOf('user', me.id)) rmFile(f)
-  rmFile(me.avatar); rmFile(me.banner)
+  rmFile(me.avatar); rmFile(me.banner); rmHello(me)
   for (const cid of [...(byUser.get(me.id) || [])]) conns.get(cid)?.ws.close()
   run('DELETE FROM users WHERE id=?', me.id)
   res.setHeader('Set-Cookie', 'kid=; HttpOnly; Path=/; Max-Age=0'); changed(allUsers()); res.json({ ok: true })
@@ -1006,7 +1033,7 @@ app.post('/api/admin/appeals/:id', auth((req, res, me) => {
 // CLUE: a snapshot is kept with each report (names, text, the image file name) so a moderator can still see what was reported
 //       after a room closes. Images in snapshots point at files that may since have been deleted (that is fine: removed is removed).
 function snapshotOf(type, id) {
-  if (type === 'person' || type === 'user') { const u = one('SELECT id,name,bio,avatar,banner FROM users WHERE id=?', lc(id)); return u ? { name: u.name, bio: u.bio, avatar: u.avatar, banner: u.banner } : {} }
+  if (type === 'person' || type === 'user') { const u = one('SELECT id,name,bio,avatar,banner,hello FROM users WHERE id=?', lc(id)); return u ? { name: u.name, bio: u.bio, avatar: u.avatar, banner: u.banner, hello: u.hello } : {} }
   if (type === 'post') { const p = one('SELECT author,title,body,media,kind,link FROM posts WHERE id=?', id); return p ? { author: p.author, title: p.title, body: p.body.slice(0, 600), media: p.media, kind: p.kind, link: p.link } : {} }
   if (type === 'room') { const r = one('SELECT host,name,description,cover FROM rooms WHERE id=?', id); return r ? { host: r.host, name: r.name, description: r.description, cover: r.cover } : {} }
   if (type === 'shelf') { const s = one('SELECT owner,name FROM shelves WHERE id=?', id); return s ? { owner: s.owner, name: s.name, text: shelfText(id) } : {} }
@@ -1022,7 +1049,7 @@ function reportView(r) {
   let target = null, owner = ''
   if (r.target_type === 'person' || r.target_type === 'user') {
     const u = one('SELECT * FROM users WHERE id=?', lc(r.target_id)); owner = u ? u.id : lc(r.target_id)
-    target = u ? { kind: 'person', live: true, name: u.name, bio: u.bio, avatarUrl: upl(u.avatar), bannerUrl: upl(u.banner), banned: !!u.banned } : { kind: 'person', live: false, name: snap.name || r.target_id }
+    target = u ? { kind: 'person', live: true, name: u.name, bio: u.bio, avatarUrl: upl(u.avatar), bannerUrl: upl(u.banner), helloUrl: u.hello ? upl(u.hello + '.webp') : '', banned: !!u.banned } : { kind: 'person', live: false, name: snap.name || r.target_id }
   } else if (r.target_type === 'post') {
     const p = one('SELECT * FROM posts WHERE id=?', r.target_id), s = p || snap; owner = s.author || ''
     target = { kind: 'post', live: !!p, title: s.title || '', body: (s.body || '').slice(0, 600), mediaUrl: p ? upl(p.media) : '', mediaKind: s.kind || '', link: s.link || '' }
@@ -1080,9 +1107,9 @@ app.delete('/api/admin/events/:id', auth((req, res, me) => {
 app.post('/api/admin/users/:id/clear-images', auth((req, res, me) => {
   if (!isAdmin(me)) return fail(res, 403, 'Not allowed.')
   const u = one('SELECT * FROM users WHERE id=?', lc(req.params.id)); if (!u) return fail(res, 404, 'Account not found.')
-  rmFile(u.avatar); rmFile(u.banner); run("UPDATE users SET avatar='', banner='' WHERE id=?", u.id); closeReports('person', u.id, 'profile images removed', me.id)
+  rmFile(u.avatar); rmFile(u.banner); rmHello(u); run("UPDATE users SET avatar='', banner='', hello='', hello_at=0 WHERE id=?", u.id); closeReports('person', u.id, 'profile images removed', me.id)
   for (const t of q("SELECT id, media FROM things WHERE owner=? AND media<>''", u.id)) { rmFile(t.media); run('DELETE FROM things WHERE id=?', t.id) } // photos on their shelves too
-  notify(u.id, 'moderation', 'A moderator removed your profile picture and banner', 'They broke the community guidelines.', ''); changed(allUsers()); res.json({ ok: true })
+  notify(u.id, 'moderation', 'A moderator removed your profile pictures and hello clip', 'They broke the community guidelines.', ''); changed(allUsers()); res.json({ ok: true })
 }))
 app.post('/api/admin/users/:id/dob', auth((req, res, me) => {
   if (!isAdmin(me)) return fail(res, 403, 'Not allowed.')
