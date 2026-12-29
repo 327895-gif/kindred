@@ -70,8 +70,8 @@
   function onMsg(m) {
     switch (m.type) {
       case 'presence': S.livePeople = m.people; if (S.pendingOut && !m.people.some(p => p.id === S.pendingOut)) S.pendingOut = null; rerender(); break
-      case 'changed': window.K && K.refresh(); break
-      case 'here': case 'place-changed': case 'place-gone': window.dispatchEvent(new CustomEvent('hs-ws', { detail: m })); break // public/places.js
+      case 'changed': window.K && K.refresh(); window.dispatchEvent(new CustomEvent('hs-ws', { detail: m })); break
+      case 'here': case 'place-changed': case 'place-gone': case 'guestbook-changed': window.dispatchEvent(new CustomEvent('hs-ws', { detail: m })); break // public/places.js, public/profile.js
       case 'rooms': for (const r of openRooms) r.occupancy = m.occupancy[r.id] || 0; if (!S.room) rerender(); break
       case 'live-ok': if (S.afterLive) { const id = S.afterLive; S.afterLive = null; sendRequest(id) } break
       case 'not-live': S.live = false; S.afterLive = null; toast(m.reason === 'verify' ? 'Verify your email to go live. Check your inbox, or resend it in Settings.' : 'You are not live. Check "Show me in people discovery" in Settings.'); renderDock(); releaseMedia(); rerender(); break

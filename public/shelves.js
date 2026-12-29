@@ -46,7 +46,7 @@
           : i.note ? `<p class="hs-desc">${esc(i.note)}</p>` : ''}
         ${!edit && others.length ? `<button class="sh-also" data-shelf="${esc(others[0].shelf.id)}">also on ${esc(nameOf(others[0].shelf.owner))}’s board <i>${esc(others[0].shelf.name)}</i></button>` : ''}</article>` }
     const acts = mine ? `${s.items.length < MAX ? `<button class="button primary" data-sh="add" data-id="${esc(s.id)}">Add something</button>` : ''}<button class="button" data-sh="edit">${edit ? 'Done' : 'Arrange'}</button>${edit ? '<button class="button" data-sh="rename">Rename</button><button class="button k-danger" data-sh="clear">Delete board</button>' : ''}`
-      : `<button class="hs-textlink" data-sh="report" data-id="${esc(s.id)}">Report</button>`
+      : `<button class="button" data-sh="follow" data-id="${esc(s.id)}">${(state.followedBoards || []).includes(s.id) ? 'Following' : 'Follow'}</button><button class="hs-textlink" data-sh="report" data-id="${esc(s.id)}">Report</button>`
     return `<div class="page active sh-page"><header class="sh-head"><div><h1>${esc(s.name)}</h1>${who(s.owner)}</div><div class="sh-acts">${acts}</div></header>
       ${s.items.length ? `<div class="sh-grid">${s.items.map(card).join('')}</div>` : `<p class="hs-desc">${mine ? 'Nothing on it yet.' : 'Nothing on it right now.'}</p>`}</div>${footer()}`
   }
@@ -126,6 +126,7 @@
     else if (a === 'kind') { kind = d.k2; render() }
     else if (a === 'edit') { editing = !editing; render() }
     else if (a === 'all') go(d.id === me().id ? 'profile' : 'person-detail', { id: d.id, shelves: 'all' })
+    else if (a === 'follow') act(async () => { const on = !(state.followedBoards || []).includes(d.id); await K.api('POST', `/api/shelves/${d.id}/follow`, { on }); toast(on ? 'New things on it show in Explore, under Following.' : 'Unfollowed'); await K.refresh() })
     else if (a === 'report') { window.__report = { type: 'shelf', id: d.id }; go('report') }
     else if (a === 'say') { const what = window.hsThingName(params.id); messageTarget = d.id; if (!state.messageContacts.includes(d.id)) state.messageContacts.unshift(d.id); go('messages'); const i = document.querySelector('#view form input:not([type=hidden]),#view form textarea'); if (i && !i.value) { i.value = `About “${what}”: `; i.focus() } }
     else if (a === 'rename') { const n = prompt('Name this board', s.name); if (n && n.trim()) act(async () => { await K.api('PATCH', '/api/shelves/' + s.id, { name: n }); await K.refresh() }) }

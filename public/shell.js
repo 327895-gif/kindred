@@ -86,6 +86,7 @@
     if (id.startsWith('t:')) { const t = thing(id.slice(2)), s = t && boardOf(t.id), i = s?.items.find(x => x.id === t.id); return t && s && !t.postId ? { id, owner: s.owner, title: i.title, text: t.words || (t.mediaUrl ? '' : i.note), src: t.mediaUrl, link: t.link, kind: t.mediaUrl ? (isGif(t.mediaUrl) ? 'gif' : 'photo') : t.kind === 'link' ? 'link' : 'words', open: `data-thing="${esc(t.id)}" data-from="${esc(s.id)}"` } : null }
     const p = postOf(id); return p ? { id, owner: p.author, title: titleOf(p), text: p.body, src: p.mediaData, link: p.link, kind: p.kind === 'video' ? 'video' : p.mediaData ? (isGif(p.mediaData) ? 'gif' : 'photo') : 'words', open: `data-post="${esc(p.id)}"` } : null
   }
+  const onFollowed = id => { const tid = id.startsWith('t:') ? id.slice(2) : null; return (state.shelves || []).some(s => (state.followedBoards || []).includes(s.id) && s.items.some(i => tid ? i.id === tid : thing(i.id)?.postId === id)) }
   const saved = id => { const tid = id.startsWith('t:') ? id.slice(2) : null; return (state.shelves || []).some(s => s.owner === me().id && s.items.some(i => tid ? i.id === tid : thing(i.id)?.postId === id)) || (!tid && state.saved.includes(id)) }
   const feedWhy = id => (K.recs?.feed || []).find(x => x.id === id)?.why || ''
   function card(e) {
@@ -119,8 +120,8 @@
       const ppl = nearTab === 'people' || (nearTab === 'all' && folk.length && !list) ? `<div class="r3-grid">${folk.map(personTile).join('')}</div>` : ''
       return wrap(sub + (list ? `<div class="r3-masonry">${list}</div>` : ppl && folk.length ? ppl : empty(nearTab === 'on' ? 'Nothing planned here yet' : 'Nothing from here yet', '', nearTab === 'on' ? '<button class="button primary" data-go="create-event">Plan something</button>' : '<button class="button primary" data-go="create-post">Post something</button>')))
     }
-    const list = all.filter(e => exTab === 'for-you' ? true : exTab === 'following' ? state.following.includes(e.owner) : exTab === 'words' ? e.kind === 'words' || e.kind === 'link' : e.kind === exTab)
-    if (!list.length) return wrap(empty(exTab === 'following' ? 'Nothing from people you follow yet' : 'Nothing here yet', exTab === 'following' ? 'Follow someone from their profile and what they put up shows here.' : '', '<button class="button primary" data-go="create-post">Post something</button>'))
+    const list = all.filter(e => exTab === 'for-you' ? true : exTab === 'following' ? state.following.includes(e.owner) || onFollowed(e.id) : exTab === 'words' ? e.kind === 'words' || e.kind === 'link' : e.kind === exTab)
+    if (!list.length) return wrap(empty(exTab === 'following' ? 'Nothing from anyone you follow yet' : 'Nothing here yet', exTab === 'following' ? 'Follow a person or a board and what they put up shows here.' : '', '<button class="button primary" data-go="create-post">Post something</button>'))
     return wrap(`<div class="r3-masonry">${list.slice(0, limit).map(card).join('')}</div>${list.length > limit ? '<div class="r3-more" data-more="explore"></div>' : ''}`)
   }
   // columns filled left to right, so the first thing in the order is also the first thing you see
@@ -181,8 +182,9 @@
   const boardCard = s => `<article class="r3-board"><b>${esc(s.name)}</b><button data-shelf="${esc(s.id)}" aria-label="Open ${esc(s.name)}">${cover(s)}</button>${s.items.find(i => i.note) ? `<i class="hs-desc">${esc(cut(s.items.find(i => i.note).note, 80))}</i>` : ''}</article>`
   function profile(p, mine) {
     const uid = p.id, tab = params.tab || 'boards', bs = (state.shelves || []).filter(s => s.owner === uid && (mine || s.items.length)), posts = basePosts.filter(x => mine ? x.own : x.author === uid), live = mine ? null : (L().people || []).find(x => x.userId === uid)
+    const theirs = mine ? (state.followedBoards || []).map(id => (state.shelves || []).find(s => s.id === id)).filter(Boolean) : []
     const comms = groups.filter(g => mine ? state.joined.includes(g.id) : (p.communityIds || []).includes(g.id)), met = mine && (K.liveOn || (state.met || []).length)
-    const tabs = [['boards', 'Boards'], ['posts', 'Posts'], ['communities', 'Communities'], mine ? ['saved', 'Saved'] : null, met ? ['met', 'People you’ve met'] : null].filter(Boolean)
+    const tabs = [['boards', 'Boards'], ['posts', 'Posts'], ['communities', 'Communities'], ['guestbook', 'Guestbook'], ['playing', 'Playing now'], mine ? ['saved', 'Saved'] : null, met ? ['met', 'People you’ve met'] : null].filter(Boolean)
     const has = p.bannerUrl || ['color', 'gradient'].includes(p.bannerStyle?.type)
     const f = state.following.includes(uid), acts = mine ? '<button class="button primary" data-go="edit-profile">Edit profile</button><button class="button" data-go="settings">Settings</button>'
       : `${live ? `<button class="button primary" ${L().pendingOut === live.id ? 'disabled' : `data-live="meet" data-id="${esc(live.id)}"`}>${L().pendingOut === live.id ? 'Asked' : 'Call'}</button>` : ''}<button class="button ${live ? '' : 'primary'}" data-action="message-person" data-id="${esc(uid)}">Message</button><button class="button" data-action="follow-person" data-id="${esc(uid)}">${f ? 'Following' : 'Follow'}</button>`
@@ -191,10 +193,11 @@
       : tab === 'communities' ? (comms.length ? `<div class="r3-three">${comms.map(communityCard).join('')}</div>` : empty(mine ? 'You’re not in any yet' : 'None you can see', '', mine ? '<button class="button" data-go="communities">Find one</button>' : ''))
       : tab === 'saved' && mine ? (() => { const l = basePosts.filter(x => state.saved.includes(x.id)); return l.length ? `<div class="r3-masonry">${l.map(window.hsPostCard).join('')}</div>` : empty('Nothing here', 'Save things to a board and they show under Boards.') })()
       : tab === 'met' && mine ? (window.hsMetList ? window.hsMetList() : '')
-      : bs.length ? `<div class="r3-grid">${bs.map(boardCard).join('')}</div>` : empty(mine ? 'No boards yet' : 'No boards yet', mine ? 'Press Save on anything in Explore, or add your own photo, link or words.' : '')
+      : tab === 'guestbook' ? window.hsGuestbook?.(uid) || '' : tab === 'playing' ? window.hsPlaying?.(uid) || ''
+      : (bs.length ? `<div class="r3-grid">${bs.map(boardCard).join('')}</div>` : empty(mine ? 'No boards yet' : 'No boards yet', mine ? 'Press Save on anything in Explore, or add your own photo, link or words.' : '')) + (mine && theirs.length ? `<h2 class="hm-h">Boards you follow</h2><div class="r3-grid">${theirs.map(s => boardCard(s).replace('</article>', `<button class="r3-by" data-person="${esc(s.owner)}">${avatar(s.owner)}<span>${esc(nameOf(s.owner))}</span></button></article>`)).join('')}</div>` : '')
     return `<div class="page active hs-profile r3-profile" ${has ? '' : 'data-plain'}>${has ? `<div class="r3-banner"><img src="${img('banner:' + uid)}" alt=""></div>` : ''}
       <header class="r3-who">${avatar(uid, 118)}<div><h1>${esc(p.name)}</h1><small>@${esc(String(p.handle || uid).replace('@', ''))}${town ? ` · ${esc(town)}` : ''}${live ? ' · Live now' : ''}</small></div><div class="hs-pactions">${acts}</div></header>
-      ${about ? `<p class="hs-desc r3-about">${esc(about)}</p>` : mine ? '<p class="r3-note">Say a little about yourself in Edit profile.</p>' : ''}${(p.interests || []).length ? `<p class="r3-into">${p.interests.map(esc).join(', ')}</p>` : ''}${why ? `<small class="r3-why">${esc(why)}</small>` : ''}
+      ${about ? `<p class="hs-desc r3-about">${esc(about)}</p>` : mine ? '<p class="r3-note">Say a little about yourself in Edit profile.</p>' : ''}${(p.interests || []).length ? `<p class="r3-into">${p.interests.map(esc).join(', ')}</p>` : ''}${window.hsOnNow?.(uid) || ''}${why ? `<small class="r3-why">${esc(why)}</small>` : ''}
       <div class="r3-bar r3-tabs"><div class="detail-tabs">${tabs.map(([v, t]) => `<button class="${tab === v ? 'active' : ''}" data-r3="tab" data-v="${v}">${t}</button>`).join('')}</div>${mine && tab === 'boards' ? '<button class="button" data-sh="add">Add to a board</button>' : ''}</div>${body}
       ${mine ? '' : `<div class="r3-quiet"><button class="hs-textlink" data-action="request-person" data-id="${esc(uid)}" ${state.conversationRequests.includes(uid) ? 'disabled' : ''}>${state.conversationRequests.includes(uid) ? 'Request sent' : 'Request a conversation'}</button><button class="hs-textlink" data-action="report-person" data-id="${esc(uid)}">Report</button><button class="hs-textlink" data-k="block" data-id="${esc(uid)}">Block</button></div>`}</div>${footer()}`
   }

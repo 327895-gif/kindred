@@ -1,0 +1,55 @@
+// Profile tabs with two real browsers: guestbook with a drawing, playing now, following a board, phone. Run: PW_PATH=$(npm root -g)/playwright node tests/profile.browser.test.mjs [screenshot dir]
+import { createRequire } from 'node:module'
+import { spawn } from 'node:child_process'
+import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'
+const { chromium } = createRequire(import.meta.url)(process.env.PW_PATH || 'playwright'), OUT = process.argv[2] || ''; if (OUT) fs.mkdirSync(OUT, { recursive: true })
+let failed = 0; const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) failed++ }
+const PORT = 3251, BASE = 'http://localhost:' + PORT, dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hs-profb-')), wait = ms => new Promise(r => setTimeout(r, ms))
+const srv = spawn('node', ['server/index.js'], { env: { ...process.env, PORT, KINDRED_DATA: dir, MEANING: 'off', IMAGE_CHECK: 'off', SIGNUP_LIMIT: '50', SIGNUPS_OPEN: '1', LIVE_ENABLED: '0' }, stdio: 'ignore' }); process.on('exit', () => { try { srv.kill('SIGKILL') } catch {} })
+for (let i = 0; i < 80; i++) { try { await fetch(BASE + '/api/health'); break } catch { await wait(100) } }
+const b = await chromium.launch(), errs = []
+async function person(h, name) {
+  const ctx = await b.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark' })
+  await ctx.request.post(BASE + '/api/signup', { data: { handle: h, name, password: 'password123', dob: '1995-05-05' } })
+  const p = await ctx.newPage(); p.on('pageerror', e => errs.push(h + ': ' + e.message)); p.on('console', m => m.type() === 'error' && errs.push(h + ': ' + m.text())); p.on('dialog', d => d.accept()); await p.goto(BASE); await p.waitForFunction(() => window.K && K.ready); p.api = (m, u, d) => p.evaluate(([m, u, d]) => K.api(m, u, d), [m, u, d]); return p
+}
+const shot = async (p, n) => { if (OUT) { await wait(400); await p.screenshot({ path: path.join(OUT, n + '.png') }) } }
+const art = (p, w, h, a, z) => p.evaluate(([w, h, a, z]) => { const c = document.createElement('canvas'); c.width = w; c.height = h; const x = c.getContext('2d'), g = x.createLinearGradient(0, 0, w, h); g.addColorStop(0, a); g.addColorStop(1, z); x.fillStyle = g; x.fillRect(0, 0, w, h); for (let i = 0; i < 9; i++) { x.globalAlpha = .2; x.fillStyle = i % 2 ? '#fff' : '#000'; x.fillRect(w * i / 9, h * (.3 + (i * 37 % 50) / 100), w / 11, h) } return c.toDataURL('image/jpeg', .85) }, [w, h, a, z])
+try {
+  const A = await person('mira', 'Mira Okafor'), B = await person('theo', 'Theo Lindqvist'), C = await person('june', 'June Park')
+  for (const [P, a, z] of [[A, '#e0a458', '#4b2a58'], [B, '#4fb3a9', '#1d2b53'], [C, '#c46a7a', '#2b4a3f']]) await P.api('PATCH', '/api/me/appearance', { avatar: await art(P, 300, 300, a, z) })
+  await A.api('PATCH', '/api/me/appearance', { banner: await art(A, 1400, 400, '#1d2b53', '#c46a4a') }); await A.api('PATCH', '/api/me', { name: 'Mira Okafor', bio: 'I shoot 35mm on long walks and cook too much on Sundays.', interests: ['Film photography', 'Cooking'] })
+  const wide = P => P.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), visit = async (P, id, tab) => { await P.evaluate(async ([id, tab]) => { await K.refresh(false); go(id === me_() ? 'profile' : 'person-detail', { id, tab }); function me_() { return K.me.id } }, [id, tab]) }
+  // guestbook
+  await C.api('POST', '/api/people/mira/guestbook', { text: 'Your Sunday soup photo made me buy leeks.' }); await visit(A, 'mira', 'boards'); await A.click('[data-r3=tab][data-v=guestbook]'); await A.waitForSelector('.gb-line'); ok(await A.locator('#gbForm').count() === 0, 'on your own page you read, you do not sign')
+  await visit(B, 'mira', 'guestbook'); await B.waitForSelector('#gbForm'); await B.fill('#gbText', 'The lamp outside number 9'); await B.click('[data-pf=draw]')
+  const pull = async pts => { const r = await B.locator('#gbSheet').boundingBox(), at = ([x, y]) => [r.x + r.width * x, r.y + r.height * y]; await B.mouse.move(...at(pts[0])); await B.mouse.down(); for (const q of pts.slice(1)) await B.mouse.move(...at(q), { steps: 8 }) }
+  await B.locator('#gbSheet').scrollIntoViewIfNeeded(); await pull([[.1, .85], [.9, .85]]); await B.mouse.up(); await B.click('#gbForm [data-c="#e8902c"]'); await pull([[.4, .84], [.4, .4]])
+  await C.api('POST', '/api/me/playing', { title: 'Outer Wilds' }); await wait(700) // the whole page redraws in the middle of a line
+  { const r = await B.locator('#gbSheet').boundingBox(); await B.mouse.move(r.x + r.width * .55, r.y + r.height * .3, { steps: 6 }); await B.mouse.up() }
+  await pull([[.8, .2], [.85, .25]]); await B.mouse.up(); await B.click('#gbForm [data-pf=undo]')
+  const px = (x, y) => B.evaluate(([x, y]) => [...document.querySelector('#gbSheet').getContext('2d').getImageData(x, y, 1, 1).data].slice(0, 3).join(), [x, y])
+  ok(await px(400, 350) === '232,144,44' && await px(200, 531) === '31,31,31' && await px(810, 131) === '244,241,234' && await B.inputValue('#gbText') === 'The lamp outside number 9', 'a redraw in the middle of a line loses neither the drawing nor the words, and undo takes back one line'); await shot(B, '1-signing')
+  await B.click('#gbForm .primary'); await A.waitForFunction(() => document.querySelectorAll('.gb-line').length === 2); ok(await A.evaluate(async () => { const i = document.querySelector('.gb-art'); await i.decode(); return i.naturalWidth > 0 }), 'the owner sees the words and the drawing arrive, without reloading')
+  await B.waitForFunction(() => document.querySelectorAll('.gb-line').length === 2); ok(await B.inputValue('#gbText') === '' && !(await B.isVisible('#gbSheet')), 'and the form is clean again'); await shot(A, '2-guestbook-own')
+  await B.fill('#gbText', 'half a thou'); await C.api('POST', '/api/people/mira/guestbook', { text: 'Also: the bakery on Mill Road.' }); await B.waitForFunction(() => document.querySelectorAll('.gb-line').length === 3); ok(await B.inputValue('#gbText') === 'half a thou' && await B.evaluate(() => document.activeElement.id === 'gbText'), 'someone else signing does not eat what you are typing'); await B.click('[data-pf=draw]'); await pull([[.2, .2], [.8, .8]]); await B.mouse.up()
+  await visit(B, 'june', 'guestbook'); await B.waitForSelector('#gbForm'); await B.click('[data-pf=draw]'); ok(await B.inputValue('#gbText') === '' && await px(500, 312) === '244,241,234', 'what you began for one person does not follow you to the next')
+  await A.locator('.gb-line').first().hover(); await A.locator('.gb-line [data-pf=unsign]').first().click(); await A.waitForFunction(() => document.querySelectorAll('.gb-line').length === 2); await A.click('[data-pf=open]'); await A.waitForFunction(() => /closed/.test(document.querySelector('.gb-own').innerText)); await visit(B, 'mira', 'guestbook'); await B.waitForSelector('.gb-line'); ok(await B.locator('#gbForm').count() === 0 && /closed/.test(await B.locator('.gb').innerText()), 'the owner takes a line down and closes the book')
+  // playing now
+  await A.click('[data-r3=tab][data-v=playing]'); await A.waitForSelector('#pnForm'); await A.fill('#pnTitle', 'outer wilds'); await A.fill('#pnNote', 'Stuck in the sand planet, do not tell me anything.'); await A.click('#pnForm .primary'); await A.waitForSelector('.pn-on')
+  ok(/June had this on too/.test(await A.locator('.pn-on').innerText()) && await A.inputValue('#pnTitle') === '', 'you put something on and see who else had it on')
+  for (const x of [{ title: 'Low tide tape', link: 'https://example.org/low-tide', note: 'Side B only.' }]) await A.api('POST', '/api/me/playing', x); await A.waitForFunction(() => document.querySelectorAll('.pn-on').length === 2); await A.locator('.pn-on').nth(1).locator('[data-pf=off]').click(); await A.waitForSelector('.pn-old li'); await shot(A, '3-playing-own')
+  await A.click('[data-pf=on]'); await A.waitForFunction(() => document.querySelectorAll('.pn-on').length === 2); await visit(B, 'mira', 'boards'); await B.click('.pn-line'); await B.waitForSelector('.pn-on'); ok(/outer wilds/i.test(await B.locator('.pn-line').innerText()) && await B.locator('#pnForm').count() === 0, 'visitors see it under the name, and it opens the tab'); await shot(B, '4-playing-visitor')
+  // following a board
+  const k = (await A.api('POST', '/api/keep', { media: await art(A, 900, 700, '#8a5a3c', '#2b4a6f'), title: 'Rainy market', newShelf: 'places nobody dusts' })).shelfId; await A.api('POST', '/api/keep', { media: await art(A, 700, 900, '#333a2a', '#d8b04c'), title: 'Closed arcade', shelfId: k })
+  await B.evaluate(async id => { await K.refresh(false); go('shelf', { id }) }, k); await B.click('[data-sh=follow]'); await B.waitForFunction(() => document.querySelector('[data-sh=follow]').textContent === 'Following'); await shot(B, '5-board-following')
+  await B.evaluate(() => go('explore')); await B.click('[data-r3=explore][data-v=following]'); await B.waitForFunction(() => document.querySelectorAll('.r3-card').length === 2); ok(true, 'a followed board fills Following in Explore, without following the person')
+  await visit(B, 'theo', 'boards'); ok(/Boards you follow/.test(await B.locator('#view').innerText()) && /places nobody dusts/.test(await B.locator('#view').innerText()), 'your own page lists the boards you follow'); await shot(B, '6-own-profile')
+  await visit(C, 'theo', 'boards'); ok(!/Boards you follow/.test(await C.locator('#view').innerText()), 'nobody else sees that list')
+  await A.api('POST', '/api/keep', { words: 'The carpet is the best part.', shelfId: k }); await B.evaluate(async () => { await K.refresh(false); go('notifications') }); await B.click('[data-k=notif][data-kind=board]'); await B.waitForSelector('.sh-page'); ok(/places nobody dusts/.test(await B.locator('.sh-page h1').innerText()), 'the notice about something new opens the board')
+  // phone and light
+  await A.api('PATCH', '/api/me/settings', { guestbookOpen: true }); await B.setViewportSize({ width: 390, height: 844 }); await visit(B, 'mira', 'guestbook'); await B.waitForSelector('#gbForm'); await B.click('[data-pf=draw]'); ok(await wide(B), 'the guestbook fits a phone'); await B.evaluate(() => scrollTo(0, 0)); await shot(B, '7-phone-guestbook'); await visit(B, 'mira', 'playing'); await B.waitForSelector('.pn-on'); ok(await wide(B) && await B.evaluate(() => { const r = document.querySelector('.detail-tabs .active').getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth }), 'so does Playing now, with its tab in view'); await shot(B, '8-phone-playing')
+  await A.evaluate(() => { document.documentElement.dataset.theme = 'light' }); await visit(A, 'mira', 'guestbook'); await A.waitForSelector('.gb-line'); await shot(A, '9-light-guestbook')
+  ok(!errs.length, 'no errors in any browser ' + errs.join(' | '))
+} catch (e) { console.error(e, errs); failed++ }
+await b.close(); srv.kill('SIGKILL'); fs.rmSync(dir, { recursive: true, force: true }); console.log(failed ? `\n${failed} FAILED` : '\nALL PASSED'); process.exit(failed ? 1 : 0)

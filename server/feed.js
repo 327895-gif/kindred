@@ -79,7 +79,7 @@ export function plan(ctx) {
     if (no >= P.near && no >= (links[0]?.v || 0) * 0.9) { tail.push({ id: it.id, slot: 'less', why: '' }); continue }
     if (seen.has(it.id)) { tail.push({ id: it.id, slot: 'seen', why: '' }); continue }
     const fresh = Math.exp(-(now - it.t) / (14 * 86400e3))
-    pool.push({ it, links, base: 0.3 * fresh + (ctx.follows.has(it.owner) ? 0.25 : 0) - 0.5 * no + 0.12 * rnd(ctx.seed + it.id) })
+    pool.push({ it, links, base: 0.3 * fresh + (ctx.follows.has(it.owner) || (ctx.boards?.size && both(ctx.boards, it.boards)) ? 0.25 : 0) /* a person or a board you follow */ - 0.5 * no + 0.12 * rnd(ctx.seed + it.id) })
   }
   // a step further: not close to anything you picked itself, but close to the things that are (a game -> another game people keep beside it -> a photo kept beside that one)
   for (const g of groups.slice(0, 8)) {

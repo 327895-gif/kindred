@@ -19,6 +19,7 @@ import * as Feed from './feed.js'
 import * as Mean from './meaning.js'
 import { search } from './search.js'
 import * as Places from './places.js'
+import * as Profile from './profile.js'
 import * as Talk from './talk.js'
 import * as Safety from './safety.js'
 import * as ImageCheck from './imagecheck.js'
@@ -26,10 +27,11 @@ import { fileURLToPath } from 'node:url'
 
 const PORT = process.env.PORT || 3001
 const ADMINS = (process.env.KINDRED_ADMINS || '').split(',').map(s => s.trim().toLowerCase()).filter(Boolean)
-const DEFAULT_SETTINGS = { discoverable: true, allowMessages: true, learnFromKindred: true, showMatchReasons: true, notifyMessages: true, notifyReplies: true, notifyEvents: false, cameraPreview: false, showInRooms: false }
+const DEFAULT_SETTINGS = { discoverable: true, allowMessages: true, learnFromKindred: true, showMatchReasons: true, notifyMessages: true, notifyReplies: true, notifyEvents: false, cameraPreview: false, showInRooms: false, guestbookOpen: true }
 
 Shelf.schema(db)
 Places.schema(db)
+Profile.schema(db)
 const J = (s, d = null) => { try { return JSON.parse(s) } catch { return d } }
 const now = () => Date.now()
 const rid = n => crypto.randomBytes(n || 6).toString('base64url')
@@ -393,9 +395,10 @@ function bootstrap(me) {
     .map(n => ({ id: n.id, kind: n.kind, title: n.title, text: n.text, ref: n.ref, time: rel(n.created_at), read: !!n.read }))
 
   const shelf = shelvesFor(name, postIds)
-  const recs = computeRecs(me, users, basePosts, events, rooms, eventAttendees, likeCounts, commentCounts, shelf, groups)
+  const followedBoards = profiles.boardsOf(me.id).filter(id => shelf.shelves.some(s => s.id === id))
+  const recs = computeRecs(me, users, basePosts, events, rooms, eventAttendees, likeCounts, commentCounts, { ...shelf, followedBoards, playing: profiles.joined(name, me.id) }, groups)
   return {
-    recs, liveEnabled: LIVE, shelves: shelf.shelves, things: shelf.things,
+    recs, liveEnabled: LIVE, shelves: shelf.shelves, things: shelf.things, followedBoards, playingNow: profiles.latest(name),
     profile: { id: me.id, name: me.name, handle: me.id, bio: me.bio, interests: J(me.interests, []), avatarUrl: me.avatar ? '/uploads/' + me.avatar : '', bannerUrl: me.banner ? '/uploads/' + me.banner : '', bannerStyle: J(me.banner_style, {}) || {}, accent: me.profile_accent || '', city: LIVE ? me.city : '', country: LIVE ? me.country : '', locShare: LIVE ? me.loc_share : 'none', onboarded: !!me.onboarded, isAdmin: ADMINS.includes(me.id), ageBand: band === 'child' ? 'unknown' : band, email: me.email, emailVerified: !!me.email_verified, trust: trustFor(me), strikes: q('SELECT id, reason, action, created_at t FROM strikes WHERE user_id=? AND removed=0 ORDER BY id DESC LIMIT 10', me.id) },
     meaning: { on: !!embedder, ready: mReady, sides: mySidesView(me.id) }, // YOUR sides only; nobody else's are ever sent
     interestModel: { explicit: J(me.interests, []), inferred: recs.inferred || [], rejected: [...rejectedOf(me.id)].map(c => ({ concept: c, label: Rec.label(c) })), vibes: vibesOf(me.id), facets: Lat.FACETS },
@@ -421,7 +424,7 @@ function recordMet(a, b, kind, label) {
     ON CONFLICT(user_id,other_id) DO UPDATE SET kind=excluded.kind, label=excluded.label, last_at=excluded.last_at, times=times+1, hidden=0`, x, y, kind, clip(label, 80), now(), now())
 }
 // Explore's order, and what it says about communities and people. Everything passed in is already filtered to what this viewer may see.
-function feedFor(me, learn, users, posts, shelves, things, groups, ctx, unread) {
+function feedFor(me, learn, users, posts, shelves, things, groups, ctx, unread, followedBoards = []) {
   const t0 = now(), when = new Map(q('SELECT id, created_at FROM posts ORDER BY created_at DESC LIMIT 400').map(p => [p.id, p.created_at])), born = new Map(users.map(u => [u.id, u.created_at]))
   const boards = new Map(), keptBy = new Map(), put = (k, s) => { (boards.get(k) || boards.set(k, new Set()).get(k)).add(s.id); (keptBy.get(s.owner) || keptBy.set(s.owner, new Set()).get(s.owner)).add(k) }
   const keyOf = id => things[id]?.postId || 't:' + id, first = new Map()
@@ -441,7 +444,7 @@ function feedFor(me, learn, users, posts, shelves, things, groups, ctx, unread) 
     for (const s of shelves) if (s.owner === me.id) for (const i of s.items) acts.push({ id: keyOf(i.id), kind: 'keep', t: mineAt.get(i.id) || t0 })
   }
   const blockedOut = new Set([...(ctx.lat.feedback || new Map())].filter(([, v]) => v.v === 'less').map(([id]) => id))
-  const { order, groups: tastes } = Feed.plan({ meId: me.id, now: t0, seed: me.id + Math.floor(t0 / 86400e3), items: items.filter(i => !blockedOut.has(i.owner)), acts, less: rows.filter(r => r.kind === 'less').map(r => ({ id: r.item, t: r.t })), listed: ctx.me.interests, follows: ctx.follows, meaning })
+  const { order, groups: tastes } = Feed.plan({ meId: me.id, now: t0, seed: me.id + Math.floor(t0 / 86400e3), items: items.filter(i => !blockedOut.has(i.owner)), acts, less: rows.filter(r => r.kind === 'less').map(r => ({ id: r.item, t: r.t })), listed: ctx.me.interests, follows: ctx.follows, boards: new Set(followedBoards), meaning })
   const byComm = new Map(), byOwner = new Map(), byId = new Map(items.map(i => [i.id, i]))
   for (const i of items) { if (i.community) (byComm.get(i.community) || byComm.set(i.community, []).get(i.community)).push(i); (byOwner.get(i.owner) || byOwner.set(i.owner, new Map()).get(i.owner)).set(i.id, i) }
   for (const [u, ks] of keptBy) for (const k of ks) if (byId.has(k)) (byOwner.get(u) || byOwner.set(u, new Map()).get(u)).set(k, byId.get(k))
@@ -449,7 +452,7 @@ function feedFor(me, learn, users, posts, shelves, things, groups, ctx, unread) 
   return { order, communities: Object.fromEntries(comms), person: id => { const l = [...(byOwner.get(id)?.values() || [])].slice(0, 25); return l.length ? Feed.person(tastes, l, meaning) : null } }
 }
 // CLUE: scores are computed per viewer on every bootstrap. Fine for thousands of users; past that, cache per user.
-function computeRecs(me, users, posts, events, rooms, attendees, likeCounts, commentCounts, { shelves = [], things = {} } = {}, groups = []) {
+function computeRecs(me, users, posts, events, rooms, attendees, likeCounts, commentCounts, { shelves = [], things = {}, followedBoards = [], playing = [] } = {}, groups = []) {
   const learn = settingsOf(me).learnFromKindred
   const people = new Map(users.filter(u => u.id !== me.id).map(u => [u.id, { id: u.id, name: u.name, interests: J(u.interests, []) || [], created: u.created_at, ...placeOf(u) }]))
   const followRows = q('SELECT follower, followee FROM follows'), followersOf = new Map()
@@ -466,9 +469,10 @@ function computeRecs(me, users, posts, events, rooms, attendees, likeCounts, com
   ctx.lat = { g: lattice, myVec: vecOf(mySeeds), vecOf: interests => vecOf(new Map((interests || []).map(c => [Rec.canon(c), 1]))), feedback: fb }
   // Resonance (layers 1-4, 9): null when the model isn't ready, and then the lattice alone decides
   // what you both chose to keep: rare things count most. Shelves are deliberate and public, so this doesn't depend on the learning switch.
-  const kin = Shelf.kinship(shelves.flatMap(s => s.items.map(i => ({ user: s.owner, thing: i.id }))), me.id, users.length)
-  const myTitles = new Map(shelves.filter(s => s.owner === me.id).flatMap(s => s.items.map(i => [i.id, i.title || i.note])))
-  if (kin.size) ctx.kept = id => { const k = kin.get(id); if (!k) return null; const t = Mean.quote(myTitles.get(k.things[0].id) || '', 40); return { s: k.s, line: `You both kept ${t ? '\u201c' + t + '\u201d' : 'the same thing'}${k.things.length > 1 ? ` and ${k.things.length - 1} more` : ''}` } }
+  // The same goes for having the same thing on right now (server/profile.js).
+  const kin = Shelf.kinship([...shelves.flatMap(s => s.items.map(i => ({ user: s.owner, thing: i.id }))), ...playing], me.id, users.length)
+  const myTitles = new Map(shelves.filter(s => s.owner === me.id).flatMap(s => s.items.map(i => [i.id, i.title || i.note]))); for (const p of playing) if (p.user === me.id) myTitles.set(p.thing, p.title)
+  if (kin.size) ctx.kept = id => { const k = kin.get(id); if (!k) return null; const t = Mean.quote(myTitles.get(k.things[0].id) || '', 40); return { s: k.s, line: k.things[0].id.startsWith('on:') ? `You both have \u201c${t}\u201d on` : `You both kept ${t ? '\u201c' + t + '\u201d' : 'the same thing'}${k.things.length > 1 ? ` and ${k.things.length - 1} more` : ''}` } }
   const mySides = sidesFor(me.id)
   // fairness: if anyone here was JUST added and isn't read yet, rank everyone with the lattice alone this time (a second
   // later the sync finishes and pushes a refresh). Never score some people with meaning and others without.
@@ -483,7 +487,7 @@ function computeRecs(me, users, posts, events, rooms, attendees, likeCounts, com
     if (good.length) ctx.like = id => likePeople(good, id)
   }
   const out = { people: {}, rooms: {}, posts: {}, events: {}, inferred: myInferred }
-  const feed = feedFor(me, learn, users, posts, shelves, things, groups, ctx, unread)
+  const feed = feedFor(me, learn, users, posts, shelves, things, groups, ctx, unread, followedBoards)
   out.feed = feed.order; out.communities = feed.communities; ctx.taste = feed.person
   for (const p of people.values()) out.people[p.id] = Rec.scorePerson(ctx, p)
   // diversity + exploration slots over the top 20 (server/lattice.js rerank); hidden ("not for me") people go last
@@ -803,7 +807,7 @@ app.post('/api/follow', auth((req, res, me) => {
 app.post('/api/blocks', auth((req, res, me) => {
   const id = lc(clip(req.body.id, 24)); if (id === me.id || !one('SELECT 1 x FROM users WHERE id=?', id)) return fail(res, 400, 'Cannot block that account.')
   if (req.body.on) {
-    run('INSERT OR IGNORE INTO blocks VALUES(?,?)', me.id, id); learnAbout(me.id, id, -6, -0.3, null, 'block')
+    run('INSERT OR IGNORE INTO blocks VALUES(?,?)', me.id, id); learnAbout(me.id, id, -6, -0.3, null, 'block'); profiles.apart(me.id, id)
     run('DELETE FROM follows WHERE (follower=? AND followee=?) OR (follower=? AND followee=?)', me.id, id, id, me.id)
     run('DELETE FROM conv_requests WHERE (from_user=? AND to_user=?) OR (from_user=? AND to_user=?)', me.id, id, id, me.id)
     for (const cid of byUser.get(me.id) || []) { const c = conns.get(cid); if (c?.partner && conns.get(c.partner)?.user.id === id) hangup(c, 'blocked') }
@@ -824,7 +828,7 @@ app.post('/api/reports', auth((req, res, me) => {
   if (person && one('SELECT 1 x FROM users WHERE id=?', lc(tid))) {
     // instant safety: reporting someone blocks them for you and ends any call with them; you're never matched again
     const id = lc(tid)
-    if (id !== me.id) { run('INSERT OR IGNORE INTO blocks VALUES(?,?)', me.id, id); run('DELETE FROM follows WHERE (follower=? AND followee=?) OR (follower=? AND followee=?)', me.id, id, id, me.id)
+    if (id !== me.id) { run('INSERT OR IGNORE INTO blocks VALUES(?,?)', me.id, id); profiles.apart(me.id, id); run('DELETE FROM follows WHERE (follower=? AND followee=?) OR (follower=? AND followee=?)', me.id, id, id, me.id)
       for (const cid of byUser.get(me.id) || []) { const c = conns.get(cid); if (c?.partner && conns.get(c.partner)?.user.id === id) hangup(c, 'blocked') } }
     // several different people reporting the same person within a day: a break from random video until a moderator looks (never an automatic ban)
     const distinct = one("SELECT COUNT(DISTINCT reporter) n FROM reports WHERE target_type IN ('person','user') AND target_id=? AND status='open' AND created_at>?", tid, now() - 86400e3).n
@@ -1005,6 +1009,7 @@ function snapshotOf(type, id) {
   if (type === 'post') { const p = one('SELECT author,title,body,media,kind,link FROM posts WHERE id=?', id); return p ? { author: p.author, title: p.title, body: p.body.slice(0, 600), media: p.media, kind: p.kind, link: p.link } : {} }
   if (type === 'room') { const r = one('SELECT host,name,description,cover FROM rooms WHERE id=?', id); return r ? { host: r.host, name: r.name, description: r.description, cover: r.cover } : {} }
   if (type === 'shelf') { const s = one('SELECT owner,name FROM shelves WHERE id=?', id); return s ? { owner: s.owner, name: s.name, text: shelfText(id) } : {} }
+  if (type === 'guest-line' || type === 'playing') { const p = profiles.reported(type, id); return p ? { owner: p.owner, name: p.name, description: p.description.slice(0, 1000) } : {} }
   if (type.startsWith('place')) { const p = places.reported(type, id); return p ? { owner: p.owner, name: p.name, description: p.description.slice(0, 1000) } : {} }
   if (type === 'event') { const e = one('SELECT host,title,description FROM events WHERE id=?', id); return e ? { host: e.host, title: e.title, description: e.description.slice(0, 600) } : {} }
   return {}
@@ -1031,7 +1036,7 @@ function reportView(r) {
     const x = one('SELECT * FROM shelves WHERE id=?', r.target_id); owner = (x || snap).owner || ''
     target = { kind: 'shelf', live: !!x, name: (x || snap).name || '', description: x ? shelfText(x.id) : snap.text || '', images: x ? q("SELECT t.media m FROM shelf_items i JOIN things t ON t.id=i.thing_id WHERE i.shelf_id=? AND t.media<>''", x.id).map(m => upl(m.m)) : [] }
   }
-  else if (r.target_type.startsWith('place')) { const x = places.reported(r.target_type, r.target_id), s = x || snap; owner = s.owner || ''; target = { kind: 'place', live: !!x, name: s.name || '', description: s.description || '', images: x ? x.images : [] } }
+  else if (r.target_type.startsWith('place') || r.target_type === 'guest-line' || r.target_type === 'playing') { const x = (r.target_type.startsWith('place') ? places : profiles).reported(r.target_type, r.target_id), s = x || snap; owner = s.owner || ''; target = { kind: 'place', live: !!x, name: s.name || '', description: s.description || '', images: x ? x.images : [] } }
   const o = owner ? one('SELECT id,name,banned FROM users WHERE id=?', owner) : null
   return { id: r.id, type: r.target_type, targetId: r.target_id, reason: r.reason, details: r.details, time: rel(r.created_at), status: r.status, action: r.action,
     reporter: r.reporter ? { id: r.reporter, name: nameOf(r.reporter) } : null, target, owner: o ? { id: o.id, name: o.name, banned: !!o.banned, ageBand: Age.bandOf(one('SELECT dob FROM users WHERE id=?', o.id)) } : null,
@@ -1153,6 +1158,7 @@ app.post('/api/keep', auth((req, res, me) => {
   const first = !one('SELECT 1 x FROM shelf_items i JOIN shelves s ON s.id=i.shelf_id WHERE s.owner=? AND i.thing_id=?', me.id, thing.id)
   const name = title || okFrom?.t || (thing.post_id ? clip(one('SELECT title FROM posts WHERE id=?', thing.post_id)?.title, 100) : '')
   run('INSERT INTO shelf_items(shelf_id,thing_id,title,note,pos,created_at) VALUES(?,?,?,?,?,?)', shelf.id, thing.id, name, note, one('SELECT COALESCE(MAX(pos),-1)+1 n FROM shelf_items WHERE shelf_id=?', shelf.id).n, now())
+  profiles.added(shelf, me, name || clip(thing.words, 100), u => !!visibleThing(userRow(u), thing.id))
   if (okFrom && first) notify(okFrom.owner, 'shelf', `${me.name} put something of yours on \u201c${shelf.name}\u201d`, name, thing.id)
   changed(allUsers()); res.json({ ok: true, shelfId: shelf.id, thingId: thing.id })
 }))
@@ -1275,6 +1281,7 @@ function canEnter(me, cid) { const c = one('SELECT creator FROM communities WHER
 // reach(viewer)(other): same age group, not blocked either way, not banned. Answers are remembered for one use only.
 function reach(uid) { const me = userRow(uid), blocked = blockedSet(uid), memo = new Map(); return id => { if (id === uid) return true; if (!memo.has(id)) { const u = one('SELECT * FROM users WHERE id=?', id); memo.set(id, !!me && !!u && !u.banned && !blocked.has(id) && canReach(me, u)) } return memo.get(id) } }
 const places = Places.mount(app, { q, one, run, rid, now, clip, auth, fail, limited, isMember, canEnter, reach, saveImage, rmFile, conns, send, changed, notify, isAdmin, closeReports, modlog, shows: uid => !!settingsOf(userRow(uid) || {}).showInRooms })
+const profiles = Profile.mount(app, { q, one, run, rid, now, clip, auth, fail, limited, gate, bandOf: Age.bandOf, reach, push, changed, notify, isAdmin, closeReports, modlog, settingsOf, allUsers })
 
 app.post('/api/events', auth((req, res, me) => {
   if (limited(req, 'event:' + me.id, 10, 3600e3)) return fail(res, 429, 'You\u2019ve made a lot of events in the last hour. Try again later.')

@@ -2,7 +2,19 @@
 
 (Repo and some identifiers still say Kindred: kindred.js, learnFromKindred, kindred.db. The product is **hellosame**, always lowercase.)
 
-## v28, rooms inside a community (2026-12-29). READ THIS ONE FIRST
+## v29, the profile tabs: guestbook, Playing now, following a board (2026-12-29). READ THIS ONE FIRST
+Code: `server/profile.js`, `public/profile.js`, `.gb-*` and `.pn-*` in public/shell.css. No cameras, so it works with LIVE_ENABLED off.
+- **Guestbook**: write a line, draw something, or both. The owner reads it on their own page and can take down any line, or close the book (what is there stays). Three a day per person per book.
+- **Guestbook rules are the message rules**: verified email, age groups, blocks, and teens only when both follow each other. Blocking someone removes what you two wrote in each other's books, for good.
+- **Playing now**: a game, a record, a show, anything, with a line and a link if there is one. Up to 4 at once; each ends by itself after two weeks and moves to Before. The newest shows under your name.
+- **It leads to people**: the same link or the same words (capitals and punctuation ignored) shows who else had it on, and people with the same thing on right now are suggested to each other ("You both have ... on"). No list of games or genres.
+- **Following a board**: Follow on anyone's board. New things show in Explore under Following and get the same small push in For you as people you follow; one notice per board until it is read. The owner is told; nobody else sees which boards you follow.
+- **Moderation**: guestbook lines, drawings and Playing now can be reported and removed. Privacy page updated.
+- **CLUE**: forms with `data-keep` are carried over when the page redraws, or a half-drawn picture would vanish.
+- **Not built**: Looks panel and shared table in calls, hello clips. **Not measured**: how much "the same thing on" should count (it uses the weight of a shared board item). Linking a music or game account is not built; people type it.
+- Tests: tests/profile.test.mjs (npm test), tests/profile.browser.test.mjs (npm run test:video).
+
+## v28, rooms inside a community (2026-12-29)
 Code: `server/places.js`, `public/places.js`, `.pl-*` in public/shell.css. The code says **place**, because "room" already means a video room. No cameras, so it works with LIVE_ENABLED off.
 - **Floor plan** on top of a community's page: bigger = more different people went in this week (never a number); rooms with people in them come first; two weeks unused = put away, and saying anything brings it back.
 - **In the middle of a room**: a board (photos, links, words), listening (YouTube, same part of the song for everyone, next one starts by itself), or a drawing (one shared page). Talk beside it. Opening a room needs a first line. At most 12 open.
@@ -26,7 +38,7 @@ Owner approved the round three design ("looks 10x BETTER") and asked for the alg
 - **Boards** = the old shelves (200 things, 60 boards). Code, routes and tables still say shelf. Save on a card opens the board picker.
 - **Profile**: banner, face, words, then Boards / Posts / Communities. **Communities**: photos + faces, ordered by what you save; inside: posts, Around now, talk.
 - **Fixed**: the nudity check froze the page about 10 s at the start of a call on a slow machine; it now warms up before the call (`HSGuard.warm`), longest pause about 60 ms. The check itself is unchanged.
-- **Not built yet**: Looks panel and shared table in calls, guestbook, Playing now, following a board, hello clips.
+- **Not built yet**: Looks panel and shared table in calls, hello clips. (Guestbook, Playing now and following a board: v29.)
 - **Not measured**: every weight in feed.js is a starting point; no real person has used it.
 - **CLUE**: `npm run test:video` now ends with tests/random.browser.test.mjs. Run one browser suite at a time.
 
