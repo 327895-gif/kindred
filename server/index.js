@@ -18,6 +18,7 @@ import * as Shelf from './shelves.js'
 import * as Feed from './feed.js'
 import * as Mean from './meaning.js'
 import { search } from './search.js'
+import * as Places from './places.js'
 import * as Talk from './talk.js'
 import * as Safety from './safety.js'
 import * as ImageCheck from './imagecheck.js'
@@ -25,9 +26,10 @@ import { fileURLToPath } from 'node:url'
 
 const PORT = process.env.PORT || 3001
 const ADMINS = (process.env.KINDRED_ADMINS || '').split(',').map(s => s.trim().toLowerCase()).filter(Boolean)
-const DEFAULT_SETTINGS = { discoverable: true, allowMessages: true, learnFromKindred: true, showMatchReasons: true, notifyMessages: true, notifyReplies: true, notifyEvents: false, cameraPreview: false }
+const DEFAULT_SETTINGS = { discoverable: true, allowMessages: true, learnFromKindred: true, showMatchReasons: true, notifyMessages: true, notifyReplies: true, notifyEvents: false, cameraPreview: false, showInRooms: false }
 
 Shelf.schema(db)
+Places.schema(db)
 const J = (s, d = null) => { try { return JSON.parse(s) } catch { return d } }
 const now = () => Date.now()
 const rid = n => crypto.randomBytes(n || 6).toString('base64url')
@@ -332,6 +334,8 @@ function bootstrap(me) {
   const joined = [...myMember.values()].filter(m => m.status === 'member').map(m => m.community_id)
   const visibleCommunity = id => { const c = groups.find(g => g.id === id); return !!c && (c.visibility === 'public' || joined.includes(id)) }
 
+  const plans = places.plans(groups, name, joined); for (const g of groups) g.places = plans[g.id] || []
+
   const likedByMe = new Set(q('SELECT post_id p FROM post_likes WHERE user_id=?', me.id).map(r => r.p))
   const savedByMe = new Set(q('SELECT post_id p FROM post_saves WHERE user_id=?', me.id).map(r => r.p))
   const likeCounts = Object.fromEntries(q('SELECT post_id p, COUNT(*) n FROM post_likes GROUP BY post_id').map(r => [r.p, r.n]))
@@ -358,7 +362,7 @@ function bootstrap(me) {
   }
 
   const communityMessages = {}
-  for (const id of joined) communityMessages[id] = q('SELECT * FROM (SELECT * FROM community_messages WHERE community_id=? ORDER BY id DESC LIMIT 200) ORDER BY id ASC', id)
+  for (const id of joined) communityMessages[id] = q('SELECT * FROM (SELECT * FROM community_messages WHERE community_id=? AND place=\'\' ORDER BY id DESC LIMIT 200) ORDER BY id ASC', id)
     .filter(m => name[m.author]).map(m => [name[m.author], m.text, m.created_at])
 
   const rsvpRows = q('SELECT * FROM event_rsvps ORDER BY created_at ASC')
@@ -712,13 +716,13 @@ app.patch('/api/me/settings', auth((req, res, me) => {
   for (const k of Object.keys(DEFAULT_SETTINGS)) if (typeof req.body[k] === 'boolean') s[k] = req.body[k]
   run('UPDATE users SET settings=? WHERE id=?', JSON.stringify(s), me.id)
   if (!s.discoverable) for (const cid of byUser.get(me.id) || []) { const c = conns.get(cid); if (c?.live) { c.live = false; hangup(c); clearOutgoing(c); declineAll(c, 'declined'); send(c, { type: 'not-live' }) } }
-  broadcastPresence(); res.json({ ok: true })
+  places.recheck(me.id); broadcastPresence(); res.json({ ok: true })
 }))
 // ---------- v20: every uploaded image is cleaned (location data removed) and checked BEFORE the route stores it. server/imagecheck.js ----------
-const UPLOADS = { '/api/keep': [['media', 5 << 20, 'photo']], '/api/me/appearance': [['avatar', 5 << 20, 'profile photo'], ['banner', 8 << 20, 'banner']], '/api/posts': [['media', 25 << 20, 'photo']], '/api/rooms': [['cover', 5 << 20, 'cover']] }
+const UPLOADS = { '/api/places': [['media', 5 << 20, 'photo']], '/api/keep': [['media', 5 << 20, 'photo']], '/api/me/appearance': [['avatar', 5 << 20, 'profile photo'], ['banner', 8 << 20, 'banner']], '/api/posts': [['media', 25 << 20, 'photo']], '/api/rooms': [['cover', 5 << 20, 'cover']] }
 app.use(async (req, res, next) => {
   if (req.method !== 'POST' && req.method !== 'PATCH') return next()
-  const key = /^\/api\/rooms(\/[^/]+)?$/.test(req.path) ? '/api/rooms' : req.path, fields = UPLOADS[key]
+  const key = /^\/api\/rooms(\/[^/]+)?$/.test(req.path) ? '/api/rooms' : /^\/api\/places\/[^/]+\/things\/?$/i.test(req.path) ? '/api/places' : req.path, fields = UPLOADS[key]
   if (!fields || !req.body) return next()
   const me = userFromHeaders(req.headers); if (!me) return next() // the route itself refuses signed-out requests
   for (const [field, max, what] of fields) {
@@ -734,7 +738,7 @@ app.use(async (req, res, next) => {
 })
 // unsure: stored, and a moderator is asked to look. Refused: never stored; 3 in a day -> a moderator looks at the account.
 function uploadReview(me, key, roomId, what, nsfw) {
-  const [type, id] = key === '/api/keep' ? ['shelf', one('SELECT s.id FROM shelf_items i JOIN shelves s ON s.id=i.shelf_id WHERE s.owner=? ORDER BY i.rowid DESC LIMIT 1', me.id)?.id] : key === '/api/posts' ? ['post', one('SELECT id FROM posts WHERE author=? ORDER BY rowid DESC LIMIT 1', me.id)?.id] : key === '/api/rooms' ? ['room', roomId || one('SELECT id FROM rooms WHERE host=? ORDER BY created_at DESC LIMIT 1', me.id)?.id] : ['person', me.id]
+  const [type, id] = key === '/api/places' ? ['place-item', one("SELECT id FROM place_items WHERE user_id=? AND kind='photo' ORDER BY rowid DESC LIMIT 1", me.id)?.id] : key === '/api/keep' ? ['shelf', one('SELECT s.id FROM shelf_items i JOIN shelves s ON s.id=i.shelf_id WHERE s.owner=? ORDER BY i.rowid DESC LIMIT 1', me.id)?.id] : key === '/api/posts' ? ['post', one('SELECT id FROM posts WHERE author=? ORDER BY rowid DESC LIMIT 1', me.id)?.id] : key === '/api/rooms' ? ['room', roomId || one('SELECT id FROM rooms WHERE host=? ORDER BY created_at DESC LIMIT 1', me.id)?.id] : ['person', me.id]
   if (!id) return
   run('INSERT INTO reports(reporter,target_type,target_id,reason,details,created_at,snapshot,severity,evidence) VALUES(NULL,?,?,?,?,?,?,?,?)', type, id, 'sexual', `Automatic: the image check wasn\u2019t sure about a new ${what} (score ${nsfw.toFixed(2)}). It is visible; please look.`, now(), JSON.stringify(snapshotOf(type, id)), 2, '{}')
   modlog('system', 'image held for review', type + ':' + id, what + ' ' + nsfw.toFixed(2))
@@ -782,6 +786,7 @@ app.delete('/api/me', auth((req, res, me) => {
   if (!pwOk(me, req.body.password || '')) return fail(res, 403, 'Password is wrong.')
   for (const p of q("SELECT media FROM posts WHERE author=? AND media<>''", me.id)) fs.rmSync(path.join(DATA_DIR, 'uploads', p.media), { force: true })
   for (const t of q("SELECT media FROM things WHERE owner=? AND media<>''", me.id)) rmFile(t.media)
+  for (const f of places.filesOf('user', me.id)) rmFile(f)
   rmFile(me.avatar); rmFile(me.banner)
   for (const cid of [...(byUser.get(me.id) || [])]) conns.get(cid)?.ws.close()
   run('DELETE FROM users WHERE id=?', me.id)
@@ -803,7 +808,7 @@ app.post('/api/blocks', auth((req, res, me) => {
     run('DELETE FROM conv_requests WHERE (from_user=? AND to_user=?) OR (from_user=? AND to_user=?)', me.id, id, id, me.id)
     for (const cid of byUser.get(me.id) || []) { const c = conns.get(cid); if (c?.partner && conns.get(c.partner)?.user.id === id) hangup(c, 'blocked') }
   } else run('DELETE FROM blocks WHERE blocker=? AND blocked=?', me.id, id)
-  broadcastPresence(); changed([me.id, id]); res.json({ ok: true })
+  places.recheck(me.id); places.recheck(id); broadcastPresence(); changed([me.id, id]); res.json({ ok: true })
 }))
 app.post('/api/reports', auth((req, res, me) => {
   if (limited(req, 'report:' + me.id, 20, 3600e3)) return fail(res, 429, 'You\u2019ve sent a lot of reports in the last hour. A moderator will look at them.')
@@ -824,7 +829,7 @@ app.post('/api/reports', auth((req, res, me) => {
     // several different people reporting the same person within a day: a break from random video until a moderator looks (never an automatic ban)
     const distinct = one("SELECT COUNT(DISTINCT reporter) n FROM reports WHERE target_type IN ('person','user') AND target_id=? AND status='open' AND created_at>?", tid, now() - 86400e3).n
     if (distinct >= 3 || sev >= 4) coolDown(id, 86400e3, 'system', distinct >= 3 ? distinct + ' people reported this account today' : 'child-safety report')
-    broadcastPresence(); changed([me.id, id])
+    places.recheck(me.id); places.recheck(id); broadcastPresence(); changed([me.id, id])
   }
   res.json({ ok: true, id: Number(r.lastInsertRowid), blocked: person })
 }))
@@ -1000,6 +1005,7 @@ function snapshotOf(type, id) {
   if (type === 'post') { const p = one('SELECT author,title,body,media,kind,link FROM posts WHERE id=?', id); return p ? { author: p.author, title: p.title, body: p.body.slice(0, 600), media: p.media, kind: p.kind, link: p.link } : {} }
   if (type === 'room') { const r = one('SELECT host,name,description,cover FROM rooms WHERE id=?', id); return r ? { host: r.host, name: r.name, description: r.description, cover: r.cover } : {} }
   if (type === 'shelf') { const s = one('SELECT owner,name FROM shelves WHERE id=?', id); return s ? { owner: s.owner, name: s.name, text: shelfText(id) } : {} }
+  if (type.startsWith('place')) { const p = places.reported(type, id); return p ? { owner: p.owner, name: p.name, description: p.description.slice(0, 1000) } : {} }
   if (type === 'event') { const e = one('SELECT host,title,description FROM events WHERE id=?', id); return e ? { host: e.host, title: e.title, description: e.description.slice(0, 600) } : {} }
   return {}
 }
@@ -1025,6 +1031,7 @@ function reportView(r) {
     const x = one('SELECT * FROM shelves WHERE id=?', r.target_id); owner = (x || snap).owner || ''
     target = { kind: 'shelf', live: !!x, name: (x || snap).name || '', description: x ? shelfText(x.id) : snap.text || '', images: x ? q("SELECT t.media m FROM shelf_items i JOIN things t ON t.id=i.thing_id WHERE i.shelf_id=? AND t.media<>''", x.id).map(m => upl(m.m)) : [] }
   }
+  else if (r.target_type.startsWith('place')) { const x = places.reported(r.target_type, r.target_id), s = x || snap; owner = s.owner || ''; target = { kind: 'place', live: !!x, name: s.name || '', description: s.description || '', images: x ? x.images : [] } }
   const o = owner ? one('SELECT id,name,banned FROM users WHERE id=?', owner) : null
   return { id: r.id, type: r.target_type, targetId: r.target_id, reason: r.reason, details: r.details, time: rel(r.created_at), status: r.status, action: r.action,
     reporter: r.reporter ? { id: r.reporter, name: nameOf(r.reporter) } : null, target, owner: o ? { id: o.id, name: o.name, banned: !!o.banned, ageBand: Age.bandOf(one('SELECT dob FROM users WHERE id=?', o.id)) } : null,
@@ -1225,7 +1232,7 @@ app.post('/api/communities', auth((req, res, me) => {
   const name = clip(req.body.name, 60), description = clip(req.body.description, 500); if (!name || !description) return fail(res, 400, 'Name and description are required.')
   const id = slug(name) + '-' + suffix(), vis = req.body.visibility === 'private' ? 'private' : 'public'
   run('INSERT INTO communities(id,name,description,topic,visibility,creator,created_at) VALUES(?,?,?,?,?,?,?)', id, name, description, clip(req.body.topic, 40) || 'Community', vis, me.id, now())
-  run("INSERT INTO community_members VALUES(?,?,'owner','member',?)", id, me.id, now())
+  run("INSERT INTO community_members VALUES(?,?,'owner','member',?)", id, me.id, now()); places.opened(id)
   changed(allUsers()); res.json({ id })
 }))
 app.post('/api/communities/:id/join', auth((req, res, me) => {
@@ -1240,11 +1247,12 @@ app.post('/api/communities/:id/join', auth((req, res, me) => {
 app.post('/api/communities/:id/leave', auth((req, res, me) => {
   const m = one('SELECT * FROM community_members WHERE community_id=? AND user_id=?', req.params.id, me.id); if (!m) return res.json({ ok: true })
   if (m.role === 'owner') return fail(res, 400, 'Owners cannot leave their community. Delete it instead.')
-  run('DELETE FROM community_members WHERE community_id=? AND user_id=?', req.params.id, me.id); changed(allUsers()); res.json({ ok: true })
+  run('DELETE FROM community_members WHERE community_id=? AND user_id=?', req.params.id, me.id); places.recheck(me.id); changed(allUsers()); res.json({ ok: true })
 }))
 app.delete('/api/communities/:id', auth((req, res, me) => {
   const m = one("SELECT 1 x FROM community_members WHERE community_id=? AND user_id=? AND role='owner'", req.params.id, me.id); if (!m) return fail(res, 403, 'Only the owner can delete a community.')
-  run('DELETE FROM communities WHERE id=?', req.params.id); changed(allUsers()); res.json({ ok: true })
+  const files = [...places.filesOf('community', req.params.id), ...q("SELECT media m FROM posts WHERE community_id=? AND media<>''", req.params.id).map(r => r.m)]
+  run('DELETE FROM communities WHERE id=?', req.params.id); files.forEach(rmFile); changed(allUsers()); res.json({ ok: true })
 }))
 app.post('/api/communities/:id/approve', auth((req, res, me) => {
   const mgr = one("SELECT 1 x FROM community_members WHERE community_id=? AND user_id=? AND role IN ('owner','mod') AND status='member'", req.params.id, me.id); if (!mgr) return fail(res, 403, 'Not allowed.')
@@ -1256,11 +1264,17 @@ app.post('/api/communities/:id/approve', auth((req, res, me) => {
 app.post('/api/communities/:id/messages', auth((req, res, me) => {
   if (!isMember(req.params.id, me.id)) return fail(res, 403, 'Join the community first.')
   if (Age.bandOf(me) === 'unknown') return fail(res, 403, AGE_REQUIRED)
-  const cc = one('SELECT creator FROM communities WHERE id=?', req.params.id); if (cc && !(cc.creator ? cc.creator === me.id || canReach(me, cc.creator) : Age.bandOf(me) === 'adult')) return fail(res, 404, 'Community not found.')
+  if (!canEnter(me, req.params.id)) return fail(res, 404, 'Community not found.')
   const text = clip(req.body.text, 1000); if (!text) return fail(res, 400, 'Write a message first.')
   run('INSERT INTO community_messages(community_id,author,text,created_at) VALUES(?,?,?,?)', req.params.id, me.id, text, now())
-  changed(q("SELECT user_id u FROM community_members WHERE community_id=? AND status='member'", req.params.id).map(r => r.u)); res.json({ ok: true })
+  changed(q("SELECT user_id u FROM community_members WHERE community_id=? AND status='member'", req.params.id).map(r => r.u)); places.mainTouched(req.params.id); res.json({ ok: true })
 }))
+// ---------- rooms inside a community (server/places.js) ----------
+// a community belongs to its creator's age group; can this person be in it at all?
+function canEnter(me, cid) { const c = one('SELECT creator FROM communities WHERE id=?', cid); return !!c && Age.bandOf(me) !== 'unknown' && (c.creator ? c.creator === me.id || canReach(me, c.creator) : Age.bandOf(me) === 'adult') }
+// reach(viewer)(other): same age group, not blocked either way, not banned. Answers are remembered for one use only.
+function reach(uid) { const me = userRow(uid), blocked = blockedSet(uid), memo = new Map(); return id => { if (id === uid) return true; if (!memo.has(id)) { const u = one('SELECT * FROM users WHERE id=?', id); memo.set(id, !!me && !!u && !u.banned && !blocked.has(id) && canReach(me, u)) } return memo.get(id) } }
+const places = Places.mount(app, { q, one, run, rid, now, clip, auth, fail, limited, isMember, canEnter, reach, saveImage, rmFile, conns, send, changed, notify, isAdmin, closeReports, modlog, shows: uid => !!settingsOf(userRow(uid) || {}).showInRooms })
 
 app.post('/api/events', auth((req, res, me) => {
   if (limited(req, 'event:' + me.id, 10, 3600e3)) return fail(res, 429, 'You\u2019ve made a lot of events in the last hour. Try again later.')
@@ -1513,7 +1527,7 @@ const LIVE_ONLY = new Set(['available', 'random-join', 'request', 'respond', 'si
 wss.on('connection', (ws, req, user) => {
   const me = { id: crypto.randomUUID(), ws, user: { id: user.id }, name: '', about: '', interests: [], topics: [], headline: '', acceptFrom: 'anyone', avatar: '', created: 0, live: false, partner: null, room: null, outgoingTo: null, requests: new Map(), count: 0 }
   conns.set(me.id, me); (byUser.get(user.id) || byUser.set(user.id, new Set()).get(user.id)).add(me.id)
-  send(me, { type: 'welcome', id: me.id }); send(me, { type: 'presence', people: listLiveFor(me) }); send(me, { type: 'rooms', occupancy: occupancy() })
+  send(me, { type: 'welcome', id: me.id }); send(me, { type: 'presence', people: listLiveFor(me) }); send(me, { type: 'rooms', occupancy: occupancy() }); places.welcome(me)
   const rate = setInterval(() => { me.count = 0 }, 10000)
   const fresh = () => one('SELECT * FROM users WHERE id=?', me.user.id)
   const roomRow = () => me.room ? one('SELECT * FROM rooms WHERE id=?', me.room) : null
@@ -1638,10 +1652,11 @@ wss.on('connection', (ws, req, user) => {
       case 'room-mute': { const r = roomRow(); if (!r || r.host !== me.user.id) break; const t = conns.get(m.id); if (t && t.room === r.id && t.user.id !== r.host) send(t, { type: 'room-mute-request' }); break }
       case 'room-end': { const r = roomRow(); if (!r || r.host !== me.user.id) break; endRoom(r.id); break }
       case 'room-leave': leaveRoom(me); break
+      case 'place': places.walk(me, String(m.id || '')); break
     }
   })
   ws.on('close', () => {
-    clearInterval(rate); randomQ.delete(me.id); leaveRoom(me); hangup(me, 'disconnect'); clearOutgoing(me); declineAll(me, 'declined')
+    clearInterval(rate); places.walk(me, ''); randomQ.delete(me.id); leaveRoom(me); hangup(me, 'disconnect'); clearOutgoing(me); declineAll(me, 'declined')
     conns.delete(me.id); const s = byUser.get(user.id); s?.delete(me.id); if (s && !s.size) byUser.delete(user.id)
     broadcastPresence()
   })

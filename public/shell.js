@@ -3,7 +3,7 @@
 //   2. Home: random video chat and people on camera. Only people, never pictures of things, no communities.
 //   3. Explore: what people post and keep, in the order server/feed.js gives, with a menu on every card that really changes the page.
 //   4. Profile: banner, name, words, then boards. A person's page wears the colour THEY chose; nothing else changes the site's colour.
-//   5. Communities: name on top, their newest photos, who is in there.
+//   5. Communities: name on top, their newest photos, who is in there. The rooms inside one are in public/places.js.
 // CLUE: no scores are computed here; order and reasons come from the server (K.recs). New clicks use data-r3.
 ;(function () {
   'use strict'
@@ -216,19 +216,16 @@
     return `<div class="page active"><div class="r3-bar"><div class="r3-chips">${[['for-you', 'For you'], ['joined', 'Yours'], ['new', 'New']].map(([v, t]) => `<button class="r3-chip ${communityTab === v ? 'on' : ''}" data-communitytab="${v}">${t}</button>`).join('')}</div><input id="communitySearch" class="r3-find" placeholder="Find a community" aria-label="Find a community"><button class="button" data-go="create-community">New community</button></div>
       ${list.length ? `<div class="community-grid r3-three" id="communityGrid">${list.map(communityCard).join('')}</div>` : empty(communityTab === 'joined' ? 'You’re not in any yet' : 'No communities yet', '', '<button class="button primary" data-go="create-community">Start one</button>')}</div>${footer()}`
   }
-  const byName = n => { const m = people.filter(p => p.name === n); return n === me().name && !m.length ? me() : m.length === 1 ? m[0] : null } // two people with one name: show the initial, never the wrong face
-  const line = m => { const p = byName(m[0]); return `<div class="chat-line"><img src="${p ? img('avatar:' + p.id, p.name) : K.iniImg(m[0])}" alt=""><div><strong class="cm-name">${esc(m[0])}</strong><div class="chat-bubble">${esc(m[1])}</div></div></div>` }
   window.communityPage = function () {
     const c = groups.find(x => x.id === params.id); if (!c) return `<div class="page active">${empty('This community isn’t here', 'It may be private, or gone.', '<button class="button" data-go="communities">All communities</button>')}</div>${footer()}`
-    currentCommunity = c; const joined = state.joined.includes(c.id), tab = params.tab || 'posts', posts = basePosts.filter(x => x.community === c.id), on = liveIds(), now = here(c).filter(p => on.has(p.id))
-    const chat = `<div class="chat-scroll" id="communityThread">${(state.communityMessages[c.id] || []).map(line).join('') || '<p class="hs-desc">Nobody has said anything yet.</p>'}</div>${joined ? '<form class="chat-compose" id="communityChatForm"><input id="communityChatInput" placeholder="Say something" aria-label="Say something to everyone here"><button>Send</button></form>' : '<p class="r3-note">Join to talk here.</p>'}`
+    currentCommunity = c; const joined = state.joined.includes(c.id), tab = params.tab || 'posts', posts = basePosts.filter(x => x.community === c.id), on = liveIds(), about = new Set(window.hsHere?.(c.id) || []), now = here(c).filter(p => on.has(p.id) || about.has(p.id))
     const row = l => `<div class="cm-faces">${l.map(p => `<button data-person="${esc(p.id)}">${avatar(p.id, 46)}<small>${esc(p.name.split(' ')[0])}</small></button>`).join('')}</div>`
     const body = tab === 'members' ? `<div class="r3-grid">${here(c).map(p => personTile(p.id === me().id ? { ...me(), about: me().bio } : p)).join('') || '<p class="r3-note">Nobody you can see is here yet.</p>'}</div>` : tab === 'about' ? `<div class="r3-text"><p>${esc(c.description)}</p><p>Started by ${esc(c.creatorName || 'a member')}. ${c.visibility === 'public' ? 'Anyone can join.' : 'You have to ask to join.'}</p></div>`
       : posts.length ? `<div class="r3-masonry post-grid cm-posts">${posts.map(window.hsPostCard).join('')}</div>` : empty('Nothing has been put up here yet', '', joined ? `<button class="button primary" data-go="create-post">Post something</button>` : '')
     const t = (id, x) => `<button class="${tab === id ? 'active' : ''}" data-communitytab="${id}" data-id="${esc(c.id)}">${x}</button>`
     return `<div class="page active cm-page"><header class="r3-bar cm-top"><h1>${esc(c.name)}</h1><i class="hs-desc">${esc(c.description)}</i><div class="detail-side">${joined ? `<button class="button" data-action="leave-community" data-id="${esc(c.id)}">Leave</button>` : joinBtn(c, 'primary')}</div></header>
-      <div class="cm-two"><div><div class="detail-tabs">${t('posts', 'Put up here')}${t('chat', 'Talk')}${t('members', 'People')}${t('about', 'About')}</div>${tab === 'chat' ? `<section class="cm-chat">${chat}</section>` : body}</div>
-      <aside class="cm-side">${now.length ? `<h2>Around now</h2>${row(now.slice(0, 8))}` : ''}<h2>In here</h2>${here(c).length ? row(here(c).filter(p => !now.includes(p)).slice(0, 12)) : '<p class="r3-note">Nobody you can see is here yet.</p>'}${tab === 'chat' ? '' : `<h2>Talk</h2>${chat}`}</aside></div></div>${footer()}`
+      ${window.hsPlan?.(c) || ''}<div class="cm-two"><div><div class="detail-tabs">${t('posts', 'Put up here')}${t('members', 'People')}${t('about', 'About')}</div>${body}</div>
+      <aside class="cm-side">${now.length ? `<h2>Around now</h2>${row(now.slice(0, 8))}` : ''}<h2>In here</h2>${here(c).length ? row(here(c).filter(p => !now.includes(p)).slice(0, 12)) : '<p class="r3-note">Nobody you can see is here yet.</p>'}</aside></div></div>${footer()}`
   }
   // the other person's real face in messages, not a stand-in
   window.chatLine = (who, text, time) => `<div class="chat-line ${who === 'me' ? 'mine' : ''}">${who === 'me' ? '' : `<img src="${img('avatar:' + messageTarget, personById(messageTarget)?.name)}" alt="">`}<div><div class="chat-bubble">${esc(text)}</div><div class="chat-time">${esc(time || 'now')}</div></div></div>`

@@ -2,7 +2,21 @@
 
 (Repo and some identifiers still say Kindred: kindred.js, learnFromKindred, kindred.db. The product is **hellosame**, always lowercase.)
 
-## v27, round three: the approved look and the Explore algorithm (2026-12-28). READ THIS ONE FIRST
+## v28, rooms inside a community (2026-12-29). READ THIS ONE FIRST
+Code: `server/places.js`, `public/places.js`, `.pl-*` in public/shell.css. The code says **place**, because "room" already means a video room. No cameras, so it works with LIVE_ENABLED off.
+- **Floor plan** on top of a community's page: bigger = more different people went in this week (never a number); rooms with people in them come first; two weeks unused = put away, and saying anything brings it back.
+- **In the middle of a room**: a board (photos, links, words), listening (YouTube, same part of the song for everyone, next one starts by itself), or a drawing (one shared page). Talk beside it. Opening a room needs a first line. At most 12 open.
+- **First room**: every community has one, "Front room", and the old community chat is its talk. The Talk tab is gone.
+- **Who is here** is opt-in (`showInRooms`, off by default, switch inside the room). It also feeds "Around now".
+- **Safety**: members only inside, age groups and blocks hold, photos pass the image check, and rooms, things and messages can be reported and removed by moderators. In a public community, visitors can see what is in the middle on the floor plan, but not the talk.
+- **Fixed on the way**: deleting a community left its posts' photo files on disk. They go now.
+- **YouTube**: the page's security rules now allow frames from youtube-nocookie.com only; nothing loads until someone presses Listen along or Play.
+- **CLUE**: while you are in a room, render() only repaints parts (`paint`), or the video would restart.
+- **Not built**: choosing the best-fitting room for you by meaning, doors between communities, building a room together. **Not tested**: a real song playing. The real YouTube player loads and answers our page, but it asks this cloud machine to sign in as "not a bot". Try it from a normal computer.
+- **Already failing before v28**: 3 checks in tests/meaning.test.mjs (not in npm test), since the topic lists were removed in v27.
+- Tests: tests/places.test.mjs (npm test), tests/places.browser.test.mjs (npm run test:video). tests/search has a speed limit and fails if other suites run beside it.
+
+## v27, round three: the approved look and the Explore algorithm (2026-12-28)
 Owner approved the round three design ("looks 10x BETTER") and asked for the algorithm. Spec: docs/DESIGN.md. Tags: `cp-before-round-three` (before), `cp-algorithm`, `cp-round-three` (this).
 - **Look**: `public/shell.css` + `public/shell.js`, last loaded. Neutral greys, Roboto, pixel font only on the About/Terms bar, icon menu on the left (above the bar on a phone). Red = live or leave. A person's own colour shows only on their page; the sign-up default does not count as chosen. dusk.css/look.css are still under it.
 - **Home**: people only. Random chat (your half: camera off until pressed, off again when you leave; Start), Meet: For you / Anyone / Near me, then live people, then people not live and labelled so. Chips: For you, Near me, Groups, Following.
@@ -12,7 +26,7 @@ Owner approved the round three design ("looks 10x BETTER") and asked for the alg
 - **Boards** = the old shelves (200 things, 60 boards). Code, routes and tables still say shelf. Save on a card opens the board picker.
 - **Profile**: banner, face, words, then Boards / Posts / Communities. **Communities**: photos + faces, ordered by what you save; inside: posts, Around now, talk.
 - **Fixed**: the nudity check froze the page about 10 s at the start of a call on a slow machine; it now warms up before the call (`HSGuard.warm`), longest pause about 60 ms. The check itself is unchanged.
-- **Not built yet**: rooms inside a community (floor plan), Looks panel and shared table in calls, guestbook, Playing now, following a board, hello clips.
+- **Not built yet**: Looks panel and shared table in calls, guestbook, Playing now, following a board, hello clips.
 - **Not measured**: every weight in feed.js is a starting point; no real person has used it.
 - **CLUE**: `npm run test:video` now ends with tests/random.browser.test.mjs. Run one browser suite at a time.
 

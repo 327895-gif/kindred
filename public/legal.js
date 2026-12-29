@@ -27,6 +27,7 @@
 <li><b>Account:</b> handle, name, date of birth (to keep the site adults-only; never shown), email (to verify you and reset your password; never shown), password (stored only as a salted scrypt hash).</li>
 <li><b>Profile:</b> what you choose to add: photo, banner, bio, interests, and your town and country (never an exact location).</li>
 <li><b>What you do on hellosame:</b> posts, comments, messages, follows, rooms, events. Messages are stored so they can be delivered; their text is never used to profile you or pick recommendations.</li>
+<li><b>Rooms in communities:</b> what you put up, draw and say there is stored until you or a moderator removes it. In a public community, anyone on hellosame in your age group can see what is in the middle of a room; only members can read the talk. We also keep when you last went into a room, to size the floor plan. Others see which room you're in only if you press "Show me".</li>
 <li><b>Recommendations:</b> the meaning of what you write on your profile and posts is read by a small model running on our own server (no outside AI service). Activity such as follows, long calls and the fact that you messaged someone can also count, only while "Use my activity in hellosame to improve discovery" is on in Settings &gt; Discovery. You can see and correct what it inferred.</li>
 <li><b>Talk to someone:</b> what you type there is read by the same model on our server to find a match, and shown to the person you meet. The text is held in memory only while you look and talk, not written to our database. If a conversation goes well, a topic it names can count as activity, as above. The chat itself disappears when it ends, unless one of you reports it.</li>
 <li><b>Safety:</b> a random device ID in a cookie and a keyed hash of your IP address, so bans can't be dodged by making a new account. Rate limits count requests by IP address in memory only, for at most a day, and are never written to disk.</li>
@@ -34,6 +35,7 @@
 <h2>3. What we don't do</h2><p>No ads, no selling data, no call recording, no exact locations, no reading private messages to profile you. The camera check runs on your device; frames are never uploaded unless you choose to report.</p>
 <h2>4. Who else handles data</h2><ul>
 <li><b>Cloudflare:</b> delivers the website, protects it from attacks, checks sign-ups for bots (Turnstile), relays calls on networks that need it (encrypted end to end; the relay can't see or hear the call), and compares uploaded images with known child-abuse images (matches are reported to NCMEC, as the law requires).</li>
+<li><b>YouTube (Google):</b> only if you press Listen along or Play in a listening room. The video then comes from YouTube, which sees your IP address and what you watch, under Google's own privacy policy.</li>
 <li><b>Resend:</b> sends verification and password-reset emails.</li>
 <li><b>Server host:</b> ${OP.host ? e(OP.host) : missing('Hosting provider')} stores the database and uploads.</li></ul>
 <h2>5. How long we keep it</h2><ul>

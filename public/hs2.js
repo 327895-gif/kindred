@@ -271,7 +271,7 @@
     } catch (e) { adm.data = { error: e.message } }
     adm.loading = false; if (route === 'admin') render()
   }
-  const TYPE_LABEL = { person: 'Profile', user: 'Profile', post: 'Post', room: 'Room', event: 'Event', shelf: 'Shelf' }
+  const TYPE_LABEL = { person: 'Profile', user: 'Profile', post: 'Post', room: 'Room', event: 'Event', shelf: 'Shelf', place: 'Community room', 'place-item': 'Put up in a room', 'place-line': 'Said in a room' }
   function reportCard(r) {
     const t = r.target, o = r.owner
     let preview = '<p class="hs-fine">Nothing to preview for this report.</p>', acts = ''
@@ -284,9 +284,9 @@
     } else if (t?.kind === 'room') {
       preview = `${t.coverUrl ? `<img src="${esc(t.coverUrl)}" alt="Room cover" class="hs-adm-media">` : ''}<b>${esc(t.name)}</b><p>${esc(t.description)}</p>`
       if (t.live) acts += `${t.coverUrl ? `<button class="button" data-hs2="adm" data-do="remove-cover" data-id="${esc(r.targetId)}">Remove cover</button>` : ''}<button class="button k-danger" data-hs2="adm" data-do="close-room" data-id="${esc(r.targetId)}">Close room</button>`
-    } else if (t?.kind === 'shelf') {
+    } else if (t?.kind === 'shelf' || t?.kind === 'place') {
       preview = `<b>${esc(t.name)}</b><p style="white-space:pre-line">${esc(t.description)}</p>${(t.images || []).map(u => `<img src="${esc(u)}" alt="" style="max-width:160px;border-radius:8px;margin:0 8px 8px 0">`).join('')}`
-      if (t.live) acts += `<button class="button k-danger" data-hs2="adm" data-do="remove-shelf" data-id="${esc(r.targetId)}">Remove shelf</button>`
+      if (t.live) acts += t.kind === 'place' ? `<button class="button k-danger" data-hs2="adm" data-do="remove-${esc(r.type)}" data-id="${esc(r.targetId)}">Remove it</button>` : `<button class="button k-danger" data-hs2="adm" data-do="remove-shelf" data-id="${esc(r.targetId)}">Remove shelf</button>`
     } else if (t?.kind === 'event') {
       preview = `<b>${esc(t.name)}</b><p>${esc(t.description)}</p>`
       if (t.live) acts += `<button class="button" data-event="${esc(r.targetId)}">Open event</button><button class="button k-danger" data-hs2="adm" data-do="remove-event" data-id="${esc(r.targetId)}">Remove event</button>`
@@ -349,6 +349,7 @@
       'remove-cover': () => api('POST', `/api/admin/rooms/${encodeURIComponent(id)}/remove-cover`),
       'close-room': () => api('DELETE', '/api/admin/rooms/' + encodeURIComponent(id)),
       'remove-shelf': () => api('DELETE', '/api/admin/shelves/' + encodeURIComponent(id)),
+      ...Object.fromEntries(['place', 'place-item', 'place-line'].map(k => ['remove-' + k, () => api('DELETE', `/api/admin/places/${k}/${encodeURIComponent(id)}`)])),
       'remove-event': () => api('DELETE', '/api/admin/events/' + encodeURIComponent(id)),
       'clear-images': () => api('POST', `/api/admin/users/${encodeURIComponent(id)}/clear-images`),
       ban: () => api('POST', `/api/admin/users/${encodeURIComponent(id)}/ban`, { on: true }),

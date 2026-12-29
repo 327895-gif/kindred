@@ -52,7 +52,7 @@
     if (S.ws) return
     S.want = true
     S.ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws')
-    S.ws.onopen = () => { S.wsOpen = true; if (S.live) announce(); rerender() }
+    S.ws.onopen = () => { S.wsOpen = true; if (S.live) announce(); rerender(); window.dispatchEvent(new CustomEvent('hs-ws', { detail: { type: 'open' } })) }
     S.ws.onclose = () => {
       S.wsOpen = false; S.ws = null; S.livePeople = []; S.queue = []
       if (S.call) { toast('Connection lost. The call ended.'); closeCall(false) }
@@ -71,6 +71,7 @@
     switch (m.type) {
       case 'presence': S.livePeople = m.people; if (S.pendingOut && !m.people.some(p => p.id === S.pendingOut)) S.pendingOut = null; rerender(); break
       case 'changed': window.K && K.refresh(); break
+      case 'here': case 'place-changed': case 'place-gone': window.dispatchEvent(new CustomEvent('hs-ws', { detail: m })); break // public/places.js
       case 'rooms': for (const r of openRooms) r.occupancy = m.occupancy[r.id] || 0; if (!S.room) rerender(); break
       case 'live-ok': if (S.afterLive) { const id = S.afterLive; S.afterLive = null; sendRequest(id) } break
       case 'not-live': S.live = false; S.afterLive = null; toast(m.reason === 'verify' ? 'Verify your email to go live. Check your inbox, or resend it in Settings.' : 'You are not live. Check "Show me in people discovery" in Settings.'); renderDock(); releaseMedia(); rerender(); break
@@ -769,7 +770,7 @@
   window.addEventListener('beforeunload', () => { try { S.ws?.close() } catch {} })
 
   // ======================= Home hooks =======================
-  window.HSLive = { attachSelf, homeCam, state: () => ({ homeCam: !!S.homeCam && !!S.stream, connected: S.wsOpen, live: S.live, people: S.livePeople, queue: S.queue, pendingOut: S.pendingOut, inCall: !!S.call, inRoom: !!S.room, random: S.random ? { ...S.random } : null, callRandom: !!S.call?.random }), openStudio, joinRoom, openRandom }
+  window.HSLive = { send: tx, attachSelf, homeCam, state: () => ({ homeCam: !!S.homeCam && !!S.stream, connected: S.wsOpen, live: S.live, people: S.livePeople, queue: S.queue, pendingOut: S.pendingOut, inCall: !!S.call, inRoom: !!S.room, random: S.random ? { ...S.random } : null, callRandom: !!S.call?.random }), openStudio, joinRoom, openRandom }
   window.liveButton = () => `<button class="button small ${S.live ? '' : 'primary'}" data-live="${S.live ? 'stop' : 'studio'}">${S.live ? 'Stop being live' : 'Go live'}</button>`
   const DAY = 86400e3
   function rankedPeople() {

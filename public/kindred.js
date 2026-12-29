@@ -116,7 +116,7 @@
     if (!queued) queued = inflight.catch(() => {}).then(() => { queued = null; return refresh(rerender) })
     return queued
   }
-  K.refresh = refresh
+  K.refresh = refresh; K.redraw = () => safeRender()
   const NO_AUTO_RENDER = r => /^create-/.test(r) || r === 'edit-profile' || r === 'report' || r === 'settings-account'
   function safeRender() {
     if (NO_AUTO_RENDER(route) || document.getElementById('authWrap')) return
