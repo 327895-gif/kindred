@@ -226,8 +226,9 @@
   // ---------- notifications page (real) ----------
   window.notificationsPage = function () {
     const list = state.notifications || []
-    const rows = list.map(n => `<button class="member-row" data-k="notif" data-kind="${esc(n.kind)}" data-ref="${esc(n.ref)}" style="width:100%;text-align:left;background:none;border:0;color:inherit;${n.read ? 'opacity:.7' : ''}"><img src="${iniImg(n.kind)}" alt=""><div><strong>${esc(n.title)}</strong><small>${esc(n.text)}${n.text ? ' · ' : ''}${esc(n.time)}</small></div></button>`).join('')
-    return `<div class="page active">${pageHead('Notifications', 'Updates from people and communities.')}<div style="max-width:760px">${rows || '<div class="empty-state"><h2>Nothing yet</h2><p>Replies, messages, event reminders and community requests will show up here.</p></div>'}</div></div>${footer()}`
+    const face = n => { const p = n.by && people.find(x => x.id === n.by); return p ? IMG['avatar:' + p.id] || iniImg(p.name) : iniImg(n.by ? n.title : 'hellosame') }
+    const rows = list.map(n => `<button class="nt ${n.read ? '' : 'new'}" data-k="notif" data-kind="${esc(n.kind)}" data-ref="${esc(n.ref)}"><img src="${face(n)}" alt=""><span><b>${esc(n.title)}</b>${n.text ? `<i class="hs-desc">${esc(n.text)}</i>` : ''}</span><small>${esc(n.time)}</small></button>`).join('')
+    return `<div class="page active">${pageHead('Notifications')}<div class="nt-list">${rows || '<div class="r3-empty"><h2>Nothing yet</h2><p>Messages, comments, new followers and guestbook lines show up here.</p></div>'}</div></div>${footer()}`
   }
 
   // ---------- click handling (capture phase: runs before the prototype's own handlers) ----------

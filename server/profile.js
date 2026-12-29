@@ -38,7 +38,7 @@ export function mount(app, d) {
   const follows = (a, b) => !!one('SELECT 1 x FROM follows WHERE follower=? AND followee=?', a, b)
   const bookChanged = owner => push(allUsers(), { type: 'guestbook-changed', id: owner })
   // the same notice twice in a day tells nobody anything new
-  const tellOnce = (to, kind, title, text, ref) => { if (!one('SELECT 1 x FROM notifications WHERE user_id=? AND kind=? AND ref=? AND title=? AND created_at>?', to, kind, ref, clip(title, 120), now() - DAY)) notify(to, kind, title, text, ref) }
+  const tellOnce = (to, kind, title, text, ref, by) => { if (!one('SELECT 1 x FROM notifications WHERE user_id=? AND kind=? AND ref=? AND title=? AND created_at>?', to, kind, ref, clip(title, 120), now() - DAY)) notify(to, kind, title, text, ref, by) }
 
   // ---- guestbook ----
   function whyNot(me, owner) { // '' = go ahead
@@ -69,7 +69,7 @@ export function mount(app, d) {
     if (one('SELECT COUNT(*) n FROM guest_lines WHERE owner=?', o.id).n >= MAX_LINES) return fail(res, 400, 'This guestbook is full.')
     if (limited(req, 'guest:' + me.id, 20, 3600e3)) return fail(res, 429, 'You\u2019ve signed a lot of guestbooks in the last hour. Try again later.')
     const id = rid(7); run('INSERT INTO guest_lines(id,owner,author,text,drawing,created_at) VALUES(?,?,?,?,?,?)', id, o.id, me.id, text, drawing.length ? JSON.stringify(drawing) : '', now())
-    notify(o.id, 'guestbook', me.name + (text ? ' wrote in your guestbook' : ' drew in your guestbook'), text, o.id); bookChanged(o.id); res.json({ ok: true, id })
+    notify(o.id, 'guestbook', me.name + (text ? ' wrote in your guestbook' : ' drew in your guestbook'), text, o.id, me.id); bookChanged(o.id); res.json({ ok: true, id })
   }))
   app.delete('/api/guestbook/:id', auth((req, res, me) => {
     const l = one('SELECT * FROM guest_lines WHERE id=?', req.params.id); if (!l || (l.owner !== me.id && l.author !== me.id)) return fail(res, 404, 'That is gone.')
@@ -119,7 +119,7 @@ export function mount(app, d) {
     if (s.owner === me.id) return fail(res, 400, 'This one is yours.')
     if (limited(req, 'follow:' + me.id, 120, 3600e3)) return fail(res, 429, 'You\u2019ve followed a lot in the last hour. Try again later.')
     if (!req.body.on) run('DELETE FROM board_follows WHERE user_id=? AND shelf_id=?', me.id, s.id)
-    else if (run('INSERT OR IGNORE INTO board_follows VALUES(?,?,?)', me.id, s.id, now()).changes) tellOnce(s.owner, 'board', `${me.name} follows your board \u201c${s.name}\u201d`, '', s.id)
+    else if (run('INSERT OR IGNORE INTO board_follows VALUES(?,?,?)', me.id, s.id, now()).changes) tellOnce(s.owner, 'board', `${me.name} follows your board \u201c${s.name}\u201d`, '', s.id, me.id)
     changed([me.id]); res.json({ ok: true })
   }))
   const boardsOf = uid => q('SELECT shelf_id s FROM board_follows WHERE user_id=? ORDER BY created_at DESC', uid).map(r => r.s)
@@ -127,7 +127,7 @@ export function mount(app, d) {
   function added(shelf, by, what, canSee) {
     for (const { u } of q('SELECT user_id u FROM board_follows WHERE shelf_id=?', shelf.id)) {
       if (!reach(u)(by.id) || !canSee(u) || one("SELECT 1 x FROM notifications WHERE user_id=? AND kind='board' AND ref=? AND read=0", u, shelf.id)) continue
-      notify(u, 'board', `${by.name} added to \u201c${shelf.name}\u201d`, what, shelf.id)
+      notify(u, 'board', `${by.name} added to \u201c${shelf.name}\u201d`, what, shelf.id, by.id)
     }
   }
 

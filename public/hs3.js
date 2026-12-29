@@ -174,7 +174,7 @@
     const host = document.querySelector('#view .setting-block'); if (!host) return
     const cur = hsTheme.get(), opt = (v, t, d) => `<button class="hs-theme-opt ${cur === v ? 'on' : ''}" data-hstheme="${v}" aria-pressed="${cur === v}"><span class="hs-theme-sw ${v}"></span><b>${t}</b><small>${d}</small></button>`
     host.insertAdjacentHTML('beforebegin', `<div class="setting-block" id="hsTheme"><h3>Light or dark</h3><p>Video calls and rooms always stay dark, so faces stand out.</p>
-      <div class="hs-theme-row">${opt('system', 'Match my device', 'Changes with your phone or computer')}${opt('light', 'Light', 'Warm paper')}${opt('dark', 'Dark', 'Easy at night')}</div></div>`)
+      <div class="hs-theme-row">${opt('system', 'Match my device', 'Changes with your phone or computer')}${opt('light', 'Light', 'White')}${opt('dark', 'Dark', 'Dark grey')}</div></div>`)
   }
   const _r = window.render
   window.render = function () { _r.apply(this, arguments); try { draw() } catch (e) { console.error('theme panel', e) } }
@@ -197,7 +197,8 @@
   }, GRID = { person: 'people-grid', community: 'community-grid', post: 'hs-masonry', event: 'event-list' }
   const group = list => Object.keys(LABEL).map(k => { const c = list.filter(x => x.kind === k).map(x => card[k](x.id)).filter(Boolean); return c.length ? `<h3 class="hs-search-kind">${LABEL[k]}</h3><div class="${GRID[k]}">${c.join('')}</div>` : '' }).join('') // empty kinds are simply not there
   window.searchPage = function () {
-    const q = String(params.q || '').trim(); if (q !== last) ask(q)
+    const q = String(params.q || '').trim(); if (!q) return `<div class="page active"><div class="page-head"><div><h1>Search</h1></div></div><p class="r3-note">Type a word, a name or a whole sentence in the box above.</p></div>${footer()}`
+    if (q !== last) ask(q)
     const head = `<div class="page-head"><div><h1>\u201c${esc(q)}\u201d</h1></div></div>`
     if (failed) return `<div class="page active">${head}<div class="hs-empty"><strong>Search didn\u2019t load</strong>Check your connection and search again.</div></div>`
     if (!got) return `<div class="page active" aria-busy="true">${head}<p class="hs-fine">Searching\u2026</p></div>`

@@ -2,7 +2,15 @@
 
 (Repo and some identifiers still say Kindred: kindred.js, learnFromKindred, kindred.db. The product is **hellosame**, always lowercase.)
 
-## v30, in a call: the table and looks (2026-12-29). READ THIS ONE FIRST
+## v31, where things sit: a pass over every page (2026-12-29). READ THIS ONE FIRST
+Every page was photographed at desktop and phone size, dark and partly light, and fixed from the pictures. Code: `public/pages.js` (Settings, Safety, About, new post) and the last block of public/shell.css.
+- **Home, nobody live**: the people who are not live stand beside the random chat box, instead of an empty right half.
+- **Settings**: rebuilt. Opens on Account. Real switches only. Removed because nothing was behind them: Connect YouTube / Spotify, email notifications, reduce motion, text size, "who can contact you", camera preview, and the site accent colour (ignored since v27). Added: Guestbook open, Show which room I'm in.
+- **New post**: the photo comes first and fills its space; it can be dropped in. **Notifications**: the person's own face (`notifications.by_id`), new ones stand out. **Events**: no random gradient, no emoji. **Search** with nothing typed no longer searches for ever. **Safety and About**: the old "this is a concept" text is gone.
+- **CLUE**: `pages.js` replaces settingsPage, safetyPage and aboutPage from the generated app.js. hs2.js, hs3.js and kindred.js still add live parts to `.setting-block`, so keep that class.
+- Tests: tests/ui.test.mjs fails if a settings control does nothing; tests/pages.browser.test.mjs (npm run test:video).
+
+## v30, in a call: the table and looks (2026-12-29)
 Code: `server/table.js`, `public/calls.js` (both panels), `public/looks.js` (the camera part), `public/pen.js` (drawing, shared with guestbooks), `.ct-*` and `.cl-*` in public/shell.css.
 - **Table** (one-to-one calls): put something from one of your boards between you; it sits beside their picture. Both draw on it, Undo takes back only your own line, either can clear or take it off, and the other person can save it to a board of theirs. It is in memory only and gone when the call ends.
 - **Who can put what**: only things already on boards (so photos were checked), and only if BOTH people are allowed to see it.

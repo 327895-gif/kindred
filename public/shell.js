@@ -72,6 +72,9 @@
     else if (!mine.avatarUrl) first = `<section class="r3-start r3-photo"><h2>${rest.length ? 'Add a photo of you' : 'Nobody is here yet'}</h2><p>With a photo and a line about you, you show up here for other people.</p><button class="button primary" data-go="edit-profile">Add my photo</button></section>`
     const quiet = on && !live.length ? `<p class="r3-note">${tab === 'near' ? 'Nobody near you is live right now.' : tab === 'following' ? 'Nobody you follow is live right now.' : 'Nobody else is live right now.'}</p>` : ''
     const more = rest.slice(0, Math.max(0, shown - live.length))
+    // nobody live: the people who aren't live stand beside the random chat instead of an empty half (matches the column counts in shell.css)
+    const cols = innerWidth >= 1700 ? 5 : innerWidth > 1240 ? 4 : innerWidth > 1060 ? 3 : 2, by = on && !live.length && cols > 2 ? more.splice(0, (cols - 2) * 2) : []
+    if (by.length) return page(`<div class="r3-grid">${first}<section class="r3-beside"><h2 class="hm-h">Not live right now</h2><div>${by.map(personTile).join('')}</div></section></div>${more.length ? `<div class="r3-grid">${more.map(personTile).join('')}</div>` : ''}${rest.length > more.length + by.length ? '<div class="r3-more" data-more="home"></div>' : ''}`)
     return page(`<div class="r3-grid">${first}${live.map(liveTile).join('')}</div>${quiet}${more.length ? `${on ? '<h2 class="hm-h">Not live right now</h2>' : ''}<div class="r3-grid">${more.map(personTile).join('')}</div>` : ''}${rest.length > more.length ? '<div class="r3-more" data-more="home"></div>' : ''}${!on && mine.avatarUrl && !rest.length ? empty('You’re the first one here', 'When other people add a photo or a line about themselves, you’ll see them here.') : ''}`)
   }
 

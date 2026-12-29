@@ -153,6 +153,10 @@ try {
   // notifications + settings + profile
   await goto('notifications')
   ok(await until(() => /Ben/.test(text())), 'notifications page lists real notifications')
+  ok(G('state').notifications.some(n => n.by === 'ben') && !!$('.nt[data-kind] img'), 'a notification knows who it is from, so it can show their face')
+  await goto('settings'); ok(G('route') === 'settings-account' && !!$('[data-kform=pwForm]') && !!$('[data-kform=delForm]') && !!$('#hsEmail'), 'Settings opens on your account: email, password and deleting it')
+  for (const r of ['settings-privacy', 'settings-discovery', 'settings-notifications', 'settings-appearance', 'settings-blocked', 'settings-safety']) { await goto(r); const dead = [...d.querySelectorAll('.settings-content :is(input:not([type=hidden]),button)')].filter(x => x.disabled || x.dataset.action === 'demo-only' || (x.type === 'checkbox' && !(x.dataset.setting in G('state').settings))); ok(!dead.length, r + ': nothing on it is only for show') }
+  await goto('search'); ok(!/Searching/.test(text()), 'search with nothing typed does not search for ever')
   await goto('settings-privacy'); const tog = $('[data-setting="allowMessages"]'); tog.checked = false; tog.dispatchEvent(new w.Event('change', { bubbles: true })); await wait(250)
   ok(G('state').settings.allowMessages === false, 'settings toggle changes local state')
   await goto('edit-profile'); setv('#editName', 'Ana B'); setv('#editInterests', 'Music, Film, Gardening'); submit($('#editProfileForm'))

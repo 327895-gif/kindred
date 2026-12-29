@@ -44,9 +44,9 @@
   function placeChips() {
     if (!K.liveOn || me().ageBand !== 'adult') return '' // location is for adults only
     const m = myPlace()
-    if (!m.country) return `<span class="hs-chipsep"></span><button class="chip" data-hs="place-setup">📍 Set your location to see who's nearby</button>`
+    if (!m.country) return `<span class="hs-chipsep"></span><button class="chip" data-hs="place-setup">Set your location to see who's nearby</button>`
     const c = (id, label) => `<button class="chip ${place === id ? 'active' : ''}" data-hs="place" data-p="${id}">${label}</button>`
-    return `<span class="hs-chipsep"></span>${c('anywhere', '🌍 Anywhere')}${c('country', `${flag(m.country)} ${esc(countryName(m.country))}`)}${m.city ? c('city', `📍 ${esc(m.city)}`) : '<button class="chip" data-hs="place-setup">📍 Add your town</button>'}`
+    return `<span class="hs-chipsep"></span>${c('anywhere', '🌍 Anywhere')}${c('country', `${flag(m.country)} ${esc(countryName(m.country))}`)}${m.city ? c('city', `${esc(m.city)}`) : '<button class="chip" data-hs="place-setup">Add your town</button>'}`
   }
 
   // ======================= LIVE CARD =======================

@@ -74,13 +74,13 @@ const send = (c, m) => { if (c && c.ws.readyState === 1) c.ws.send(JSON.stringif
 function push(userIds, msg) { for (const id of userIds) for (const cid of byUser.get(id) || []) send(conns.get(cid), msg) }
 const changed = userIds => { push(userIds, { type: 'changed' }); meaningSoon() }
 const allUsers = () => [...byUser.keys()]
-function notify(userId, kind, title, text, ref) {
+function notify(userId, kind, title, text, ref, by = '') {
   const u = one('SELECT settings FROM users WHERE id=?', userId); if (!u) return
   const s = { ...DEFAULT_SETTINGS, ...(J(u.settings, {}) || {}) }
   if (kind === 'message' && !s.notifyMessages) return
   if (kind === 'reply' && !s.notifyReplies) return
   if (kind === 'event-reminder' && !s.notifyEvents) return
-  run('INSERT INTO notifications(user_id,kind,title,text,ref,created_at) VALUES(?,?,?,?,?,?)', userId, kind, clip(title, 120), clip(text, 200), clip(ref, 80), now())
+  run('INSERT INTO notifications(user_id,kind,title,text,ref,by_id,created_at) VALUES(?,?,?,?,?,?,?)', userId, kind, clip(title, 120), clip(text, 200), clip(ref, 80), by, now())
   changed([userId])
 }
 // CLUE: age safety. Every path that lets two people see or reach each other goes through canReach (see server/age.js).
@@ -393,7 +393,7 @@ function bootstrap(me) {
   const messageContacts = Object.keys(messages).sort((a, b) => last[b] - last[a])
 
   const notifications = q('SELECT * FROM notifications WHERE user_id=? ORDER BY id DESC LIMIT 50', me.id)
-    .map(n => ({ id: n.id, kind: n.kind, title: n.title, text: n.text, ref: n.ref, time: rel(n.created_at), read: !!n.read }))
+    .map(n => ({ id: n.id, kind: n.kind, title: n.title, text: n.text, ref: n.ref, by: n.by_id, time: rel(n.created_at), read: !!n.read }))
 
   const shelf = shelvesFor(name, postIds)
   const followedBoards = profiles.boardsOf(me.id).filter(id => shelf.shelves.some(s => s.id === id))
@@ -801,7 +801,7 @@ app.delete('/api/me', auth((req, res, me) => {
 app.post('/api/follow', auth((req, res, me) => {
   if (limited(req, 'follow:' + me.id, 120, 3600e3)) return fail(res, 429, 'You\u2019ve followed a lot of people in the last hour. Try again later.')
   const id = lc(clip(req.body.id, 24)); if (id === me.id || !canReach(me, id) || blockedSet(me.id).has(id)) return fail(res, 400, 'Cannot follow that account.')
-  if (req.body.on) { const r = run('INSERT OR IGNORE INTO follows VALUES(?,?)', me.id, id); if (r.changes) { notify(id, 'follow', me.name + ' followed you', '', me.id); learnAbout(me.id, id, 1.5, 0.4, null, 'follow') } }
+  if (req.body.on) { const r = run('INSERT OR IGNORE INTO follows VALUES(?,?)', me.id, id); if (r.changes) { notify(id, 'follow', me.name + ' followed you', '', me.id, me.id); learnAbout(me.id, id, 1.5, 0.4, null, 'follow') } }
   else if (run('DELETE FROM follows WHERE follower=? AND followee=?', me.id, id).changes) learnAbout(me.id, id, -1, 0, null, 'follow')
   res.json({ ok: true })
 }))
@@ -1160,7 +1160,7 @@ app.post('/api/keep', auth((req, res, me) => {
   const name = title || okFrom?.t || (thing.post_id ? clip(one('SELECT title FROM posts WHERE id=?', thing.post_id)?.title, 100) : '')
   run('INSERT INTO shelf_items(shelf_id,thing_id,title,note,pos,created_at) VALUES(?,?,?,?,?,?)', shelf.id, thing.id, name, note, one('SELECT COALESCE(MAX(pos),-1)+1 n FROM shelf_items WHERE shelf_id=?', shelf.id).n, now())
   profiles.added(shelf, me, name || clip(thing.words, 100), u => !!visibleThing(userRow(u), thing.id))
-  if (okFrom && first) notify(okFrom.owner, 'shelf', `${me.name} put something of yours on \u201c${shelf.name}\u201d`, name, thing.id)
+  if (okFrom && first) notify(okFrom.owner, 'shelf', `${me.name} put something of yours on \u201c${shelf.name}\u201d`, name, thing.id, me.id)
   changed(allUsers()); res.json({ ok: true, shelfId: shelf.id, thingId: thing.id })
 }))
 app.patch('/api/shelves/:id', auth((req, res, me) => {
@@ -1230,7 +1230,7 @@ app.post('/api/posts/:id/comments', auth((req, res, me) => {
   run('INSERT INTO comments(id,post_id,author,parent_id,text,created_at) VALUES(?,?,?,?,?,?)', rid(7), p.id, me.id, parent ? parent.id : null, text, now())
   const targets = new Set([p.author]); if (parent) targets.add(parent.author); targets.delete(me.id)
   if (p.author !== me.id) { learnTopics(me.id, J(p.interests, []), 1, 'comment'); learnAbout(me.id, p.author, 0.4, 0, null, 'comment') }
-  for (const t of targets) notify(t, 'reply', me.name + (parent ? ' replied to a comment' : ' commented on your post'), text, p.id)
+  for (const t of targets) notify(t, 'reply', me.name + (parent ? ' replied to a comment' : ' commented on your post'), text, p.id, me.id)
   changed(allUsers()); res.json({ ok: true })
 }))
 
@@ -1247,7 +1247,7 @@ app.post('/api/communities/:id/join', auth((req, res, me) => {
   if (one('SELECT 1 x FROM community_members WHERE community_id=? AND user_id=?', c.id, me.id)) return res.json({ ok: true })
   if (c.visibility === 'private') {
     run("INSERT INTO community_members VALUES(?,?,'member','pending',?)", c.id, me.id, now())
-    if (c.creator) notify(c.creator, 'community', me.name + ' asked to join ' + c.name, '', c.id); changed([me.id]); return res.json({ pending: true })
+    if (c.creator) notify(c.creator, 'community', me.name + ' asked to join ' + c.name, '', c.id, me.id); changed([me.id]); return res.json({ pending: true })
   }
   run("INSERT INTO community_members VALUES(?,?,'member','member',?)", c.id, me.id, now()); changed(allUsers()); res.json({ ok: true })
 }))
@@ -1311,7 +1311,7 @@ app.post('/api/events/:id/rsvp', auth((req, res, me) => {
   if (!status) run('DELETE FROM event_rsvps WHERE event_id=? AND user_id=?', e.id, me.id)
   else run('INSERT INTO event_rsvps(event_id,user_id,created_at,status) VALUES(?,?,?,?) ON CONFLICT(event_id,user_id) DO UPDATE SET status=excluded.status', e.id, me.id, now(), status)
   if (status !== before) { const topics = Rec.interestsInText(e.title + ' ' + e.description), wt = { going: 0.8, interested: 0.4, '': 0 }; learnTopics(me.id, topics, wt[status] - wt[before], 'event'); if (status === 'going' && before !== 'going') learnAbout(me.id, e.host, 0.3, 0) }
-  if (status === 'going' && before !== 'going') notify(e.host, 'event', me.name + ' is going to ' + e.title, '', e.id)
+  if (status === 'going' && before !== 'going') notify(e.host, 'event', me.name + ' is going to ' + e.title, '', e.id, me.id)
   changed(allUsers()); res.json({ ok: true })
 }))
 app.post('/api/events/:id/messages', auth((req, res, me) => {
@@ -1334,11 +1334,11 @@ app.post('/api/messages', auth((req, res, me) => {
   }
   if (!one('SELECT 1 x FROM dms WHERE sender=? AND recipient=? AND created_at>?', me.id, to, now() - 3600e3)) learnAbout(me.id, to, 0.4, 0.1, null, 'message') // once an hour, not per message
   run('INSERT INTO dms(sender,recipient,text,created_at) VALUES(?,?,?,?)', me.id, to, text, now())
-  notify(to, 'message', me.name + ' sent you a message', text, me.id); changed([me.id, to]); res.json({ ok: true })
+  notify(to, 'message', me.name + ' sent you a message', text, me.id, me.id); changed([me.id, to]); res.json({ ok: true })
 }))
 app.post('/api/requests', auth((req, res, me) => {
   const to = lc(clip(req.body.to, 24)); if (to === me.id || !canReach(me, to) || blockedSet(me.id).has(to)) return fail(res, 400, 'Cannot send that request.')
-  if (run('INSERT OR IGNORE INTO conv_requests VALUES(?,?,?)', me.id, to, now()).changes) { learnAbout(me.id, to, 0.5, 0.2, null, 'request'); notify(to, 'request', me.name + ' would like to start a conversation', '', me.id) }
+  if (run('INSERT OR IGNORE INTO conv_requests VALUES(?,?,?)', me.id, to, now()).changes) { learnAbout(me.id, to, 0.5, 0.2, null, 'request'); notify(to, 'request', me.name + ' would like to start a conversation', '', me.id, me.id) }
   changed([me.id]); res.json({ ok: true })
 }))
 // room cover: 'image' (camera photo or upload, stored like an avatar), 'avatar' (host's profile picture), 'theme' (colour only)

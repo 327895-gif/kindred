@@ -164,7 +164,7 @@
   const rsvpBtns = (e, big) => {
     if (e.hostId === me().id) return `<span class="hs-pill-host">You're hosting</span>`
     const s = e.myStatus
-    return `<div class="hs-rsvp ${big ? 'big' : ''}"><button class="${s === 'going' ? 'on' : ''}" data-hs2="rsvp" data-id="${esc(e.id)}" data-s="going">${s === 'going' ? '✓ Going' : 'Going'}</button><button class="${s === 'interested' ? 'on' : ''}" data-hs2="rsvp" data-id="${esc(e.id)}" data-s="interested">${s === 'interested' ? '★ Interested' : '☆ Interested'}</button></div>`
+    return `<div class="hs-rsvp ${big ? 'big' : ''}"><button class="${s === 'going' ? 'on' : ''}" data-hs2="rsvp" data-id="${esc(e.id)}" data-s="going">${s === 'going' ? '✓ Going' : 'Going'}</button><button class="${s === 'interested' ? 'on' : ''}" data-hs2="rsvp" data-id="${esc(e.id)}" data-s="interested">${s === 'interested' ? '✓ Interested' : 'Interested'}</button></div>`
   }
   const counts = e => [e.going ? `<b>${e.going}</b> going` : '', e.interested ? `<b>${e.interested}</b> interested` : ''].filter(Boolean).join(' · ') || 'Be the first to say you\u2019re going'
   // the people are the point of an event: show who's going (people you follow first), not just a number
@@ -181,7 +181,7 @@
       <button class="hs-edate" data-event="${esc(e.id)}"><small>${esc(d.mon)}</small><b>${esc(d.day)}</b></button>
       <div class="hs-ebody"><span class="hs-etime">${esc(d.time)}</span>
         <h3><button data-event="${esc(e.id)}">${esc(e.title)}</button></h3>
-        <p class="hs-eplace">${e.mode === 'in-person' ? `${flag(e.country)} ${esc(evPlaceText(e))}` : '💻 Online'}</p>
+        <p class="hs-eplace">${e.mode === 'in-person' ? `${flag(e.country)} ${esc(evPlaceText(e))}` : 'Online'}</p>
         ${U.whyLine(U.recOf('events', e.id))}
         <div class="hs-ehost"><button data-person="${esc(e.hostId)}"><img src="${avatarOf(e.hostId, e.host)}" alt=""></button><span>Hosted by <button data-person="${esc(e.hostId)}">${esc(e.host)}</button></span><span class="hs-ecount">${counts(e)}</span></div>
         ${goingFaces(e)}
@@ -198,8 +198,8 @@
     const chip = (v, cur, k, label) => `<button class="chip ${cur === v ? 'active' : ''}" data-hs2="${k}" data-v="${v}">${label}</button>`
     const pl = U.getPlace() !== 'anywhere' ? (window.hsPlaceLabel() || '') : ''
     return `<section class="page active">
-      <div class="hs-homebar"><div><h1 class="hs-h1">Events</h1></div><div class="hs-homebar-r"><button class="button primary" data-go="create-event">＋ Create event</button></div></div>
-      <div class="top-chipbar hs-wrapbar">${chip('foryou', evWhen, 'ev-when', 'For you')}${chip('upcoming', evWhen, 'ev-when', 'Soonest')}${chip('week', evWhen, 'ev-when', 'This week')}${chip('mine', evWhen, 'ev-when', 'Going or interested')}<span class="hs-chipsep"></span>${chip('all', evType, 'ev-type', 'All')}${chip('in-person', evType, 'ev-type', 'In person')}${chip('online', evType, 'ev-type', 'Online')}${U.placeChips()}</div>
+      <div class="hs-homebar"><div><h1 class="hs-h1">Events</h1></div><div class="hs-homebar-r"><button class="button primary" data-go="create-event">New event</button></div></div>
+      <div class="top-chipbar hs-wrapbar">${chip('foryou', evWhen, 'ev-when', 'For you')}${chip('upcoming', evWhen, 'ev-when', 'Soonest')}${chip('week', evWhen, 'ev-when', 'This week')}${chip('mine', evWhen, 'ev-when', 'Going or interested')}<span class="hs-chipsep"></span>${chip('all', evType, 'ev-type', 'All')}${chip('in-person', evType, 'ev-type', 'In person')}${chip('online', evType, 'ev-type', 'Online')}${K.liveOn ? U.placeChips() : ''}</div>
       ${pl ? `<p class="hs-fine" style="margin:6px 0 0">In-person events in ${esc(pl)}. Online events show under Anywhere.</p>` : ''}
       <div class="hs-elist">${list.map(eventCard).join('') || `<div class="hs-empty"><strong>${pl ? 'Nothing planned in ' + esc(pl) + ' yet' : evWhen === 'mine' ? 'You haven\u2019t picked any events yet' : 'No events yet'}</strong>${pl ? 'Start something: a walk, a meetup, a game night. People nearby will see it here.' : 'Create one and people can say they\u2019re going.'}<br><button class="button primary" data-go="create-event" style="margin-top:14px">Create an event</button></div>`}</div>
     </section>${footer()}`
@@ -213,9 +213,9 @@
     const msgs = state.eventMessages[e.id] || []
     return `<section class="page active">
       <div class="breadcrumb" style="margin-top:14px"><button data-go="events">Events</button> / <span>${esc(e.title)}</span></div>
-      <div class="hs-ehero" style="background-image:linear-gradient(180deg,#0000 30%,#111 100%),url('${img(e.img)}')">
+      <div class="hs-ehero">
         <div class="hs-edate big"><small>${esc(d.mon)}</small><b>${esc(d.day)}</b></div>
-        <div><span class="hs-etime">${esc(d.time)}</span><h1>${esc(e.title)}</h1><p class="hs-eplace">${e.mode === 'in-person' ? `${flag(e.country)} ${esc(evPlaceText(e))}` : '💻 Online' + (e.venue ? ' · ' + esc(e.venue) : '')}</p></div>
+        <div><span class="hs-etime">${esc(d.time)}</span><h1>${esc(e.title)}</h1><p class="hs-eplace">${e.mode === 'in-person' ? `${flag(e.country)} ${esc(evPlaceText(e))}` : 'Online' + (e.venue ? ' · ' + esc(e.venue) : '')}</p></div>
       </div>
       <div class="hs-edetail">
         <div class="hs-emain">
