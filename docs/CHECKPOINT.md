@@ -2,7 +2,17 @@
 
 (Repo and some identifiers still say Kindred: kindred.js, learnFromKindred, kindred.db. The product is **hellosame**, always lowercase.)
 
-## v30, in a call: the table and looks (2026-12-29). READ THIS ONE FIRST
+## v31, hello clips (2026-12-29). READ THIS ONE FIRST
+Code: `hello()` and `helloStills()` in server/imagecheck.js, `/api/me/hello` in server/index.js, `public/hello.js`, `myTile` and `clip` in public/shell.js, `.hc-*` in public/shell.css.
+- **What it is**: about three silent seconds of you, on Home and on your page while you're away. Labelled Clip, with Say hi; never shown as live. Works with LIVE_ENABLED off. Adults only.
+- **Why it is safe to allow when video uploads are not**: the browser sends 28 stills, never a video. The server checks every one, then builds the loop from exactly those stills. No sound is ever recorded.
+- **The check runs after the answer**: about a second a still on this 2-core machine (30 to 40 s in all). Your tile says "Being checked", nobody sees the clip before it passes, and a refusal comes as a notice. Taking it down meanwhile cancels it. A restart in the middle loses it (record again).
+- **Moderation**: shown with a report about the person; "Remove pictures + clip" takes it down. Three refusals in a day go to a moderator.
+- **Fixed on the way**: the nudity check looked only at the FIRST frame of a GIF or animated WebP. `pick()` now chooses up to 16 frames that differ most from each other, so one odd frame in the middle is checked. Someone could still hide one among 16 wilder ones.
+- **Not tested**: a real camera, a real phone, Safari, the droplet's speed. Tests use a fake camera and harmless pictures.
+- Tests: tests/hello.test.mjs (npm test), tests/hello.browser.test.mjs (npm run test:video).
+
+## v30, in a call: the table and looks (2026-12-29)
 Code: `server/table.js`, `public/calls.js` (both panels), `public/looks.js` (the camera part), `public/pen.js` (drawing, shared with guestbooks), `.ct-*` and `.cl-*` in public/shell.css.
 - **Table** (one-to-one calls): put something from one of your boards between you; it sits beside their picture. Both draw on it, Undo takes back only your own line, either can clear or take it off, and the other person can save it to a board of theirs. It is in memory only and gone when the call ends.
 - **Who can put what**: only things already on boards (so photos were checked), and only if BOTH people are allowed to see it.
@@ -10,7 +20,7 @@ Code: `server/table.js`, `public/calls.js` (both panels), `public/looks.js` (the
 - **Safety**: the nudity check on your camera watches `#hsRaw`, the real camera, never the look. Camera off drops the look at once and sends black. A report made during a call carries what is on the table too.
 - **CLUE**: `S.stream` in live.js is always the real camera; `outVideo()` decides what others get. Never point the check at `#localVideo`.
 - **CLUE**: a slow computer skips and shrinks pictures (looks.js `R.took`), or the whole page stops answering.
-- **Not built**: Place (another background) and Wear (things on your face), which both need a model that finds people in a picture; hello clips, because videos cannot be safety-checked yet. **Not tested**: looks on a real camera, a real phone or a weak laptop. The tests use a fake camera.
+- **Not built**: Place (another background) and Wear (things on your face), which both need a model that finds people in a picture. (Hello clips: v31.) **Not tested**: looks on a real camera, a real phone or a weak laptop. The tests use a fake camera.
 - Test: tests/calls.browser.test.mjs, in two halves, `table` and `looks` (npm run test:video).
 
 ## v29, the profile tabs: guestbook, Playing now, following a board (2026-12-29)
