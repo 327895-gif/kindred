@@ -1,0 +1,46 @@
+// Moments with two real browsers and a stand-in for YouTube's player (it keeps time and answers seekTo the way the real one does). Run: PW_PATH=$(npm root -g)/playwright node tests/moments.browser.test.mjs [screenshot dir]
+import { createRequire } from 'node:module'
+import { spawn } from 'node:child_process'
+import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'
+const { chromium } = createRequire(import.meta.url)(process.env.PW_PATH || 'playwright'), OUT = process.argv[2] || ''; if (OUT) fs.mkdirSync(OUT, { recursive: true })
+let failed = 0; const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) failed++ }
+const PORT = 3274, BASE = 'http://localhost:' + PORT, dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hs-mob-')), wait = ms => new Promise(r => setTimeout(r, ms))
+const srv = spawn('node', ['server/index.js'], { env: { ...process.env, PORT, KINDRED_DATA: dir, MEANING: 'off', IMAGE_CHECK: 'off', SIGNUP_LIMIT: '50', SIGNUPS_OPEN: '1', LIVE_ENABLED: '0' }, stdio: 'ignore' }); process.on('exit', () => { try { srv.kill('SIGKILL') } catch {} })
+for (let i = 0; i < 80; i++) { try { await fetch(BASE + '/api/health'); break } catch { await wait(100) } }
+const STAND_IN = `<body style="margin:0;background:linear-gradient(120deg,#26364d,#6b4a3a)"><script>
+let t = +new URLSearchParams(location.search).get('start') || 0, to = null; window.born = Math.random(); window.seeks = []
+const say = info => to && to.postMessage(JSON.stringify({ event: 'infoDelivery', info }), '*')
+addEventListener('message', e => { const m = JSON.parse(e.data); if (m.event === 'listening') { to = e.source; say({ duration: 240, currentTime: t }) } else if (m.func === 'seekTo') { t = m.args[0]; seeks.push(t); say({ currentTime: t }) } })
+setInterval(() => { t += .1; say({ currentTime: t }) }, 100)</script>`
+const b = await chromium.launch(), errs = [], asked = []
+async function person(h, name, view = { width: 1440, height: 900 }) {
+  const ctx = await b.newContext({ viewport: view, colorScheme: 'dark' }); await ctx.route('https://www.youtube-nocookie.com/**', r => { asked.push(h); r.fulfill({ contentType: 'text/html', body: STAND_IN }) })
+  await ctx.request.post(BASE + '/api/signup', { data: { handle: h, name, password: 'password123', dob: '1995-05-05' } }); await ctx.request.post(BASE + '/api/me/onboarded', { data: {} })
+  const p = await ctx.newPage(); p.setDefaultTimeout(8000); p.on('pageerror', e => errs.push(h + ': ' + e.message)); p.on('console', m => m.type() === 'error' && errs.push(h + ': ' + m.text())); p.on('dialog', d => d.accept()); await p.goto(BASE); await p.waitForFunction(() => window.K && K.ready); p.api = (m, u, d) => p.evaluate(([m, u, d]) => K.api(m, u, d), [m, u, d]); return p
+}
+const shot = async (p, n) => { if (OUT) { await wait(300); await p.screenshot({ path: path.join(OUT, n + '.png') }) } }
+const face = (p, a, z) => p.evaluate(([a, z]) => { const c = document.createElement('canvas'); c.width = c.height = 200; const x = c.getContext('2d'), g = x.createLinearGradient(0, 0, 200, 200); g.addColorStop(0, a); g.addColorStop(1, z); x.fillStyle = g; x.fillRect(0, 0, 200, 200); return c.toDataURL('image/jpeg') }, [a, z])
+const yt = p => p.frames().find(f => f.url().includes('youtube')), at = async (p, id) => { await p.evaluate(async id => { await K.refresh(false); go('thing', { id }) }, id); await p.waitForSelector('#moments') }
+const over = p => p.evaluate(() => { const a = document.querySelector('#moPlayer').getBoundingClientRect(), b = document.querySelector('#moBox').getBoundingClientRect(); return Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y), Math.abs(a.width - b.width), Math.abs(a.height - b.height)) < 1.5 })
+try {
+  const A = await person('mira', 'Mira Okafor'), B = await person('theo', 'Theo Lindqvist'), C = await person('june', 'June Park')
+  for (const [P, a, z] of [[A, '#e0a458', '#4b2a58'], [B, '#4fb3a9', '#1d2b53'], [C, '#c46a7a', '#2b4a3f']]) await P.api('PATCH', '/api/me/appearance', { avatar: await face(P, a, z) })
+  const id = (await A.api('POST', '/api/keep', { link: 'https://www.youtube.com/watch?v=jNQXAC9IVRw', title: 'Night bus, front seat, no talking', newShelf: 'going home slowly' })).thingId; await C.api('POST', '/api/moments/thing/' + id, { at: 134, text: 'The driver hums. Listen.' }); await C.api('POST', '/api/moments/thing/' + id, { at: 31, text: 'Rain starts here' })
+  await at(A, id); await A.waitForSelector('.mo-stop'); ok(!asked.length && await A.isDisabled('#moText'), 'nothing loads from YouTube before Play'); await shot(A, '1-before-play')
+  await A.click('#moBox [data-mo=play]'); await A.waitForFunction(() => /0:0[1-9]/.test(document.querySelector('#moAt').textContent)); ok(await over(A), 'Play puts the player exactly in its place, and the clock runs'); const born = await yt(A).evaluate(() => window.born)
+  await A.click('.mo-stop[data-at="134"] .mo-time'); await A.waitForFunction(() => /^2:1/.test(document.querySelector('#moAt').textContent)); ok(/June Park/.test(await A.innerText('.mo-stop.open')) && (await yt(A).evaluate(() => window.seeks.join())) === '134', 'FINISHED WHEN: opening a moment goes there and shows who else stopped'); await shot(A, '2-open')
+  // writing while the site redraws and the video runs on
+  await A.click('#moText'); const held = await A.innerText('#moAt'); await A.keyboard.type('I thought '); await B.api('POST', '/api/me/playing', { title: 'Outer Wilds' }); await A.waitForFunction(() => state.things && K.recs && true); await A.evaluate(() => K.refresh()); await wait(500); await A.keyboard.type('that was me.')
+  ok(await A.inputValue('#moText') === 'I thought that was me.' && await A.innerText('#moAt') === held, 'a redraw takes neither your words nor your place, and the second waits while you write: ' + held); ok(await yt(A).evaluate(() => window.born) === born && await over(A), 'and the video never starts over')
+  await A.press('#moText', 'Enter'); await A.waitForFunction(() => /that was me/.test(document.querySelector('.mo-stop.open')?.innerText || '')); ok(await A.locator('.mo-stop').count() === 2 && await A.locator('.mo-pin').count() === 2 && await A.locator('.mo-stop.open .mo-one').count() === 2 && await A.inputValue('#moText') === '', 'your line joins June\u2019s stop'); await shot(A, '3-joined')
+  await C.waitForFunction(() => (state.notifications || []).some(n => n.kind === 'moment')); await C.evaluate(() => go('notifications')); await C.click('[data-kind=moment]'); await C.waitForSelector('.mo-stop'); ok(await C.evaluate(id => route === 'thing' && params.id === id, id), 'June is told, and it opens the video')
+  // the same video in a post, someone new, their words and mine
+  const post = (await B.api('POST', '/api/posts', { title: 'Best seat', body: 'Front row, top deck, every time.', link: 'https://youtu.be/jNQXAC9IVRw' })).id; await B.evaluate(async id => { await K.refresh(false); go('post-detail', { id }) }, post); await B.waitForSelector('.mo-stop'); ok(await B.locator('.mo-stop').count() === 2 && /Front row, top deck/.test(await B.innerText('.dk-main')), 'the same video in a post has the same moments, and the post keeps its words'); await shot(B, '4-in-a-post')
+  await B.click('.mo-stop[data-at="134"] .mo-time'); await B.click('[data-mo=me]'); await B.waitForFunction(() => document.querySelectorAll('.mo-stop.open .mo-one').length === 3); ok(/You/.test(await B.innerText('.mo-stop.open')) && asked.filter(x => x === 'theo').length === 0, '"I stopped here too" needs no words, and no YouTube')
+  await B.evaluate(() => go('home')); await wait(400); const why = await B.evaluate(() => K.recs.people.june.why.join()); ok(/You both stopped at 2:14/.test(why), 'and it is a reason to meet: ' + why)
+  await B.evaluate(id => go('thing', { id }), id); await B.waitForSelector('.mo-stop'); await B.click('.mo-stop[data-at="134"] .mo-time'); await B.locator('[data-mo=write]').first().click(); ok(/About 2:\d\d in “Night bus/.test(await B.evaluate(() => [...document.querySelectorAll('#view input,#view textarea')].map(x => x.value).join())), 'Write to them starts with the second and the video')
+  await A.evaluate(() => go('explore')); ok(!(await A.locator('#moPlayer').count()), 'leaving the page takes the player away')
+  const D = await person('kit', 'Kit Rao', { width: 390, height: 844 }); await at(D, id); await D.waitForSelector('.mo-stop'); await D.click('#moBox [data-mo=play]'); await D.click('.mo-stop[data-at="134"] .mo-time'); await wait(300); ok(await over(D) && await D.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1 && [...document.querySelectorAll('.mo-time')].every(x => x.getBoundingClientRect().height >= 44)), 'on a phone it fits, and the stops are big enough for a thumb'); await shot(D, '5-phone'); await D.evaluate(() => scrollTo(0, 260)); await wait(150); ok(await over(D), 'and the player scrolls with the page'); await shot(D, '6-phone-scrolled')
+  ok(!errs.length, 'no script errors' + (errs.length ? ': ' + errs.join(' | ') : ''))
+} catch (e) { ok(false, e.stack) } finally { await b.close(); srv.kill(); fs.rmSync(dir, { recursive: true, force: true }) }
+console.log(failed ? failed + ' failed' : 'all passed'); process.exit(failed ? 1 : 0)

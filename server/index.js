@@ -18,6 +18,7 @@ import * as Shelf from './shelves.js'
 import * as Feed from './feed.js'
 import * as Mean from './meaning.js'
 import * as Wall from './wall.js'
+import * as Moments from './moments.js'
 import { search } from './search.js'
 import * as Places from './places.js'
 import * as Profile from './profile.js'
@@ -34,6 +35,7 @@ const DEFAULT_SETTINGS = { discoverable: true, allowMessages: true, learnFromKin
 Shelf.schema(db)
 Places.schema(db)
 Profile.schema(db)
+Moments.schema(db)
 const J = (s, d = null) => { try { return JSON.parse(s) } catch { return d } }
 const now = () => Date.now()
 const rid = n => crypto.randomBytes(n || 6).toString('base64url')
@@ -345,11 +347,12 @@ function bootstrap(me) {
   const savedByMe = new Set(q('SELECT post_id p FROM post_saves WHERE user_id=?', me.id).map(r => r.p))
   const likeCounts = Object.fromEntries(q('SELECT post_id p, COUNT(*) n FROM post_likes GROUP BY post_id').map(r => [r.p, r.n]))
   const commentCounts = Object.fromEntries(q('SELECT post_id p, COUNT(*) n FROM comments GROUP BY post_id').map(r => [r.p, r.n]))
+  const topicBy = new Map(groups.map(g => [g.id, g.topic]))
   const basePosts = q('SELECT * FROM posts ORDER BY created_at DESC LIMIT 400')
     .filter(p => name[p.author] && (!p.community_id || visibleCommunity(p.community_id)))
     .map(p => ({
       id: p.id, author: p.author, authorName: name[p.author], handle: '@' + p.author, avatar: 'avatar:' + p.author, kind: p.kind, img: 'grad:' + p.id,
-      title: p.title, body: p.body, interests: J(p.interests, []), link: p.link, mediaData: p.media ? '/uploads/' + p.media : '',
+      title: p.title, body: p.body, interests: aboutPost(p, topicBy.get(p.community_id)), link: p.link, mediaData: p.media ? '/uploads/' + p.media : '',
       likes: (likeCounts[p.id] || 0) - (likedByMe.has(p.id) ? 1 : 0), comments: commentCounts[p.id] || 0, time: rel(p.created_at),
       own: p.author === me.id, community: p.community_id || ''
     }))
@@ -399,7 +402,7 @@ function bootstrap(me) {
 
   const shelf = shelvesFor(name, postIds)
   const followedBoards = profiles.boardsOf(me.id).filter(id => shelf.shelves.some(s => s.id === id))
-  const recs = computeRecs(me, users, basePosts, events, rooms, eventAttendees, likeCounts, commentCounts, { ...shelf, followedBoards, playing: profiles.joined(name, me.id), onNow: profiles.allOn(name) }, groups)
+  const recs = computeRecs(me, users, basePosts, events, rooms, eventAttendees, likeCounts, commentCounts, { ...shelf, followedBoards, playing: profiles.joined(name, me.id), onNow: profiles.allOn(name), stopped: moments.shared(name, postIds, me.id, users.length) }, groups)
   return {
     recs, liveEnabled: LIVE, shelves: shelf.shelves, things: shelf.things, followedBoards, playingNow: profiles.latest(name),
     profile: { id: me.id, name: me.name, handle: me.id, bio: me.bio, interests: J(me.interests, []), ...helloOf(me), helloChecking: helloBusy.has(me.id), avatarUrl: me.avatar ? '/uploads/' + me.avatar : '', bannerUrl: me.banner ? '/uploads/' + me.banner : '', bannerStyle: J(me.banner_style, {}) || {}, accent: me.profile_accent || '', city: LIVE ? me.city : '', country: LIVE ? me.country : '', locShare: LIVE ? me.loc_share : 'none', onboarded: !!me.onboarded, isAdmin: ADMINS.includes(me.id), ageBand: band === 'child' ? 'unknown' : band, email: me.email, emailVerified: !!me.email_verified, trust: trustFor(me), strikes: q('SELECT id, reason, action, created_at t FROM strikes WHERE user_id=? AND removed=0 ORDER BY id DESC LIMIT 10', me.id) },
@@ -455,7 +458,7 @@ function feedFor(me, learn, users, posts, shelves, things, groups, ctx, unread, 
   return { order, communities: Object.fromEntries(comms), person: id => { const l = [...(byOwner.get(id)?.values() || [])].slice(0, 25); return l.length ? Feed.person(tastes, l, meaning) : null } }
 }
 // CLUE: scores are computed per viewer on every bootstrap. Fine for thousands of users; past that, cache per user.
-function computeRecs(me, users, posts, events, rooms, attendees, likeCounts, commentCounts, { shelves = [], things = {}, followedBoards = [], playing = [], onNow = [] } = {}, groups = []) {
+function computeRecs(me, users, posts, events, rooms, attendees, likeCounts, commentCounts, { shelves = [], things = {}, followedBoards = [], playing = [], onNow = [], stopped = new Map() } = {}, groups = []) {
   const learn = settingsOf(me).learnFromKindred
   const people = new Map(users.filter(u => u.id !== me.id).map(u => [u.id, { id: u.id, name: u.name, interests: J(u.interests, []) || [], created: u.created_at, ...placeOf(u) }]))
   const followRows = q('SELECT follower, followee FROM follows'), followersOf = new Map()
@@ -478,7 +481,8 @@ function computeRecs(me, users, posts, events, rooms, attendees, likeCounts, com
   if (kin.size) ctx.kept = id => { const k = kin.get(id); if (!k) return null; const t = Mean.quote(myTitles.get(k.things[0].id) || '', 40); return { s: k.s, line: k.things[0].id.startsWith('on:') ? `You both have \u201c${t}\u201d on` : `You both kept ${t ? '\u201c' + t + '\u201d' : 'the same thing'}${k.things.length > 1 ? ` and ${k.things.length - 1} more` : ''}` } }
   // the words you like are what they called a board, or the thing they have on (a word tapped on the first visit has to lead to whoever wrote it)
   const said = Wall.echo(ctx.me.interests, [...shelves.filter(s => people.has(s.owner)).map(s => ({ user: s.owner, text: s.name, kind: 'board' })), ...onNow.filter(p => people.has(p.user)).map(p => ({ user: p.user, text: p.text, kind: 'on' }))], me.id, users.length)
-  if (said.size) { const kept = ctx.kept; ctx.kept = id => { const a = kept ? kept(id) : null, b = said.get(id); return a && b ? { s: a.s + b.s, line: a.line } : a || b || null } }
+  // and people who stopped at the same second of the same video (server/moments.js)
+  for (const more of [said, stopped]) if (more.size) { const kept = ctx.kept; ctx.kept = id => { const a = kept ? kept(id) : null, b = more.get(id); return a && b ? { s: a.s + b.s, line: a.line } : a || b || null } }
   const mySides = sidesFor(me.id)
   // fairness: if anyone here was JUST added and isn't read yet, rank everyone with the lattice alone this time (a second
   // later the sync finishes and pushes a refresh). Never score some people with meaning and others without.
@@ -553,6 +557,10 @@ const auth = fn => (req, res) => {
   const me = userFromHeaders(req.headers); if (!me) return fail(res, 401, 'Please sign in.')
   try { fn(req, res, me) } catch (e) { console.error(e); fail(res, 500, 'Something went wrong on the server.') }
 }
+// what a post is about: its community's topic and the words IN it that people here also list. CLUE: never its author's interests (posts.interests holds those
+// for posts from before v34): a chess fan's bread post is about bread, and liking it must not teach anyone chess.
+const aboutPost = (p, topic) => cleanInterests([topic, ...Rec.interestsInText(`${p.title} ${p.body}`).map(Rec.label)])
+const aboutPostRow = p => aboutPost(p, p.community_id ? one('SELECT topic FROM communities WHERE id=?', p.community_id)?.topic : '')
 const visiblePost = (me, id) => {
   const p = one('SELECT * FROM posts WHERE id=?', id); if (!p) return null
   if (blockedSet(me.id).has(p.author)) return null
@@ -1067,6 +1075,7 @@ function snapshotOf(type, id) {
   if (type === 'room') { const r = one('SELECT host,name,description,cover FROM rooms WHERE id=?', id); return r ? { host: r.host, name: r.name, description: r.description, cover: r.cover } : {} }
   if (type === 'shelf') { const s = one('SELECT owner,name FROM shelves WHERE id=?', id); return s ? { owner: s.owner, name: s.name, text: shelfText(id) } : {} }
   if (type === 'guest-line' || type === 'playing') { const p = profiles.reported(type, id); return p ? { owner: p.owner, name: p.name, description: p.description.slice(0, 1000) } : {} }
+  if (type === 'moment') { const m = moments.reported(id); return m ? { owner: m.owner, name: m.name, description: m.description.slice(0, 1000) } : {} }
   if (type.startsWith('place')) { const p = places.reported(type, id); return p ? { owner: p.owner, name: p.name, description: p.description.slice(0, 1000) } : {} }
   if (type === 'event') { const e = one('SELECT host,title,description FROM events WHERE id=?', id); return e ? { host: e.host, title: e.title, description: e.description.slice(0, 600) } : {} }
   return {}
@@ -1093,7 +1102,7 @@ function reportView(r) {
     const x = one('SELECT * FROM shelves WHERE id=?', r.target_id); owner = (x || snap).owner || ''
     target = { kind: 'shelf', live: !!x, name: (x || snap).name || '', description: x ? shelfText(x.id) : snap.text || '', images: x ? q("SELECT t.media m FROM shelf_items i JOIN things t ON t.id=i.thing_id WHERE i.shelf_id=? AND t.media<>''", x.id).map(m => upl(m.m)) : [] }
   }
-  else if (r.target_type.startsWith('place') || r.target_type === 'guest-line' || r.target_type === 'playing') { const x = (r.target_type.startsWith('place') ? places : profiles).reported(r.target_type, r.target_id), s = x || snap; owner = s.owner || ''; target = { kind: 'place', live: !!x, name: s.name || '', description: s.description || '', images: x ? x.images : [] } }
+  else if (r.target_type.startsWith('place') || r.target_type === 'guest-line' || r.target_type === 'playing' || r.target_type === 'moment') { const x = r.target_type === 'moment' ? moments.reported(r.target_id) : (r.target_type.startsWith('place') ? places : profiles).reported(r.target_type, r.target_id), s = x || snap; owner = s.owner || ''; target = { kind: 'place', live: !!x, name: s.name || '', description: s.description || '', images: x ? x.images : [] } }
   const o = owner ? one('SELECT id,name,banned FROM users WHERE id=?', owner) : null
   return { id: r.id, type: r.target_type, targetId: r.target_id, reason: r.reason, details: r.details, time: rel(r.created_at), status: r.status, action: r.action,
     reporter: r.reporter ? { id: r.reporter, name: nameOf(r.reporter) } : null, target, owner: o ? { id: o.id, name: o.name, banned: !!o.banned, ageBand: Age.bandOf(one('SELECT dob FROM users WHERE id=?', o.id)) } : null,
@@ -1246,10 +1255,9 @@ app.post('/api/posts', auth((req, res, me) => {
   let media = null; if (req.body.media) { media = saveMedia(req.body.media); if (!media) return fail(res, 400, 'Media must be a PNG, JPEG, GIF, WebP, MP4 or WebM under 25 MB.') }
   if (!body && !media && !link) return fail(res, 400, 'Add some text, media or a link first.')
   const cid = req.body.communityId ? String(req.body.communityId) : null
-  let interests = J(me.interests, [])
-  if (cid) { if (!isMember(cid, me.id)) return fail(res, 403, 'Join that community before posting in it.'); const c = one('SELECT topic FROM communities WHERE id=?', cid); interests = cleanInterests([c.topic, ...interests]) }
+  if (cid && !isMember(cid, me.id)) return fail(res, 403, 'Join that community before posting in it.')
   const id = rid(7)
-  run('INSERT INTO posts(id,author,community_id,kind,title,body,link,media,interests,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)', id, me.id, cid, media ? media.kind : 'text', title || body.slice(0, 55) || link.replace(/^https?:\/\//i, '').slice(0, 55), body, link, media ? media.file : '', JSON.stringify(interests), now())
+  run('INSERT INTO posts(id,author,community_id,kind,title,body,link,media,interests,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)', id, me.id, cid, media ? media.kind : 'text', title || body.slice(0, 55) || link.replace(/^https?:\/\//i, '').slice(0, 55), body, link, media ? media.file : '', '[]', now())
   changed(allUsers()); res.json({ id })
 }))
 app.delete('/api/posts/:id', auth((req, res, me) => {
@@ -1260,7 +1268,7 @@ app.delete('/api/posts/:id', auth((req, res, me) => {
 for (const [route, table] of [['like', 'post_likes'], ['save', 'post_saves']]) app.post(`/api/posts/:id/${route}`, auth((req, res, me) => {
   if (!visiblePost(me, req.params.id)) return fail(res, 404, 'Post not found.')
   const p = visiblePost(me, req.params.id)
-  if (req.body.on) { if (run(`INSERT OR IGNORE INTO ${table} VALUES(?,?)`, req.params.id, me.id).changes && p.author !== me.id) { learnTopics(me.id, J(p.interests, []), route === 'save' ? 1.5 : 1, route); learnAbout(me.id, p.author, 0.3, 0, null, route) } }
+  if (req.body.on) { if (run(`INSERT OR IGNORE INTO ${table} VALUES(?,?)`, req.params.id, me.id).changes && p.author !== me.id) { learnTopics(me.id, aboutPostRow(p), route === 'save' ? 1.5 : 1, route); learnAbout(me.id, p.author, 0.3, 0, null, route) } }
   else run(`DELETE FROM ${table} WHERE post_id=? AND user_id=?`, req.params.id, me.id)
   if (canLearn(me.id) || !req.body.on) feedAct(me.id, p.id, route, !!req.body.on)
   res.json({ ok: true })
@@ -1285,7 +1293,7 @@ app.post('/api/posts/:id/comments', auth((req, res, me) => {
   let parent = null; if (req.body.parentId) { parent = one('SELECT * FROM comments WHERE id=? AND post_id=? AND parent_id IS NULL', String(req.body.parentId), p.id); if (!parent) return fail(res, 400, 'That comment is gone.') }
   run('INSERT INTO comments(id,post_id,author,parent_id,text,created_at) VALUES(?,?,?,?,?,?)', rid(7), p.id, me.id, parent ? parent.id : null, text, now())
   const targets = new Set([p.author]); if (parent) targets.add(parent.author); targets.delete(me.id)
-  if (p.author !== me.id) { learnTopics(me.id, J(p.interests, []), 1, 'comment'); learnAbout(me.id, p.author, 0.4, 0, null, 'comment') }
+  if (p.author !== me.id) { learnTopics(me.id, aboutPostRow(p), 1, 'comment'); learnAbout(me.id, p.author, 0.4, 0, null, 'comment') }
   for (const t of targets) notify(t, 'reply', me.name + (parent ? ' replied to a comment' : ' commented on your post'), text, p.id, me.id)
   changed(allUsers()); res.json({ ok: true })
 }))
@@ -1338,6 +1346,7 @@ function canEnter(me, cid) { const c = one('SELECT creator FROM communities WHER
 // reach(viewer)(other): same age group, not blocked either way, not banned. Answers are remembered for one use only.
 function reach(uid) { const me = userRow(uid), blocked = blockedSet(uid), memo = new Map(); return id => { if (id === uid) return true; if (!memo.has(id)) { const u = one('SELECT * FROM users WHERE id=?', id); memo.set(id, !!me && !!u && !u.banned && !blocked.has(id) && canReach(me, u)) } return memo.get(id) } }
 const places = Places.mount(app, { q, one, run, rid, now, clip, auth, fail, limited, isMember, canEnter, reach, saveImage, rmFile, conns, send, changed, notify, isAdmin, closeReports, modlog, shows: uid => !!settingsOf(userRow(uid) || {}).showInRooms })
+const moments = Moments.mount(app, { q, one, run, rid, now, clip, auth, fail, limited, reach, visiblePost, visibleThing, userRow, changed, notify, isAdmin, closeReports, modlog, allUsers })
 const profiles = Profile.mount(app, { q, one, run, rid, now, clip, auth, fail, limited, gate, bandOf: Age.bandOf, reach, push, changed, notify, isAdmin, closeReports, modlog, settingsOf, allUsers })
 
 app.post('/api/events', auth((req, res, me) => {

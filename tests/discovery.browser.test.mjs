@@ -36,7 +36,7 @@ try {
   await A.page.click('[data-hs3="unhide-all"]'); await A.page.waitForFunction(() => [...document.querySelectorAll('.hs-pc-top b')].some(b => b.textContent === 'Noa'))
   ok(true, '"Show them again" brings them back')
   // ---- posts lead to people ----
-  const pid = await B.page.evaluate(async () => (await K.api('POST', '/api/posts', { body: 'Field recordings from an empty car park at 3am' })).id)
+  const pid = await B.page.evaluate(async () => (await K.api('POST', '/api/posts', { body: 'Ambient field recordings and synths from an empty car park at 3am' })).id)
   await A.page.evaluate(() => K.refresh())
   const pidC = await C.page.evaluate(async () => (await K.api('POST', '/api/posts', { body: 'Sunday league' })).id)
   await D.page.evaluate(() => K.refresh()); await wait(200)
@@ -65,7 +65,7 @@ try {
   const synthsL = A.page.locator('.hs-inf li:has-text("Synths") [data-hs3="int-add"]') // a locator re-finds the button if the panel re-renders (new meaning results arrive)
   const synths = await synthsL.first().waitFor({ timeout: 8000 }).then(() => true, () => false)
   if (synths) { await synthsL.first().click(); await A.page.waitForFunction(() => state.profile.interests.includes('Synths')); ok(true, '"Add to profile" adds the inferred interest to your profile') }
-  else ok(false, 'Synths should be inferred too (from liking/following Max)')
+  else ok(false, 'Synths should be inferred too (from the post that says so)')
   // ---- v19 Resonance on screen ----
   await B.page.evaluate(async () => { await K.api('PATCH', '/api/me', { name: 'Max', bio: 'I record the hum of empty train stations at night.', interests: ['Ambient', 'Synths'] }) })
   const p2 = await E.page.evaluate(async () => (await K.api('POST', '/api/posts', { body: 'Sat on an empty night platform recording the hum of the last train.' })).id)

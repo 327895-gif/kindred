@@ -261,6 +261,7 @@
     async 'auth-mode'(b) { showAuth(b.dataset.mode) },
     async logout() { await logout() },
     async notif(b) {
+      if (b.dataset.kind === 'moment') { const [what, id] = b.dataset.ref.split(':'); return go(what === 'thing' ? 'thing' : 'post-detail', { id }) }
       const { kind, ref } = b.dataset
       if (kind === 'message') { messageTarget = ref; go('messages') }
       else if (kind === 'reply') go('post-detail', { id: ref })

@@ -2,7 +2,20 @@
 
 (Repo and some identifiers still say Kindred: kindred.js, learnFromKindred, kindred.db. The product is **hellosame**, always lowercase.)
 
-## v33, the first visit: words to tap (2026-12-30). READ THIS ONE FIRST
+## v34, moments, and posts judged by their own words (2026-12-30). READ THIS ONE FIRST
+Stages 5 and 6 of docs/CONCEPT.md.
+**Moments.** Code: `server/moments.js`, `public/moments.js`, `.mo-*` in public/shell.css.
+- **What it is**: on the page of a YouTube link (on a board or in a post), Play shows the video on our page. Stop here pins a line, or nothing but your face, to that second. A timeline under the video shows the faces; opening one goes to that second and shows everyone who stopped within 5 seconds, with Write to them and I stopped here too.
+- **It belongs to the video, not the page**: the same video on two boards and in a post has the same moments. A post in a private community keeps its own.
+- **It leads to people**: stopping at the same second is a reason on Home ("You both stopped at 2:14 in ..."), and the earlier person is told. The weight is a starting point, not measured.
+- **Safety**: age groups and blocks hold, can be reported, moderators can remove them. 12 per person per video. No counts. Nothing loads from YouTube before Play. Privacy page updated.
+- **CLUE**: the player is NOT in #view. #view is redrawn on every live update, which would start the video over. It lies in `#moPlayer` on the body, exactly over `#moBox`.
+- **Uploaded videos** use the same code, but uploads are off in production, and **no test covers them**.
+- **Not tested**: a real YouTube video (the tests use a stand-in that keeps time), a real phone, Safari.
+**Posts.** `aboutPost` in server/index.js: a post is about its community's topic and the words in it. Before, it carried its author's interests, so liking a chess fan's bread post taught the site you like chess. What was learned that way before v34 stays until it fades or is reset. `server/notice.js` is still not connected: server/feed.js does that job since v27.
+- Tests: tests/moments.test.mjs (npm test), tests/moments.browser.test.mjs (npm run test:video).
+
+## v33, the first visit: words to tap (2026-12-30)
 Stage 4 of docs/CONCEPT.md. Code: `server/wall.js` (pure), `POST /api/wall` in server/index.js, `public/wall.js`, `.wl-*` in public/shell.css.
 - **What it is**: a new account lands on a wall of words, taps what fits or types their own (12 at most), and "See who's here" opens Home. Skip is one tap, and it never comes back. Someone who arrived through a link to a post is not stopped. Edit profile opens the same wall ("Tap words instead").
 - **Every word was written by somebody here**: interests, board names, what people have on, topics of public communities. No starter list; on an empty site it says so and asks you to type. The old hard-coded list of "broad" words in hs2.js is deleted.

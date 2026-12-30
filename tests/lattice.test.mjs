@@ -116,7 +116,7 @@ try {
   ok(Object.values(B.recs.people).every(r => Number.isInteger(r.rank)) && new Set(Object.values(B.recs.people).map(r => r.rank)).size === Object.keys(B.recs.people).length, 'every recommended person gets a unique rank from the diversity re-ranker')
   ok(!('tee' in B.recs.people), 'the lattice never crosses the age boundary')
   // inferred interests with evidence
-  const pid = (await U.max.api('POST', '/api/posts', { body: 'Field recordings at night' })).j.id
+  const pid = (await U.max.api('POST', '/api/posts', { body: 'Ambient field recordings at night' })).j.id
   await U.lia.api('POST', `/api/posts/${pid}/like`, { on: true }); await U.lia.api('POST', `/api/posts/${pid}/save`, { on: true }); await U.lia.api('POST', '/api/follow', { id: 'max', on: true })
   let inf = (await boot('lia')).interestModel.inferred.find(x => x.concept === 'ambient')
   ok(inf && ['maybe', 'likely', 'clearly'].includes(inf.level) && inf.confidence <= 0.75, 'hellosame shows what it inferred about you, with a confidence word, capped at 75%')
