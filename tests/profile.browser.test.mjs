@@ -10,7 +10,7 @@ for (let i = 0; i < 80; i++) { try { await fetch(BASE + '/api/health'); break } 
 const b = await chromium.launch(), errs = []
 async function person(h, name) {
   const ctx = await b.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark' })
-  await ctx.request.post(BASE + '/api/signup', { data: { handle: h, name, password: 'password123', dob: '1995-05-05' } })
+  await ctx.request.post(BASE + '/api/signup', { data: { handle: h, name, password: 'password123', dob: '1995-05-05' } }); await ctx.request.post(BASE + '/api/me/onboarded', { data: {} })
   const p = await ctx.newPage(); p.on('pageerror', e => errs.push(h + ': ' + e.message)); p.on('console', m => m.type() === 'error' && errs.push(h + ': ' + m.text())); p.on('dialog', d => d.accept()); await p.goto(BASE); await p.waitForFunction(() => window.K && K.ready); p.api = (m, u, d) => p.evaluate(([m, u, d]) => K.api(m, u, d), [m, u, d]); return p
 }
 const shot = async (p, n) => { if (OUT) { await wait(400); await p.screenshot({ path: path.join(OUT, n + '.png') }) } }

@@ -54,7 +54,7 @@ Everything here can turn into the thing it was meant to replace. Most answers be
 | Events | A calendar nobody goes to | The date is the biggest thing, and you see who hosts |
 | Messages | An inbox that feels like work | A conversation, with the other person's real face |
 | Personal colour | Every page shouting | One flat colour per person, only on their own page |
-| First visit * | Boxing people in on day one | Skippable, specific words, and what you do later counts for more |
+| First visit | Boxing people in on day one | Skippable, specific words, and what you do later counts for more |
 
 *Filterworld* is one argument, not a law. Its critics say it never proves feeds caused the sameness, and that human gatekeepers narrow things too. So the site keeps recommendations, and makes them explain themselves.
 

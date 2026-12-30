@@ -258,3 +258,20 @@ label.button{display:inline-flex;align-items:center;justify-content:center;curso
 /* messages and rooms */
 .chat-line.mine .chat-time{text-align:right}.thread-layout{height:calc(100vh - var(--top) - var(--bar) - 98px)}@media(max-width:760px){.thread-layout{height:auto;gap:12px}}
 .pl-room:not(:has(.pl-pics,.pl-sheet)){height:226px}.pl-plan:not(:has(.pl-pics,.pl-sheet)) .pl-room{height:132px}
+
+/* ---------- first visit: words to tap (public/wall.js) ---------- */
+.wl{position:fixed;inset:0;z-index:1400;display:grid;grid-template-rows:auto minmax(0,1fr) auto;background:var(--bg);color:var(--text)}
+.wl-top{display:grid;grid-template-columns:1fr minmax(0,360px) 1fr;align-items:center;gap:20px;padding:14px 24px}.wl-top h1{font:500 22px/28px var(--sans);letter-spacing:0;margin:0;outline:0}.wl-top>.hs-textlink{justify-self:end;min-height:44px;padding:0 4px}
+.wl-add{display:flex;gap:8px}.wl-add input{flex:1;min-width:0;height:40px;padding:0 16px;border:0;border-radius:20px;background:var(--panel);color:var(--text);font:400 16px/1 var(--sans)}.wl-add input:focus-visible{outline:2px solid var(--text)}.wl-add .button{height:40px;border-radius:20px}
+.wl-in{overflow-y:auto;padding:4px 24px 32px}.wl-note{margin:0 0 14px;font-size:14px;color:var(--muted)}
+.wl-words{display:flex;flex-wrap:wrap;gap:10px}.wl-words::after{content:"";flex:999 1 0}
+.wl-word{flex:1 1 auto;min-height:76px;max-width:100%;padding:12px 24px;border:0;border-radius:12px;background:var(--panel);color:var(--text);font:italic 400 16px/22px var(--words);cursor:pointer;overflow-wrap:anywhere;transition:background .12s,color .12s}
+.wl-word:hover{background:var(--panel2)}.wl-word[aria-pressed=true]{background:var(--text);color:var(--bg)}.wl-word:focus-visible{outline:2px solid var(--text);outline-offset:3px}
+.wl-new{animation:wl-in .2s ease-out}@keyframes wl-in{from{opacity:0}}@media(prefers-reduced-motion:reduce){.wl-new{animation:none}}
+.wl-more{display:flex;margin:20px auto 0}.wl-more[hidden]{display:none}
+.hm-home .r3-grid+.r3-grid{margin-top:26px}
+.wl-foot{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:12px 24px calc(12px + env(safe-area-inset-bottom));border-top:1px solid var(--line);font-size:14px;color:var(--muted)}.wl-foot .button{height:44px;border-radius:22px;padding:0 22px}
+@media(max-width:760px){.wl-top{grid-template-columns:1fr auto;gap:8px 12px;padding:10px 16px}.wl-add{grid-column:1/-1;grid-row:2}.wl-in{padding:8px 16px 24px}.wl-foot{padding-left:16px;padding-right:16px}
+  .wl-words{display:grid;grid-template-columns:1fr 1fr;gap:8px}.wl-words::after{display:none}.wl-word{padding:12px;font-size:15px;line-height:20px}}
+.hs-ob h1{font:500 22px/28px var(--sans);letter-spacing:0;margin:0}.hs-ob-wrap:not(#hsAgeGate) .hs-ob{width:min(520px,100%)}
+#editInterests+.button{margin-top:8px}

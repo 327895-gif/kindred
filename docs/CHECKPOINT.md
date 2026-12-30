@@ -2,7 +2,20 @@
 
 (Repo and some identifiers still say Kindred: kindred.js, learnFromKindred, kindred.db. The product is **hellosame**, always lowercase.)
 
-## v32, where things sit: a pass over every page (2026-12-29). READ THIS ONE FIRST
+## v33, the first visit: words to tap (2026-12-30). READ THIS ONE FIRST
+Stage 4 of docs/CONCEPT.md. Code: `server/wall.js` (pure), `POST /api/wall` in server/index.js, `public/wall.js`, `.wl-*` in public/shell.css.
+- **What it is**: a new account lands on a wall of words, taps what fits or types their own (12 at most), and "See who's here" opens Home. Skip is one tap, and it never comes back. Someone who arrived through a link to a post is not stopped. Edit profile opens the same wall ("Tap words instead").
+- **Every word was written by somebody here**: interests, board names, what people have on, topics of public communities. No starter list; on an empty site it says so and asks you to type. The old hard-coded list of "broad" words in hs2.js is deleted.
+- **Left out**: people you blocked, other age groups, private communities, people with discovery off or a strike that still counts, and anything like an address or phone number.
+- **Tapping a word** opens up to four close ones right beside it: written by the same people, sharing a word, or close in meaning. How many people wrote a word is never used.
+- **A tap leads to whoever wrote it**: liking the words of someone's board, or what they have on, now counts for people on Home and says so (`echo` -> `ctx.kept`). Weight = a shared board item, not measured.
+- **Replaced**: the three-step setup, which nothing opened any more. Its camera photo is now behind "Add my photo" on Home (`hsPhoto`); town is asked for by Near me and Edit profile.
+- **CLUE**: Home still puts clips first, then photos, then the best match. A perfect match without a photo stands below strangers with one.
+- **CLUE**: a browser test that signs people up must POST /api/me/onboarded, or the wall covers the page.
+- **Not tested**: real people's words, a real phone, Safari.
+- Tests: tests/wall.test.mjs (npm test), tests/wall.browser.test.mjs with the real meaning model (npm run test:video).
+
+## v32, where things sit: a pass over every page (2026-12-29)
 Every page was photographed at desktop and phone size, dark and partly light, and fixed from the pictures. Code: `public/pages.js` (Settings, Safety, About, new post) and the last block of public/shell.css.
 - **Home, nobody live**: the people who are not live stand beside the random chat box, instead of an empty right half.
 - **Settings**: rebuilt. Opens on Account. Real switches only. Removed because nothing was behind them: Connect YouTube / Spotify, email notifications, reduce motion, text size, "who can contact you", camera preview, and the site accent colour (ignored since v27). Added: Guestbook open, Show which room I'm in.

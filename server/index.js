@@ -17,6 +17,7 @@ import * as Lat from './lattice.js'
 import * as Shelf from './shelves.js'
 import * as Feed from './feed.js'
 import * as Mean from './meaning.js'
+import * as Wall from './wall.js'
 import { search } from './search.js'
 import * as Places from './places.js'
 import * as Profile from './profile.js'
@@ -398,7 +399,7 @@ function bootstrap(me) {
 
   const shelf = shelvesFor(name, postIds)
   const followedBoards = profiles.boardsOf(me.id).filter(id => shelf.shelves.some(s => s.id === id))
-  const recs = computeRecs(me, users, basePosts, events, rooms, eventAttendees, likeCounts, commentCounts, { ...shelf, followedBoards, playing: profiles.joined(name, me.id) }, groups)
+  const recs = computeRecs(me, users, basePosts, events, rooms, eventAttendees, likeCounts, commentCounts, { ...shelf, followedBoards, playing: profiles.joined(name, me.id), onNow: profiles.allOn(name) }, groups)
   return {
     recs, liveEnabled: LIVE, shelves: shelf.shelves, things: shelf.things, followedBoards, playingNow: profiles.latest(name),
     profile: { id: me.id, name: me.name, handle: me.id, bio: me.bio, interests: J(me.interests, []), ...helloOf(me), helloChecking: helloBusy.has(me.id), avatarUrl: me.avatar ? '/uploads/' + me.avatar : '', bannerUrl: me.banner ? '/uploads/' + me.banner : '', bannerStyle: J(me.banner_style, {}) || {}, accent: me.profile_accent || '', city: LIVE ? me.city : '', country: LIVE ? me.country : '', locShare: LIVE ? me.loc_share : 'none', onboarded: !!me.onboarded, isAdmin: ADMINS.includes(me.id), ageBand: band === 'child' ? 'unknown' : band, email: me.email, emailVerified: !!me.email_verified, trust: trustFor(me), strikes: q('SELECT id, reason, action, created_at t FROM strikes WHERE user_id=? AND removed=0 ORDER BY id DESC LIMIT 10', me.id) },
@@ -454,7 +455,7 @@ function feedFor(me, learn, users, posts, shelves, things, groups, ctx, unread, 
   return { order, communities: Object.fromEntries(comms), person: id => { const l = [...(byOwner.get(id)?.values() || [])].slice(0, 25); return l.length ? Feed.person(tastes, l, meaning) : null } }
 }
 // CLUE: scores are computed per viewer on every bootstrap. Fine for thousands of users; past that, cache per user.
-function computeRecs(me, users, posts, events, rooms, attendees, likeCounts, commentCounts, { shelves = [], things = {}, followedBoards = [], playing = [] } = {}, groups = []) {
+function computeRecs(me, users, posts, events, rooms, attendees, likeCounts, commentCounts, { shelves = [], things = {}, followedBoards = [], playing = [], onNow = [] } = {}, groups = []) {
   const learn = settingsOf(me).learnFromKindred
   const people = new Map(users.filter(u => u.id !== me.id).map(u => [u.id, { id: u.id, name: u.name, interests: J(u.interests, []) || [], created: u.created_at, ...placeOf(u) }]))
   const followRows = q('SELECT follower, followee FROM follows'), followersOf = new Map()
@@ -475,6 +476,9 @@ function computeRecs(me, users, posts, events, rooms, attendees, likeCounts, com
   const kin = Shelf.kinship([...shelves.flatMap(s => s.items.map(i => ({ user: s.owner, thing: i.id }))), ...playing], me.id, users.length)
   const myTitles = new Map(shelves.filter(s => s.owner === me.id).flatMap(s => s.items.map(i => [i.id, i.title || i.note]))); for (const p of playing) if (p.user === me.id) myTitles.set(p.thing, p.title)
   if (kin.size) ctx.kept = id => { const k = kin.get(id); if (!k) return null; const t = Mean.quote(myTitles.get(k.things[0].id) || '', 40); return { s: k.s, line: k.things[0].id.startsWith('on:') ? `You both have \u201c${t}\u201d on` : `You both kept ${t ? '\u201c' + t + '\u201d' : 'the same thing'}${k.things.length > 1 ? ` and ${k.things.length - 1} more` : ''}` } }
+  // the words you like are what they called a board, or the thing they have on (a word tapped on the first visit has to lead to whoever wrote it)
+  const said = Wall.echo(ctx.me.interests, [...shelves.filter(s => people.has(s.owner)).map(s => ({ user: s.owner, text: s.name, kind: 'board' })), ...onNow.filter(p => people.has(p.user)).map(p => ({ user: p.user, text: p.text, kind: 'on' }))], me.id, users.length)
+  if (said.size) { const kept = ctx.kept; ctx.kept = id => { const a = kept ? kept(id) : null, b = said.get(id); return a && b ? { s: a.s + b.s, line: a.line } : a || b || null } }
   const mySides = sidesFor(me.id)
   // fairness: if anyone here was JUST added and isn't read yet, rank everyone with the lattice alone this time (a second
   // later the sync finishes and pushes a refresh). Never score some people with meaning and others without.
@@ -697,6 +701,31 @@ app.post('/api/search', auth(async (req, res, me) => {
     const it = mvec.get({ post: 'p:', community: 'c:', event: 'e:' }[d.kind] + d.id); return it ? Mean.cal(Mean.dot(qv, it.vec), short, false) : 0
   }
   res.json({ ...search(text, docs, { close: near, bar: short ? Mean.PARAMS.shownShort : Mean.PARAMS.shown }), meaning: !!qv })
+}))
+// the first visit's wall of words (server/wall.js). { have } -> the next words; { word, have } -> what opens beside that word.
+// CLUE: POST for the same reason as search: what people tap or type never lands in a URL or a log. It is not stored until they press "See who's here".
+// CLUE: it is built from bootstrap(), so blocks, age groups and private communities hold. Words of people who switched discovery off, or who have
+//       a strike that still counts, are left out: this is the first thing a stranger sees.
+const wallVecs = new Map() // canon word -> vector, for board names and the like that are nobody's listed interest. In memory only
+app.post('/api/wall', auth(async (req, res, me) => {
+  if (limited(req, 'wall:' + me.id, 200, 600e3)) return fail(res, 429, 'That\u2019s a lot at once. Try again in a few minutes.')
+  const have = (Array.isArray(req.body.have) ? req.body.have : []).slice(0, 800).map(x => clip(x, Wall.LONGEST)), word = clip(req.body.word, Wall.LONGEST)
+  const b = bootstrap(me), struck = new Set(q('SELECT DISTINCT user_id u FROM strikes WHERE removed=0 AND created_at>?', now() - Safety.STRIKE_DAYS * 86400e3).map(r => r.u))
+  const ok = new Set(q('SELECT id, settings FROM users WHERE banned=0').filter(u => u.id !== me.id && !struck.has(u.id) && settingsOf(u).discoverable).map(u => u.id)), name = Object.fromEntries(b.people.map(p => [p.id, p.name]))
+  const by = Object.fromEntries(q('SELECT id, creator FROM communities').map(c => [c.id, c.creator]))
+  const words = Wall.gather([...b.people.flatMap(p => p.interests.map(text => ({ user: p.id, text }))), ...b.shelves.map(s => ({ user: s.owner, text: s.name })), ...profiles.allOn(name),
+    ...b.groups.filter(g => g.visibility === 'public').map(g => ({ user: by[g.id], text: g.topic }))].filter(r => ok.has(r.user)))
+  let tapped = null
+  const vec = c => c === Rec.canon(word) && tapped || mvec.get('i:' + c)?.vec || wallVecs.get(c)
+  if (mReady && embedder) {
+    const need = words.filter(w => !vec(w.c)).slice(0, 64), ask = word && !vec(Rec.canon(word)) && !need.some(w => w.c === Rec.canon(word)) ? word : ''
+    if (need.length || ask) { // the words still work if the model is slow; what it reads late is there for the next tap
+      const job = embedder.embed([...(ask ? [ask] : []), ...need.map(w => w.t)]).then(vs => { if (ask) tapped = vs.shift(); if (wallVecs.size > 4000) wallVecs.clear(); need.forEach((w, i) => wallVecs.set(w.c, vs[i])) }).catch(() => {})
+      let tm; await Promise.race([job, new Promise(r => { tm = setTimeout(r, 1500) })]); clearTimeout(tm)
+    }
+  }
+  const meaning = (a, c) => { const x = vec(a), y = vec(c); return x && y ? Mean.cal(Mean.dot(x, y), true, true) : 0 }
+  res.json(word ? { words: Wall.beside(word, words, { have, meaning }) } : Wall.next(words, { have, seed: me.id, meaning }))
 }))
 // "don't match me on this": switch one of your sides off (or back on). Stores only that side's direction, for you.
 app.post('/api/me/sides/mute', auth((req, res, me) => {

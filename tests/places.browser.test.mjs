@@ -11,7 +11,7 @@ for (let i = 0; i < 80; i++) { try { await fetch(BASE + '/api/health'); break } 
 const b = await chromium.launch(), errs = [], asked = []
 async function person(h, name) {
   const ctx = await b.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark' })
-  await ctx.request.post(BASE + '/api/signup', { data: { handle: h, name, password: 'password123', dob: '1995-05-05' } })
+  await ctx.request.post(BASE + '/api/signup', { data: { handle: h, name, password: 'password123', dob: '1995-05-05' } }); await ctx.request.post(BASE + '/api/me/onboarded', { data: {} })
   await ctx.route('https://www.youtube-nocookie.com/**', r => { asked.push({ url: r.request().url(), ref: r.request().headers().referer || '' }); r.fulfill({ contentType: 'text/html', body: '<body style="background:#234">stand-in<script>addEventListener("message",e=>{if(/listening/.test(e.data))window.p=e.source});window.end=()=>window.p.postMessage(JSON.stringify({event:"onStateChange",info:0}),"*")</script>' }) })
   const p = await ctx.newPage(); p.on('pageerror', e => errs.push(h + ': ' + e.message)); p.on('console', m => m.type() === 'error' && errs.push(h + ': ' + m.text())); p.on('dialog', d => d.accept()); await p.goto(BASE); await p.waitForFunction(() => window.K && K.ready); p.api = (m, u, d) => p.evaluate(([m, u, d]) => K.api(m, u, d), [m, u, d]); return p
 }

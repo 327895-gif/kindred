@@ -207,14 +207,15 @@
     else if (qs.get('community')) go('community-detail', { id: qs.get('community'), tab: 'posts' })
     else if (qs.get('room')) go('room-detail', { id: qs.get('room') })
     else render()
-    // CLUE: new accounts are NOT stopped by a setup form. Home shows a small, skippable card that opens it (public/hs4.js)
+    // CLUE: a new account meets a wall of words first (public/wall.js). One tap skips it, and someone who followed a link sees what they came for instead
     // CLUE: accounts from before age safety have no date of birth: ask once (public/hs2.js), then onboarding as usual
     if (state.profile && state.profile.ageBand === 'unknown' && window.hsAgeGate) window.hsAgeGate()
+    else if (!qs.toString()) window.hsFirst?.()
     if (qs.toString()) history.replaceState(null, '', location.pathname + '#' + route)
   }
   async function logout() {
     try { await call('POST', '/api/logout') } catch {}
-    document.getElementById('hsAgeGate')?.remove(); document.getElementById('hsOnboard')?.remove()
+    document.getElementById('hsAgeGate')?.remove(); document.getElementById('hsOnboard')?.remove(); window.hsWallClose?.()
     window.liveDisconnect && window.liveDisconnect(); K.ready = false; route = 'home'; params = {}; showAuth('login')
   }
 

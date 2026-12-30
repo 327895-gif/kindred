@@ -97,11 +97,6 @@ body #authBox .swap,body #authBox .swap button{font-size:14px}
 .hs-welcome li b{color:var(--text);font-weight:600}
 @media(max-width:860px){#authWrap{flex-direction:column;justify-content:flex-start;padding-top:36px}.hs-welcome{max-width:400px}.hs-welcome-mark{display:none}.hs-welcome h2{font-size:32px;margin-bottom:16px}.hs-welcome ul{display:none}.hs-auth-brand{display:none}}
 /* setup: your own words first */
-.hs-ob-love textarea{font-size:17px;line-height:1.5;min-height:96px}
-.hs-ob-love label,.hs-ob .form-field>label{font-weight:600;font-size:15px}
-.hs-ob-nudge{background:var(--brand-soft);border:1px solid #ff8a6b44;color:var(--text);border-radius:12px;padding:10px 14px;font-size:15px;margin:4px 0 12px}
-.hs-ob-suglabel{margin:14px 0 6px}
-.hs-ob-mine{margin-bottom:6px}
 .hs-ob-top .hs-textlink{white-space:nowrap}
 .button.subtle{color:var(--text2)}
 /* search + community names: these two still fell back to the browser's serif instead of the display font */

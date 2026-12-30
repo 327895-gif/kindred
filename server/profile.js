@@ -105,6 +105,7 @@ export function mount(app, d) {
   }))
   const onNow = name => q('SELECT * FROM playing WHERE ended=0 AND on_at>? ORDER BY on_at DESC, rowid DESC', now() - STAYS_ON).filter(r => name[r.user_id])
   // { person: what they put on last } for everyone this viewer can see
+  const allOn = name => onNow(name).map(r => ({ user: r.user_id, text: r.title }))
   const latest = name => { const out = {}; for (const r of onNow(name)) out[r.user_id] ||= r.title; return out }
   // rows for kinship: each thing I have on, and everyone with the same link or the same words on. Seen from me only: A = B and B = C does not make A = C
   function joined(name, meId) {
@@ -150,5 +151,5 @@ export function mount(app, d) {
     closeReports(type, id, 'removed', me.id); modlog(me.id, type + ' removed', 'person:' + r.owner, r.name); notify(r.owner, 'moderation', 'A moderator removed something of yours', r.name, '')
     book ? bookChanged(book) : changed(allUsers()); res.json({ ok: true })
   }))
-  return { latest, joined, boardsOf, added, apart, reported }
+  return { latest, allOn, joined, boardsOf, added, apart, reported }
 }

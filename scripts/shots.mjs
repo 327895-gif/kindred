@@ -19,18 +19,15 @@ async function person(handle, name, interests) {
   await page.goto(BASE); await page.waitForSelector('#authBox')
   await page.click('[data-k="auth-mode"][data-mode="signup"]'); await page.fill('#authBox [name=handle]', handle); await page.fill('#authBox [name=dob]', '1995-05-05'); await page.fill('#authBox [name=name]', name); await page.fill('#authBox [name=password]', 'password123')
   await page.click('#authBox button.primary'); await page.waitForSelector('#authWrap', { state: 'detached' }); await wait(300)
-  await page.evaluate(() => hsOnboard()); await page.waitForSelector('#hsOnboard')
-  if (handle === 'mira') { // walk through the setup for real, with screenshots
-    await shot(page, '19a-setup-interests')
-    await page.fill('#obBio', 'I shoot 35mm on long walks and cook too much on Sundays.')
-    for (const t of ['Film photography', 'Jazz', 'Music']) { await page.fill('#obAdd', t); await page.press('#obAdd', 'Enter') }
-    await shot(page, '19b-setup-interests-picked')
-    await page.click('[data-hs2="ob-next"]'); await page.selectOption('#obCountry', 'GB'); await page.fill('#obCity', 'Leeds'); await shot(page, '19c-setup-location')
-    await page.click('[data-hs2="ob-next"]'); await page.click('[data-hs2="ob-cam"]'); await page.waitForFunction(() => document.querySelector('#obVideo')?.videoWidth > 0); await shot(page, '19d-setup-camera')
-    await page.click('[data-hs2="ob-snap"]'); await shot(page, '19e-setup-photo')
-    await page.click('[data-hs2="ob-next"]'); await page.waitForSelector('#hsOnboard', { state: 'detached' })
+  await page.waitForSelector('#hsWall')
+  if (handle === 'mira') { // the first visit for real, with screenshots
+    await shot(page, '19a-first-visit'); for (const t of ['Film photography', 'Jazz', 'Music']) { await page.fill('#wlOwn', t); await page.press('#wlOwn', 'Enter') }
+    await shot(page, '19b-first-visit-picked'); await page.click('[data-wall=done]'); await page.waitForSelector('#hsWall', { state: 'detached' })
+    await page.evaluate(async () => { await K.api('PATCH', '/api/me/location', { country: 'GB', city: 'Leeds', share: 'city' }); await K.api('PATCH', '/api/me', { name: state.profile.name, bio: 'I shoot 35mm on long walks and cook too much on Sundays.', interests: state.profile.interests }); await K.refresh() })
+    await page.evaluate(() => hsPhoto()); await page.click('[data-hs2="ob-cam"]'); await page.waitForFunction(() => document.querySelector('#obVideo')?.videoWidth > 0); await shot(page, '19d-photo-camera')
+    await page.click('[data-hs2="ob-snap"]'); await shot(page, '19e-photo-taken'); await page.click('[data-hs2="ob-save"]'); await page.waitForSelector('#hsOnboard', { state: 'detached' })
   } else {
-    page.once('dialog', d => d.accept()); await page.click('[data-hs2="ob-skip"]'); await page.waitForSelector('#hsOnboard', { state: 'detached' })
+    await page.click('[data-wall=skip]'); await page.waitForSelector('#hsWall', { state: 'detached' })
     await page.evaluate(([n, i]) => K.api('PATCH', '/api/me', { name: n, bio: '', interests: i.split(',').map(x => x.trim()) }), [name, interests])
   }
   return page

@@ -27,8 +27,8 @@ async function person(handle, name) {
   await page.goto(BASE); await page.waitForSelector('#authBox')
   await page.click('[data-k="auth-mode"][data-mode="signup"]'); await page.fill('#authBox [name=handle]', handle); await page.fill('#authBox [name=dob]', '1995-05-05'); await page.fill('#authBox [name=name]', name); await page.fill('#authBox [name=password]', 'password123')
   await page.click('#authBox button.primary'); await page.waitForSelector('#authWrap', { state: 'detached' })
-  await page.evaluate(() => hsOnboard()); await page.waitForSelector('#hsOnboard'); await page.fill('#obAdd', 'Field recording'); await page.press('#obAdd', 'Enter'); await page.click('[data-hs2="ob-next"]')
-  await page.selectOption('#obCountry', 'GB'); await page.fill('#obCity', 'Leeds'); await page.click('[data-hs2="ob-next"]'); await page.click('[data-hs2="ob-next"]'); await page.waitForSelector('#hsOnboard', { state: 'detached' })
+  await page.waitForSelector('#hsWall'); await page.fill('#wlOwn', 'Field recording'); await page.press('#wlOwn', 'Enter'); await page.click('[data-wall=done]'); await page.waitForSelector('#hsWall', { state: 'detached' })
+  await page.evaluate(async () => { await K.api('PATCH', '/api/me/location', { country: 'GB', city: 'Leeds', share: 'city' }); await K.refresh() })
   return { page, errs }
 }
 const flowing = (page, sel) => page.evaluate(s => { const v = document.querySelector(s); return !!v && v.videoWidth > 0 && !v.paused }, sel)

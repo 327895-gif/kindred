@@ -17,9 +17,9 @@ async function person(h, name, view, scheme) {
   const ctx = await browser.newContext({ permissions: ['camera', 'microphone'], viewport: view, colorScheme: scheme }), page = await ctx.newPage(), errs = []
   page.on('pageerror', e => errs.push(e.message)); page.setDefaultTimeout(15000)
   await page.addInitScript(() => { const g = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices); window.__cam = 0; navigator.mediaDevices.getUserMedia = c => { window.__cam++; return g(c) } })
-  await page.goto(BASE); await page.evaluate(async ([h, name]) => { const j = (m, u, b) => fetch(u, { method: m, headers: { 'content-type': 'application/json' }, body: JSON.stringify(b) }); await j('POST', '/api/signup', { handle: h, name, password: 'password123', dob: '1992-02-02', interests: [] }); await j('PATCH', '/api/me', { name, bio: 'Hello from ' + name + '.', interests: [] }) }, [h, name])
+  await page.goto(BASE); await page.evaluate(async ([h, name]) => { const j = (m, u, b) => fetch(u, { method: m, headers: { 'content-type': 'application/json' }, body: JSON.stringify(b) }); await j('POST', '/api/signup', { handle: h, name, password: 'password123', dob: '1992-02-02', interests: [] }); await j('PATCH', '/api/me', { name, bio: 'Hello from ' + name + '.', interests: [] }); await j('POST', '/api/me/onboarded', {}) }, [h, name])
   await page.reload(); await page.waitForFunction(() => window.HSLive && HSLive.state().connected)
-  await page.evaluate(() => document.querySelector('#hsOnboard') && document.querySelector('[data-hs2="ob-skip"]')?.click()); await page.evaluate(() => go('home'))
+  await page.evaluate(() => go('home'))
   return { page, errs }
 }
 const txt = (P, s) => P.page.textContent(s)
@@ -28,7 +28,7 @@ const flowing = P => P.page.waitForFunction(() => { const v = document.querySele
 try {
   const [A, B] = await Promise.all([person('amy', 'Amy', { width: 1280, height: 860 }, 'dark'), person('ben', 'Ben', { width: 390, height: 844 }, 'light')])
   await A.page.waitForFunction(async () => (await (await fetch('/api/bootstrap')).json()).meaning.ready, null, { timeout: 40000, polling: 500 })
-  for (const P of [A, B]) { if (await P.page.$('#hsOnboard')) await P.page.evaluate(() => document.querySelector('#hsOnboard').remove()); await live(P.page, 'random'); await P.page.waitForSelector('#hsSay') }
+  for (const P of [A, B]) { await live(P.page, 'random'); await P.page.waitForSelector('#hsSay') }
   ok(await A.page.evaluate(() => __cam === 0 && !document.querySelector('#hsPreview')), 'opening Talk to someone does not ask for the camera')
   await A.page.fill('#hsSay', 'recording train stations at night'); await B.page.fill('#hsSay', 'field recordings and strange ambient sounds')
   await B.page.click('input[name=hsRandStart][value=video]'); await B.page.waitForSelector('#hsPreview')

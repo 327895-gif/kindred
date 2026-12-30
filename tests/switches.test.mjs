@@ -95,8 +95,7 @@ try {
     const said = t.textContent.match(WORDS); ok(!el && !said, `nothing live or nearby on ${r}${before ? ' (people)' : ''}${el ? ': ' + el.outerHTML.slice(0, 120) : ''}${said ? ': "' + said[0] + '"' : ''}`)
   }
   for (const r of ['create-room', 'room-detail', 'call']) { w.go(r, { id: 'r1' }); await wait(30); ok(!d.querySelector('#newRoomForm') && w.eval('route') === 'home', 'an old link to ' + r + ' goes Home') }
-  w.hsOnboard(); d.querySelector('[data-hs2="ob-int"]') ; d.querySelector('#obBio').value = 'I fix old bikes.'; d.querySelector('[data-hs2="ob-next"]').click(); await wait(60)
-  ok(!d.querySelector('#obCountry') && /face/i.test(d.querySelector('#hsOnboard h1').textContent), 'setup skips the location step')
+  w.hsPhoto(); ok(!d.querySelector('#hsOnboard select') && /photo/i.test(d.querySelector('#hsOnboard h1').textContent), 'adding a photo asks for nothing else')
   ok(!errors.length, 'no page errors' + (errors.length ? ': ' + errors[0] : '')); w.close()
 
   // ---------- run 3: on again ----------

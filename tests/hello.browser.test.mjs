@@ -9,7 +9,7 @@ const srv = spawn('node', ['server/index.js'], { env: { ...process.env, PORT, KI
 for (let i = 0; i < 80; i++) { try { await fetch(BASE + '/api/health'); break } catch { await wait(100) } }
 const b = await chromium.launch({ args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] }), errs = []
 async function person(h, name, bio) {
-  const ctx = await b.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark', permissions: ['camera'] }); await ctx.request.post(BASE + '/api/signup', { data: { handle: h, name, password: 'password123', dob: '1995-05-05' } })
+  const ctx = await b.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark', permissions: ['camera'] }); await ctx.request.post(BASE + '/api/signup', { data: { handle: h, name, password: 'password123', dob: '1995-05-05' } }); await ctx.request.post(BASE + '/api/me/onboarded', { data: {} })
   const p = await ctx.newPage(); p.on('pageerror', e => errs.push(h + ': ' + e.message)); p.on('console', m => m.type() === 'error' && errs.push(h + ': ' + m.text())); await p.goto(BASE); await p.waitForFunction(() => window.K && K.ready); p.api = (m, u, d) => p.evaluate(([m, u, d]) => K.api(m, u, d), [m, u, d]); await p.api('PATCH', '/api/me', { name, bio, interests: [] }); return p
 }
 const shot = async (p, n) => { if (OUT) { await wait(500); await p.screenshot({ path: path.join(OUT, n + '.png') }) } }, home = p => p.evaluate(async () => { await K.refresh(false); go('home') })

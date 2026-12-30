@@ -401,7 +401,7 @@
           <div class="form-help">Typed by you. hellosame never uses GPS or your IP address for this.</div></div>`}
         <div class="form-field"><label for="editName">Display name</label><input id="editName" value="${esc(p.name)}" required maxlength="40"></div>
         <div class="form-field"><label for="editBio">About</label><textarea id="editBio" maxlength="600">${esc(p.bio)}</textarea></div>
-        <div class="form-field"><label for="editInterests">Interests, separated by commas</label><input id="editInterests" class="setting-field" value="${esc((p.interests || []).join(', '))}"></div>
+        <div class="form-field"><label for="editInterests">Interests, separated by commas</label><input id="editInterests" class="setting-field" value="${esc((p.interests || []).join(', '))}"><button type="button" class="button small" data-wall="edit">Tap words instead</button></div>
         <button class="button primary hs-btn-xl">Save profile</button> <button type="button" class="button" data-go="profile">Cancel</button>
       </form><aside class="hs-preview-sticky"><p class="hs-fine" style="margin:0 0 10px">Preview</p><div class="hs-preview-card" id="hsProfilePreview"></div></aside></div></div>${footer()}`
   }

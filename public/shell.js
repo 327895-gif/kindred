@@ -78,7 +78,7 @@
     if (tab === 'near' && !mine.city) return page(empty('Where are you?', 'Add your town and you’ll see people who show the same one. You choose whether yours is shown.', '<button class="button primary" data-hs="place-setup">Add my town</button>'))
     let first = ''
     if (on) first = starter()
-    else if (!mine.avatarUrl) first = `<section class="r3-start r3-photo"><h2>${rest.length ? 'Add a photo of you' : 'Nobody is here yet'}</h2><p>With a photo and a line about you, you show up here for other people.</p><button class="button primary" data-go="edit-profile">Add my photo</button></section>`
+    else if (!mine.avatarUrl) first = `<section class="r3-start r3-photo"><h2>${rest.length ? 'Add a photo of you' : 'Nobody is here yet'}</h2><p>With a photo and a line about you, you show up here for other people.</p><button class="button primary" data-r3="photo">Add my photo</button></section>`
     const quiet = on && !live.length ? `<p class="r3-note">${tab === 'near' ? 'Nobody near you is live right now.' : tab === 'following' ? 'Nobody you follow is live right now.' : 'Nobody else is live right now.'}</p>` : ''
     const own = tab === 'for-you' ? myTile() : '', more = rest.slice(0, Math.max(0, shown - live.length))
     // nobody live: the people who aren't live stand beside the random chat instead of an empty half (matches the column counts in shell.css). Your own tile takes the first place.
@@ -164,7 +164,8 @@
   document.addEventListener('click', e => {
     const b = e.target.closest('[data-r3]'); if (!b) { if (!e.target.closest('#r3Pop') || e.target.closest('[data-share]')) setTimeout(() => pop(), 0); return }
     e.preventDefault(); e.stopPropagation(); const d = b.dataset, a = d.r3
-    if (a === 'home') { homeTab = d.v; shown = 24; render() }
+    if (a === 'photo') window.hsPhoto()
+    else if (a === 'home') { homeTab = d.v; shown = 24; render() }
     else if (a === 'meet') { meet = d.v; if (d.v === 'near' && !me().city) toast('Add your town in Edit profile first, and choose to show it.'); render() }
     else if (a === 'explore') { exTab = d.v; limit = 30; scrollTo(0, 0); render() }
     else if (a === 'near') { nearTab = d.v; render() }

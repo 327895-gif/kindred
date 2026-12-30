@@ -19,14 +19,13 @@ async function person(handle, name, photo, dob = '1995-05-05') {
   await page.goto(BASE); await page.waitForSelector('#authBox')
   await page.click('[data-k="auth-mode"][data-mode="signup"]'); await page.fill('#authBox [name=handle]', handle); await page.fill('#authBox [name=dob]', dob); await page.fill('#authBox [name=name]', name); await page.fill('#authBox [name=password]', 'password123')
   await page.click('#authBox button.primary'); await page.waitForSelector('#authWrap', { state: 'detached' })
-  // new accounts go through the 3-step setup
-  await page.evaluate(() => hsOnboard()); await page.waitForSelector('#hsOnboard'); await page.fill('#obBio', 'I play records too loud and talk about them too much.'); await page.fill('#obAdd', 'Music'); await page.press('#obAdd', 'Enter'); await page.click('[data-hs2="ob-next"]')
-  if (dob === '1995-05-05') { await page.selectOption('#obCountry', 'GB'); await page.fill('#obCity', 'Leeds'); await page.click('[data-hs2="ob-next"]') }
+  // new accounts tap or type a word first
+  await page.waitForSelector('#hsWall'); await page.fill('#wlOwn', 'Music'); await page.press('#wlOwn', 'Enter'); await page.click('[data-wall=done]'); await page.waitForSelector('#hsWall', { state: 'detached' })
+  await page.evaluate(async adult => { await K.api('PATCH', '/api/me', { name: state.profile.name, bio: 'I play records too loud and talk about them too much.', interests: state.profile.interests }); if (adult) await K.api('PATCH', '/api/me/location', { country: 'GB', city: 'Leeds', share: 'city' }); await K.refresh() }, dob === '1995-05-05')
   if (photo) {
-    await page.click('[data-hs2="ob-cam"]'); await page.waitForFunction(() => document.querySelector('#obVideo')?.videoWidth > 0)
-    await page.click('[data-hs2="ob-snap"]'); await page.waitForSelector('.hs-ob-circle img[src^="data:image/jpeg"]')
+    await page.evaluate(() => hsPhoto()); await page.click('[data-hs2="ob-cam"]'); await page.waitForFunction(() => document.querySelector('#obVideo')?.videoWidth > 0)
+    await page.click('[data-hs2="ob-snap"]'); await page.waitForSelector('.hs-ob-circle img[src^="data:image/jpeg"]'); await page.click('[data-hs2="ob-save"]'); await page.waitForSelector('#hsOnboard', { state: 'detached' })
   }
-  await page.click('[data-hs2="ob-next"]'); await page.waitForSelector('#hsOnboard', { state: 'detached' })
   return { page, errs }
 }
 const flowing = (page, sel) => page.evaluate(s => { const v = document.querySelector(s); return !!v && v.videoWidth > 0 && !v.paused }, sel)

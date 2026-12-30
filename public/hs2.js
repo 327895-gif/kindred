@@ -1,6 +1,6 @@
 // hellosame v15 page layer, loaded after hs.js. Four features:
 //   1. After-meet card (after a 1:1 call or a room) + "People you've met" (profile tab, data from /api/bootstrap `met`)
-//   2. Onboarding after sign-up: interests -> location -> photo + bio (skippable; profile.onboarded)
+//   2. A photo of you, from the camera or a file
 //   3. Events: structured place (country + town), nearby chips, Going / Interested
 //   4. Safety: Block on profiles/after calls, admin moderation page (route 'admin', KINDRED_ADMINS only)
 // CLUE: helpers come from hs.js via window.HSU. Globals from the prototype (state, people, events, route, params, go, render,
@@ -71,85 +71,29 @@
     }).join('')}</div>`
   }
 
-  // ======================= 2. ONBOARDING =======================
-  // CLUE: NOT offered as choices (that would sort people into categories). Only used to spot a broad word and ask "which one?".
-  const BROAD = ['Music', 'Movies', 'Gaming', 'Football', 'Basketball', 'Fitness', 'Running', 'Cooking', 'Travel', 'Art', 'Photography', 'Books', 'Tech', 'Fashion', 'Anime',
-    'Pets', 'Hiking', 'Languages', 'Comedy', 'Science', 'Dance', 'Cars', 'Podcasts', 'Writing', 'Coffee', 'Board games', 'Gardening', 'Design', 'History', 'Skating', 'Art', 'Games', 'Video games', 'Film', 'Films', 'Reading', 'Sports', 'Food', 'Nature', 'Animals', 'Tv', 'Netflix', 'Memes', 'Movies']
-  const broadSet = new Set(BROAD.map(x => x.toLowerCase()))
+  // ======================= 2. A PHOTO OF YOU =======================
+  // Opened by "Add my photo" on Home. (The first visit itself is the wall of words: public/wall.js. Your town is asked for by Near me.)
   let ob = null, obCam = null
   const stopObCam = () => { obCam?.getTracks().forEach(t => t.stop()); obCam = null }
-  window.hsOnboard = function () {
-    if (ob) return
-    ob = { step: 0, interests: new Set(me().interests || []), extra: [], country: me().country || '', city: me().city || '', share: me().country ? (me().locShare || 'city') : 'city', avatar: null, cam: false, bio: me().bio || '' }
-    drawOb()
-  }
-  function suggestions() {
-    const n = new Map()
-    for (const p of people) for (const i of p.interests || []) { const k = i.trim(); if (k) n.set(k, (n.get(k) || 0) + 1) }
-    // only what real people here have written, most specific first among equals; never a preset list
-    const picked = new Set([...ob.interests].map(x => x.toLowerCase()))
-    return [...n].filter(([k]) => !picked.has(k.toLowerCase())).sort((a, b) => b[1] - a[1] || broadSet.has(a[0].toLowerCase()) - broadSet.has(b[0].toLowerCase())).map(x => x[0]).slice(0, 24)
-  }
+  window.hsPhoto = function () { if (ob) return; ob = { avatar: null, cam: false }; drawOb() }
   function drawOb() {
     let el = $('#hsOnboard')
     if (!ob) { el?.remove(); document.body.classList.remove('hs-noscroll'); return }
     if (!el) { el = document.createElement('div'); el.id = 'hsOnboard'; el.className = 'hs-ob-wrap'; document.body.appendChild(el); document.body.classList.add('hs-noscroll') }
-    if (ob.step === 1 && (!K.liveOn || me().ageBand !== 'adult')) ob.step = ob.back ? 0 : 2 // location is for adults only
-    ob.back = false
-    const steps = ['Been into anything lately?', 'Where are you?', 'Put a face to the name']
-    const dots = steps.map((_, i) => `<i class="${i === ob.step ? 'on' : i < ob.step ? 'done' : ''}"></i>`).join('')
-    let body = ''
-    if (ob.step === 0) {
-      const mine = [...ob.interests], sug = suggestions(), broad = mine.filter(x => broadSet.has(x.toLowerCase()))
-      body = `<p class="hs-ob-sub">A song on repeat, a game you went back to, a place you keep walking past. One small thing is plenty.</p>
-        <div class="form-field"><label for="obAdd">One thing you like</label>
-        <form class="hs-ob-add" data-hs2form="ob-add"><input id="obAdd" class="setting-field" maxlength="30" placeholder="A band, a game, a craft, a place, a show… then Enter"><button class="button">Add</button></form></div>
-        ${mine.length ? `<div class="hs-ob-chips hs-ob-mine">${mine.map(t => `<button class="chip active" data-hs2="ob-int" data-t="${esc(t)}" aria-label="Remove ${esc(t)}">${esc(t)} ×</button>`).join('')}</div>` : ''}
-        ${broad.length ? `<p class="hs-ob-nudge">“${esc(broad[0])}” is a big one. Which ${esc(broad[0].toLowerCase())}? A name, a style, a favourite: the specific thing finds the people who really share it.</p>` : ''}
-        ${sug.length ? `<p class="hs-fine hs-ob-suglabel">What people on hellosame are into right now</p><div class="hs-ob-chips">${sug.map(t => `<button class="chip" data-hs2="ob-int" data-t="${esc(t)}">+ ${esc(t)}</button>`).join('')}</div>` : ''}
-        <div class="form-field hs-ob-love"><label for="obBio">Want to say more? (optional)</label><textarea id="obBio" maxlength="300" rows="3" placeholder="e.g. I record the hum of empty train stations at night.">${esc(ob.bio)}</textarea><small class="hs-fine">This becomes your bio. You can change it whenever you like.</small></div>
-        <p class="hs-fine">${ob.interests.size > 12 ? 'Only the first 12 are kept.' : 'Write something or add at least one thing to continue.'}</p>`
-    } else if (ob.step === 1) {
-      body = `<p class="hs-ob-sub">So you can find people in your town or country with the nearby filters. You type it; hellosame never uses GPS or your IP address.</p>
-        <div class="hs-locrow"><select id="obCountry" class="setting-field"><option value="">Choose a country</option>${COUNTRIES.map(([c, n]) => `<option value="${c}" ${ob.country === c ? 'selected' : ''}>${flag(c)} ${esc(n)}</option>`).join('')}</select>
-        <input id="obCity" class="setting-field" maxlength="60" list="obCityList" placeholder="Town or city" value="${esc(ob.city)}"><datalist id="obCityList">${cityOptions(ob.country)}</datalist></div>
-        <div class="hs-ob-share">${[['city', 'Town and country', 'Show up in both nearby filters'], ['country', 'Country only', 'Your town stays private'], ['none', "Don't share", 'Nobody sees it; you can still filter by it']].map(([v, t, d]) => `<label class="hs-radio"><input type="radio" name="obShare" value="${v}" ${ob.share === v ? 'checked' : ''}><b>${t}</b><small>${d}</small></label>`).join('')}</div>`
-    } else {
-      const pic = ob.avatar || (me().avatarUrl ? img('avatar:' + me().id) : '')
-      body = `<p class="hs-ob-sub">People are far more likely to say hi to a real face. Take one now or upload one.</p>
-        <div class="hs-ob-photo">
-          <div class="hs-ob-circle">${ob.cam ? '<video id="obVideo" class="self" autoplay playsinline muted></video>' : pic ? `<img src="${pic}" alt="Your picture">` : `<img src="${K.iniImg(me().name || '?')}" alt="">`}</div>
-          <div class="hs-ob-photo-btns">${ob.cam ? '<button class="button primary" data-hs2="ob-snap">Take photo</button><button class="button" data-hs2="ob-cam-off">Cancel</button>'
-            : `<button class="button ${pic ? '' : 'primary'}" data-hs2="ob-cam">${pic ? 'Retake with camera' : 'Use my camera'}</button><label class="button hs-upload-btn">Upload a picture<input type="file" accept="image/png,image/jpeg,image/gif,image/webp" data-hs2file="ob-avatar" hidden></label>`}</div>
-        </div>
-`
-    }
-    const last = ob.step === 2
-    el.innerHTML = `<div class="hs-ob" role="dialog" aria-label="Set up your profile">
-      <div class="hs-ob-top"><span class="hs-ob-brand brand">${window.HS_MARK || ''}<span>hello<em>same</em></span></span><div class="hs-ob-dots">${dots}</div><button class="hs-textlink" data-hs2="ob-skip">Skip for now</button></div>
-      <h1>${steps[ob.step]}</h1>${body}
-      <div class="hs-ob-foot">${ob.step ? '<button class="button" data-hs2="ob-back">Back</button>' : '<span></span>'}
-        <button class="button primary hs-btn-xl" data-hs2="ob-next">${last ? 'Finish' : 'Continue'}</button></div>
-      <div class="err" id="obErr"></div></div>`
+    const pic = ob.avatar || (me().avatarUrl ? img('avatar:' + me().id) : '')
+    el.innerHTML = `<div class="hs-ob" role="dialog" aria-modal="true" aria-labelledby="obTitle">
+      <div class="hs-ob-top"><h1 id="obTitle">A photo of you</h1><button class="hs-textlink" data-hs2="ob-close">Not now</button></div>
+      <div class="hs-ob-photo">
+        <div class="hs-ob-circle">${ob.cam ? '<video id="obVideo" class="self" autoplay playsinline muted></video>' : `<img src="${pic || K.iniImg(me().name || '?')}" alt="">`}</div>
+        <div class="hs-ob-photo-btns">${ob.cam ? '<button class="button primary" data-hs2="ob-snap">Take photo</button><button class="button" data-hs2="ob-cam-off">Cancel</button>'
+          : `<button class="button ${ob.avatar ? '' : 'primary'}" data-hs2="ob-cam">${ob.avatar ? 'Take it again' : 'Use my camera'}</button><label class="button hs-upload-btn">Upload a picture<input type="file" accept="image/png,image/jpeg,image/gif,image/webp" data-hs2file="ob-avatar" hidden></label>`}</div>
+      </div>
+      <div class="hs-ob-foot"><div class="err" id="obErr" role="alert"></div><button class="button primary" data-hs2="ob-save" ${ob.avatar ? '' : 'disabled'}>Save</button></div></div>`
     if (ob.cam && obCam) { const v = $('#obVideo'); if (v) { v.srcObject = obCam; try { v.play()?.catch?.(() => {}) } catch {} } }
   }
-  function keepObInputs() {
-    if (!ob) return
-    if ($('#obCountry')) { ob.country = $('#obCountry').value; ob.city = $('#obCity').value.trim(); ob.share = document.querySelector('input[name=obShare]:checked')?.value || 'none' }
-    if ($('#obBio')) ob.bio = $('#obBio').value
-  }
-  async function finishOb(skip) {
-    keepObInputs(); const err = $('#obErr')
-    try {
-      if (!skip) {
-        if (ob.share !== 'none' && ob.country && ob.share === 'city' && !ob.city) ob.share = 'country'
-        await api('PATCH', '/api/me', { name: me().name, bio: ob.bio.trim(), interests: [...ob.interests].slice(0, 12) })
-        if (ob.country && me().ageBand === 'adult') await api('PATCH', '/api/me/location', { country: ob.country, city: ob.city, share: ob.share })
-        if (ob.avatar) await api('PATCH', '/api/me/appearance', { avatar: ob.avatar })
-      }
-      await api('POST', '/api/me/onboarded')
-    } catch (e) { if (err) err.textContent = e.message || 'Could not save. Try again.'; return }
-    stopObCam(); ob = null; drawOb(); await K.refresh(); if (!skip) toast('You\u2019re all set. Welcome to hellosame!')
+  async function saveOb() {
+    try { await api('PATCH', '/api/me/appearance', { avatar: ob.avatar }) } catch (e) { $('#obErr').textContent = e.message || 'Could not save. Try again.'; return }
+    stopObCam(); ob = null; drawOb(); await K.refresh(); toast('Photo saved.')
   }
 
   // ======================= 3. EVENTS =======================
@@ -381,19 +325,15 @@
         toast(on ? 'Following' : 'Unfollowed')
       }
       else if (a === 'met-hide') { await api('DELETE', '/api/met/' + encodeURIComponent(b.dataset.id)); state.met = (state.met || []).filter(m => m.id !== b.dataset.id); render() }
-      else if (a === 'ob-int') { keepObInputs(); const t = b.dataset.t, hit = [...ob.interests].find(x => x.toLowerCase() === t.toLowerCase()); hit ? ob.interests.delete(hit) : ob.interests.add(t); drawOb() }
-      else if (a === 'ob-next') { keepObInputs(); if (ob.step === 0 && !ob.interests.size && ob.bio.trim().length < 12) { $('#obErr').textContent = 'Write a line about what you love, or add one specific thing.'; $('#obBio')?.focus(); return } if (ob.step === 1 && ob.share !== 'none' && !ob.country) { $('#obErr').textContent = 'Choose a country, or pick "Don\u2019t share".'; return } if (ob.step < 2) { ob.step++; drawOb() } else await finishOb(false) }
-      else if (a === 'ob-back') { keepObInputs(); stopObCam(); ob.cam = false; ob.step--; ob.back = true; drawOb() }
-      else if (a === 'ob-skip') { if (ob.step < 2 && !confirm('Skip setting up your profile? You can do it later in Edit profile.')) return; keepObInputs(); await finishOb(ob.step === 2 ? false : true) }
+      else if (a === 'ob-close') { stopObCam(); ob = null; drawOb() }
+      else if (a === 'ob-save') await saveOb()
       else if (a === 'ob-cam') {
-        keepObInputs()
         try { obCam = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false }) } catch { toast('Could not open your camera. Check the browser permission, or upload a picture.'); return }
         ob.cam = true; drawOb()
       }
-      else if (a === 'ob-cam-off') { keepObInputs(); stopObCam(); ob.cam = false; drawOb() }
+      else if (a === 'ob-cam-off') { stopObCam(); ob.cam = false; drawOb() }
       else if (a === 'ob-snap') {
         const v = $('#obVideo'); if (!v || !v.videoWidth) return toast('The camera is not ready yet.')
-        keepObInputs()
         const s = Math.min(v.videoWidth, v.videoHeight), c = document.createElement('canvas'); c.width = c.height = 512
         c.getContext('2d').drawImage(v, (v.videoWidth - s) / 2, (v.videoHeight - s) / 2, s, s, 0, 0, 512, 512) // saved unmirrored: how others see you
         ob.avatar = c.toDataURL('image/jpeg', 0.88); stopObCam(); ob.cam = false; drawOb()
@@ -415,22 +355,13 @@
       else if (a === 'adm') await admDo(b)
     } catch (err) { toast(err.message || 'Something went wrong.') }
   })
-  document.addEventListener('submit', e => {
-    if (e.target.dataset.hs2form !== 'ob-add') return
-    e.preventDefault(); keepObInputs(); const v = $('#obAdd').value.trim().slice(0, 30); if (!v) return
-    if (![...ob.interests].some(x => x.toLowerCase() === v.toLowerCase())) ob.interests.add(v)
-    if (!ob.extra.some(x => x.toLowerCase() === v.toLowerCase())) ob.extra.unshift(v)
-    drawOb(); $('#obAdd')?.focus()
-  }, true)
   document.addEventListener('change', async e => {
     const t = e.target
-    if (t.id === 'obCountry') { const dl = $('#obCityList'); if (dl) dl.innerHTML = cityOptions(t.value) }
     if (t.id === 'newEventCountry') { const dl = $('#evCityList'); if (dl) dl.innerHTML = cityOptions(t.value) }
     if (t.name === 'eventPlace') { const on = t.value === 'Online'; $('#evOnline').hidden = !on; $('#evInPerson').hidden = on }
     if (t.dataset?.hs2file === 'ob-avatar') {
       const f = t.files?.[0]; if (!f) return
       if (!/^image\/(png|jpeg|gif|webp)$/.test(f.type)) return toast('Use a PNG, JPEG, GIF or WebP image.')
-      keepObInputs()
       try { ob.avatar = await U.downscale(f, 512, 512, true) } catch { return toast('Could not read that image.') }
       drawOb()
     }
@@ -457,7 +388,7 @@
     const err = $('#hsAgeErr'); err.textContent = ''
     try { await api('POST', '/api/me/dob', { dob: $('#hsAgeDob').value }) } catch (x) { err.textContent = x.message || 'Could not save that.'; return }
     await K.refresh() // load everyone in your age group BEFORE the screen closes, so nothing flashes empty
-    $('#hsAgeGate')?.remove(); document.body.classList.remove('hs-noscroll')
+    $('#hsAgeGate')?.remove(); document.body.classList.remove('hs-noscroll'); window.hsFirst?.()
   }, true)
 
   // keep the after-meet card and admin link in step with data refreshes
