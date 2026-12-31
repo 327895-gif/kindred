@@ -34,7 +34,7 @@
   const DEFAULTS = ['#ff8a6b', '#efe2b0'] // given to everyone at sign-up, so not a choice anybody made
   function frame() {
     root.dataset.page = route
-    const p = route === 'person-detail' ? personById(params.id) : route === 'profile' ? me() : null, c = p && /^#[0-9a-f]{6}$/i.test(p.accent || '') && !DEFAULTS.includes(p.accent.toLowerCase()) ? p.accent : ''
+    const p = route === 'person-detail' ? personById(params.id) : route === 'profile' ? me() : null, c = p && !(window.hsOwn?.has(p.id) && !params.tab) && /^#[0-9a-f]{6}$/i.test(p.accent || '') && !DEFAULTS.includes(p.accent.toLowerCase()) ? p.accent : ''
     root.toggleAttribute('data-tint', !!c); c ? root.style.setProperty('--tint', c) : root.style.removeProperty('--tint')
   }
 
@@ -192,15 +192,18 @@
   const cover = (s, max = 3) => { const items = s.items.map(i => ({ i, t: thing(i.id) })).filter(x => x.t), pics = items.map(x => x.t.mediaUrl || (x.t.postId && postOf(x.t.postId)?.kind !== 'video' && postOf(x.t.postId)?.mediaData)).filter(Boolean).slice(0, max)
     if (pics.length) return `<span class="r3-cover" data-n="${pics.length}">${pics.map(u => `<img src="${esc(u)}" alt="" loading="lazy">`).join('')}</span>`
     const w = items[0]; return `<span class="r3-cover words"><i class="hs-desc">${esc(cut(w ? w.t.words || w.i.title || w.i.note : 'Nothing on it yet', 110))}</i></span>` }
+  window.hsBoardCover = cover
   const boardCard = s => `<article class="r3-board"><b>${esc(s.name)}</b><button data-shelf="${esc(s.id)}" aria-label="Open ${esc(s.name)}">${cover(s)}</button>${s.items.find(i => i.note) ? `<i class="hs-desc">${esc(cut(s.items.find(i => i.note).note, 80))}</i>` : ''}</article>`
   function profile(p, mine) {
-    const uid = p.id, tab = params.tab || 'boards', bs = (state.shelves || []).filter(s => s.owner === uid && (mine || s.items.length)), posts = basePosts.filter(x => mine ? x.own : x.author === uid), live = mine ? null : (L().people || []).find(x => x.userId === uid)
+    const uid = p.id, own = window.hsOwn?.has(uid), front = own && !params.tab, tab = params.tab || (own ? '' : 'boards'), bs = (state.shelves || []).filter(s => s.owner === uid && (mine || s.items.length)), posts = basePosts.filter(x => mine ? x.own : x.author === uid), live = mine ? null : (L().people || []).find(x => x.userId === uid)
     const theirs = mine ? (state.followedBoards || []).map(id => (state.shelves || []).find(s => s.id === id)).filter(Boolean) : []
     const comms = groups.filter(g => mine ? state.joined.includes(g.id) : (p.communityIds || []).includes(g.id)), met = mine && (K.liveOn || (state.met || []).length)
-    const tabs = [['boards', 'Boards'], ['posts', 'Posts'], ['communities', 'Communities'], ['guestbook', 'Guestbook'], ['playing', 'Playing now'], mine ? ['saved', 'Saved'] : null, met ? ['met', 'People you’ve met'] : null].filter(Boolean)
+    const tabs = [own ? ['', 'Page'] : null, ['boards', 'Boards'], ['posts', 'Posts'], ['communities', 'Communities'], ['guestbook', 'Guestbook'], ['playing', 'Playing now'], mine ? ['saved', 'Saved'] : null, met ? ['met', 'People you’ve met'] : null].filter(Boolean)
     const has = p.bannerUrl || ['color', 'gradient'].includes(p.bannerStyle?.type)
-    const f = state.following.includes(uid), acts = mine ? '<button class="button primary" data-go="edit-profile">Edit profile</button><button class="button" data-go="settings">Settings</button>'
+    const f = state.following.includes(uid), acts = mine ? `<button class="button ${front ? '' : 'primary'}" data-go="edit-profile">Edit profile</button><button class="button ${front ? 'primary' : ''}" data-oe="open">Arrange my page</button>`
       : `${live ? `<button class="button primary" ${L().pendingOut === live.id ? 'disabled' : `data-live="meet" data-id="${esc(live.id)}"`}>${L().pendingOut === live.id ? 'Asked' : 'Call'}</button>` : ''}<button class="button ${live ? '' : 'primary'}" data-action="message-person" data-id="${esc(uid)}">Message</button><button class="button" data-action="follow-person" data-id="${esc(uid)}">${f ? 'Following' : 'Follow'}</button>`
+    // their own page (public/ownpage.js) takes everything but the menu; the strip keeps whose it is, the tabs, and every way to answer or report
+    if (front) return `<div class="page active hs-profile op-front">${window.hsOwn.html(p)}<div class="op-strip"><span class="op-at">${avatar(uid, 28)}@${esc(String(p.handle || uid).replace('@', ''))}</span><div class="detail-tabs">${tabs.map(([v, t]) => `<button class="${tab === v ? 'active' : ''}" data-r3="tab" data-v="${v}">${t}</button>`).join('')}</div>${mine ? '' : `<button class="hs-textlink" data-action="report-person" data-id="${esc(uid)}">Report</button><button class="hs-textlink" data-k="block" data-id="${esc(uid)}">Block</button>`}<div class="hs-pactions">${acts}</div></div></div>${footer()}`
     const about = String((mine ? p.bio : p.about) || '').trim(), why = mine ? '' : reason(recOf('people', uid)), town = placeText(p)
     const body = tab === 'posts' ? (posts.length ? `<div class="r3-masonry">${posts.map(window.hsPostCard).join('')}</div>` : empty(mine ? 'You haven’t posted yet' : 'No posts yet', '', mine ? '<button class="button primary" data-go="create-post">Post something</button>' : ''))
       : tab === 'communities' ? (comms.length ? `<div class="r3-three">${comms.map(communityCard).join('')}</div>` : empty(mine ? 'You’re not in any yet' : 'None you can see', '', mine ? '<button class="button" data-go="communities">Find one</button>' : ''))

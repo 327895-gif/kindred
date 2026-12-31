@@ -19,6 +19,7 @@ import * as Feed from './feed.js'
 import * as Mean from './meaning.js'
 import * as Wall from './wall.js'
 import * as Moments from './moments.js'
+import * as OwnPage from './ownpage.js'
 import { search } from './search.js'
 import * as Places from './places.js'
 import * as Profile from './profile.js'
@@ -36,6 +37,7 @@ Shelf.schema(db)
 Places.schema(db)
 Profile.schema(db)
 Moments.schema(db)
+OwnPage.schema(db)
 const J = (s, d = null) => { try { return JSON.parse(s) } catch { return d } }
 const now = () => Date.now()
 const rid = n => crypto.randomBytes(n || 6).toString('base64url')
@@ -404,7 +406,7 @@ function bootstrap(me) {
   const followedBoards = profiles.boardsOf(me.id).filter(id => shelf.shelves.some(s => s.id === id))
   const recs = computeRecs(me, users, basePosts, events, rooms, eventAttendees, likeCounts, commentCounts, { ...shelf, followedBoards, playing: profiles.joined(name, me.id), onNow: profiles.allOn(name), stopped: moments.shared(name, postIds, me.id, users.length) }, groups)
   return {
-    recs, liveEnabled: LIVE, shelves: shelf.shelves, things: shelf.things, followedBoards, playingNow: profiles.latest(name),
+    recs, liveEnabled: LIVE, shelves: shelf.shelves, things: shelf.things, followedBoards, playingNow: profiles.latest(name), pagesAt: ownPages.at(name),
     profile: { id: me.id, name: me.name, handle: me.id, bio: me.bio, interests: J(me.interests, []), ...helloOf(me), helloChecking: helloBusy.has(me.id), avatarUrl: me.avatar ? '/uploads/' + me.avatar : '', bannerUrl: me.banner ? '/uploads/' + me.banner : '', bannerStyle: J(me.banner_style, {}) || {}, accent: me.profile_accent || '', city: LIVE ? me.city : '', country: LIVE ? me.country : '', locShare: LIVE ? me.loc_share : 'none', onboarded: !!me.onboarded, isAdmin: ADMINS.includes(me.id), ageBand: band === 'child' ? 'unknown' : band, email: me.email, emailVerified: !!me.email_verified, trust: trustFor(me), strikes: q('SELECT id, reason, action, created_at t FROM strikes WHERE user_id=? AND removed=0 ORDER BY id DESC LIMIT 10', me.id) },
     meaning: { on: !!embedder, ready: mReady, sides: mySidesView(me.id) }, // YOUR sides only; nobody else's are ever sent
     interestModel: { explicit: J(me.interests, []), inferred: recs.inferred || [], rejected: [...rejectedOf(me.id)].map(c => ({ concept: c, label: Rec.label(c) })), vibes: vibesOf(me.id), facets: Lat.FACETS },
@@ -1070,11 +1072,12 @@ app.post('/api/admin/appeals/:id', auth((req, res, me) => {
 // CLUE: a snapshot is kept with each report (names, text, the image file name) so a moderator can still see what was reported
 //       after a room closes. Images in snapshots point at files that may since have been deleted (that is fine: removed is removed).
 function snapshotOf(type, id) {
-  if (type === 'person' || type === 'user') { const u = one('SELECT id,name,bio,avatar,banner,hello FROM users WHERE id=?', lc(id)); return u ? { name: u.name, bio: u.bio, avatar: u.avatar, banner: u.banner, hello: u.hello } : {} }
+  if (type === 'person' || type === 'user') { const u = one('SELECT id,name,bio,avatar,banner,hello FROM users WHERE id=?', lc(id)); return u ? { name: u.name, bio: u.bio, avatar: u.avatar, banner: u.banner, hello: u.hello, page: (ownPages.reported(u.id)?.description || '').slice(0, 1500) } : {} }
   if (type === 'post') { const p = one('SELECT author,title,body,media,kind,link FROM posts WHERE id=?', id); return p ? { author: p.author, title: p.title, body: p.body.slice(0, 600), media: p.media, kind: p.kind, link: p.link } : {} }
   if (type === 'room') { const r = one('SELECT host,name,description,cover FROM rooms WHERE id=?', id); return r ? { host: r.host, name: r.name, description: r.description, cover: r.cover } : {} }
   if (type === 'shelf') { const s = one('SELECT owner,name FROM shelves WHERE id=?', id); return s ? { owner: s.owner, name: s.name, text: shelfText(id) } : {} }
   if (type === 'guest-line' || type === 'playing') { const p = profiles.reported(type, id); return p ? { owner: p.owner, name: p.name, description: p.description.slice(0, 1000) } : {} }
+  if (type === 'page') { const p = ownPages.reported(id); return p ? { owner: p.owner, name: p.name, description: p.description.slice(0, 1500) } : {} }
   if (type === 'moment') { const m = moments.reported(id); return m ? { owner: m.owner, name: m.name, description: m.description.slice(0, 1000) } : {} }
   if (type.startsWith('place')) { const p = places.reported(type, id); return p ? { owner: p.owner, name: p.name, description: p.description.slice(0, 1000) } : {} }
   if (type === 'event') { const e = one('SELECT host,title,description FROM events WHERE id=?', id); return e ? { host: e.host, title: e.title, description: e.description.slice(0, 600) } : {} }
@@ -1087,7 +1090,7 @@ function reportView(r) {
   let target = null, owner = ''
   if (r.target_type === 'person' || r.target_type === 'user') {
     const u = one('SELECT * FROM users WHERE id=?', lc(r.target_id)); owner = u ? u.id : lc(r.target_id)
-    target = u ? { kind: 'person', live: true, name: u.name, bio: u.bio, avatarUrl: upl(u.avatar), bannerUrl: upl(u.banner), helloUrl: u.hello ? upl(u.hello + '.webp') : '', banned: !!u.banned } : { kind: 'person', live: false, name: snap.name || r.target_id }
+    target = u ? { kind: 'person', live: true, name: u.name, bio: u.bio, avatarUrl: upl(u.avatar), bannerUrl: upl(u.banner), helloUrl: u.hello ? upl(u.hello + '.webp') : '', banned: !!u.banned, page: ownPages.reported(u.id), pageWas: snap.page || '' } : { kind: 'person', live: false, name: snap.name || r.target_id }
   } else if (r.target_type === 'post') {
     const p = one('SELECT * FROM posts WHERE id=?', r.target_id), s = p || snap; owner = s.author || ''
     target = { kind: 'post', live: !!p, title: s.title || '', body: (s.body || '').slice(0, 600), mediaUrl: p ? upl(p.media) : '', mediaKind: s.kind || '', link: s.link || '' }
@@ -1102,7 +1105,7 @@ function reportView(r) {
     const x = one('SELECT * FROM shelves WHERE id=?', r.target_id); owner = (x || snap).owner || ''
     target = { kind: 'shelf', live: !!x, name: (x || snap).name || '', description: x ? shelfText(x.id) : snap.text || '', images: x ? q("SELECT t.media m FROM shelf_items i JOIN things t ON t.id=i.thing_id WHERE i.shelf_id=? AND t.media<>''", x.id).map(m => upl(m.m)) : [] }
   }
-  else if (r.target_type.startsWith('place') || r.target_type === 'guest-line' || r.target_type === 'playing' || r.target_type === 'moment') { const x = r.target_type === 'moment' ? moments.reported(r.target_id) : (r.target_type.startsWith('place') ? places : profiles).reported(r.target_type, r.target_id), s = x || snap; owner = s.owner || ''; target = { kind: 'place', live: !!x, name: s.name || '', description: s.description || '', images: x ? x.images : [] } }
+  else if (r.target_type.startsWith('place') || r.target_type === 'guest-line' || r.target_type === 'playing' || r.target_type === 'moment' || r.target_type === 'page') { const x = r.target_type === 'page' ? ownPages.reported(r.target_id) : r.target_type === 'moment' ? moments.reported(r.target_id) : (r.target_type.startsWith('place') ? places : profiles).reported(r.target_type, r.target_id), s = x || snap; owner = s.owner || ''; target = { kind: 'place', live: !!x, name: s.name || '', description: s.description || '', images: x ? x.images : [] } }
   const o = owner ? one('SELECT id,name,banned FROM users WHERE id=?', owner) : null
   return { id: r.id, type: r.target_type, targetId: r.target_id, reason: r.reason, details: r.details, time: rel(r.created_at), status: r.status, action: r.action,
     reporter: r.reporter ? { id: r.reporter, name: nameOf(r.reporter) } : null, target, owner: o ? { id: o.id, name: o.name, banned: !!o.banned, ageBand: Age.bandOf(one('SELECT dob FROM users WHERE id=?', o.id)) } : null,
@@ -1346,6 +1349,7 @@ function canEnter(me, cid) { const c = one('SELECT creator FROM communities WHER
 // reach(viewer)(other): same age group, not blocked either way, not banned. Answers are remembered for one use only.
 function reach(uid) { const me = userRow(uid), blocked = blockedSet(uid), memo = new Map(); return id => { if (id === uid) return true; if (!memo.has(id)) { const u = one('SELECT * FROM users WHERE id=?', id); memo.set(id, !!me && !!u && !u.banned && !blocked.has(id) && canReach(me, u)) } return memo.get(id) } }
 const places = Places.mount(app, { q, one, run, rid, now, clip, auth, fail, limited, isMember, canEnter, reach, saveImage, rmFile, conns, send, changed, notify, isAdmin, closeReports, modlog, shows: uid => !!settingsOf(userRow(uid) || {}).showInRooms })
+const ownPages = OwnPage.mount(app, { q, one, run, now, auth, fail, limited, reach, changed, notify, isAdmin, closeReports, modlog, allUsers })
 const moments = Moments.mount(app, { q, one, run, rid, now, clip, auth, fail, limited, reach, visiblePost, visibleThing, userRow, changed, notify, isAdmin, closeReports, modlog, allUsers })
 const profiles = Profile.mount(app, { q, one, run, rid, now, clip, auth, fail, limited, gate, bandOf: Age.bandOf, reach, push, changed, notify, isAdmin, closeReports, modlog, settingsOf, allUsers })
 

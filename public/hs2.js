@@ -215,12 +215,13 @@
     } catch (e) { adm.data = { error: e.message } }
     adm.loading = false; if (route === 'admin') render()
   }
-  const TYPE_LABEL = { person: 'Profile', user: 'Profile', post: 'Post', room: 'Room', event: 'Event', shelf: 'Shelf', place: 'Community room', 'place-item': 'Put up in a room', 'place-line': 'Said in a room', 'guest-line': 'Guestbook', playing: 'Playing now', moment: 'Said at a second of a video' }
+  const TYPE_LABEL = { person: 'Profile', user: 'Profile', post: 'Post', room: 'Room', event: 'Event', shelf: 'Shelf', place: 'Community room', 'place-item': 'Put up in a room', 'place-line': 'Said in a room', 'guest-line': 'Guestbook', playing: 'Playing now', moment: 'Said at a second of a video', page: 'Their own page' }
   function reportCard(r) {
     const t = r.target, o = r.owner
     let preview = '<p class="hs-fine">Nothing to preview for this report.</p>', acts = ''
     if (t?.kind === 'person') {
-      preview = `<div class="hs-adm-person">${t.bannerUrl ? `<img class="hs-adm-banner" src="${esc(t.bannerUrl)}" alt="Banner">` : ''}${t.avatarUrl ? `<img class="hs-adm-av" src="${esc(t.avatarUrl)}" alt="Profile picture">` : ''}${t.helloUrl ? `<img class="hs-adm-hello" src="${esc(t.helloUrl)}" alt="Hello clip">` : ''}<div><b>${esc(t.name)}</b><p>${esc(t.bio || '')}</p></div></div>`
+      preview = `<div class="hs-adm-person">${t.bannerUrl ? `<img class="hs-adm-banner" src="${esc(t.bannerUrl)}" alt="Banner">` : ''}${t.avatarUrl ? `<img class="hs-adm-av" src="${esc(t.avatarUrl)}" alt="Profile picture">` : ''}${t.helloUrl ? `<img class="hs-adm-hello" src="${esc(t.helloUrl)}" alt="Hello clip">` : ''}<div><b>${esc(t.name)}</b><p>${esc(t.bio || '')}</p></div></div>${t.page || t.pageWas ? `<b>On the page they arranged</b><p style="white-space:pre-line">${esc(t.page ? t.page.description : t.pageWas)}</p>${(t.page?.images || []).map(u => `<img src="${esc(u)}" alt="" style="max-width:160px;border-radius:8px;margin:0 8px 8px 0;background:#8a8a8a">`).join('')}` : ''}`
+      if (t.page) acts += `<button class="button" data-hs2="adm" data-do="remove-page" data-id="${esc(r.targetId)}">Take down their page</button>`
       if (t.live) acts += `<button class="button" data-person="${esc(r.targetId)}">View profile</button>${t.avatarUrl || t.bannerUrl || t.helloUrl ? `<button class="button" data-hs2="adm" data-do="clear-images" data-id="${esc(r.targetId)}">Remove pictures + clip</button>` : ''}`
     } else if (t?.kind === 'post') {
       preview = `${t.mediaUrl ? (t.mediaKind === 'video' ? `<video src="${esc(t.mediaUrl)}" controls muted class="hs-adm-media"></video>` : `<img src="${esc(t.mediaUrl)}" alt="" class="hs-adm-media">`) : ''}<b>${esc(t.title)}</b><p>${esc(t.body)}</p>${t.link ? `<p class="hs-fine">${esc(t.link)}</p>` : ''}`
@@ -229,7 +230,7 @@
       preview = `${t.coverUrl ? `<img src="${esc(t.coverUrl)}" alt="Room cover" class="hs-adm-media">` : ''}<b>${esc(t.name)}</b><p>${esc(t.description)}</p>`
       if (t.live) acts += `${t.coverUrl ? `<button class="button" data-hs2="adm" data-do="remove-cover" data-id="${esc(r.targetId)}">Remove cover</button>` : ''}<button class="button k-danger" data-hs2="adm" data-do="close-room" data-id="${esc(r.targetId)}">Close room</button>`
     } else if (t?.kind === 'shelf' || t?.kind === 'place') {
-      preview = `<b>${esc(t.name)}</b><p style="white-space:pre-line">${esc(t.description)}</p>${(t.images || []).map(u => `<img src="${esc(u)}" alt="" style="max-width:160px;border-radius:8px;margin:0 8px 8px 0">`).join('')}`
+      preview = `<b>${esc(t.name)}</b><p style="white-space:pre-line">${esc(t.description)}</p>${(t.images || []).map(u => `<img src="${esc(u)}" alt="" style="max-width:160px;border-radius:8px;margin:0 8px 8px 0;background:#8a8a8a">`).join('')}`
       if (t.live) acts += t.kind === 'place' ? `<button class="button k-danger" data-hs2="adm" data-do="remove-${esc(r.type)}" data-id="${esc(r.targetId)}">Remove it</button>` : `<button class="button k-danger" data-hs2="adm" data-do="remove-shelf" data-id="${esc(r.targetId)}">Remove shelf</button>`
     } else if (t?.kind === 'event') {
       preview = `<b>${esc(t.name)}</b><p>${esc(t.description)}</p>`
@@ -272,7 +273,7 @@
   window.homePage = function () { return route === 'admin' ? adminPage() : _home() }
   async function admDo(b) {
     const id = b.dataset.id, x = b.dataset.do
-    const ask = { 'remove-post': 'Remove this post for everyone?', 'close-room': 'Close this room? Everyone inside is sent out.', 'remove-event': 'Remove this event for everyone?', 'clear-images': 'Remove this person\u2019s profile picture, banner and hello clip?', ban: `Ban @${id}? They are signed out everywhere, can't sign back in, and everything they posted disappears.` }[x]
+    const ask = { 'remove-post': 'Remove this post for everyone?', 'close-room': 'Close this room? Everyone inside is sent out.', 'remove-event': 'Remove this event for everyone?', 'remove-page': 'Take down the page this person arranged? Their plain profile shows instead.', 'clear-images': 'Remove this person\u2019s profile picture, banner and hello clip?', ban: `Ban @${id}? They are signed out everywhere, can't sign back in, and everything they posted disappears.` }[x]
     if (ask && !confirm(ask)) return
     let dob = ''
     let note = '', days = 1
@@ -296,6 +297,7 @@
       ...Object.fromEntries(['place', 'place-item', 'place-line'].map(k => ['remove-' + k, () => api('DELETE', `/api/admin/places/${k}/${encodeURIComponent(id)}`)])),
       ...Object.fromEntries(['guest-line', 'playing'].map(k => ['remove-' + k, () => api('DELETE', `/api/admin/profile/${k}/${encodeURIComponent(id)}`)])),
       'remove-moment': () => api('DELETE', '/api/admin/moments/' + encodeURIComponent(id)),
+      'remove-page': () => api('DELETE', '/api/admin/own-pages/' + encodeURIComponent(id)),
       'remove-event': () => api('DELETE', '/api/admin/events/' + encodeURIComponent(id)),
       'clear-images': () => api('POST', `/api/admin/users/${encodeURIComponent(id)}/clear-images`),
       ban: () => api('POST', `/api/admin/users/${encodeURIComponent(id)}/ban`, { on: true }),

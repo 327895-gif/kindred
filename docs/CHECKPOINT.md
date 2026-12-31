@@ -2,7 +2,21 @@
 
 (Repo and some identifiers still say Kindred: kindred.js, learnFromKindred, kindred.db. The product is **hellosame**, always lowercase.)
 
-## v34, moments, and posts judged by their own words (2026-12-30). READ THIS ONE FIRST
+## v35, your own page (2026-12-31). READ THIS ONE FIRST
+Stage 7 of docs/CONCEPT.md. Code: `server/ownpage.js`, `public/ownpage.js`, `.op-*` (the page) and `.oe-*` (arranging it) in public/shell.css.
+- **What it is**: Profile > Arrange my page. Blocks (name, photo, about, words, boards, things off a board, hello clip, playing now, drawings, plain colour) are dragged, sized, leaned, coloured and lettered, over a colour, a pattern or a picture from your boards. It then replaces the profile: only the menu and a strip at the bottom stay. The strip has the other tabs, Message, Follow, Report and Block. Whoever never arranges one keeps the plain profile.
+- **No templates, and there must never be any**: the first arrangement and Mix it up are drawn at random from the person's own words, boards and picture colours.
+- **Settings** left the profile header to make room; it is still behind your face at the top.
+- **On a phone** the same blocks stand under each other. Arranging there shows the page small: tap to choose, then drag.
+- **Safety**: no code, no uploads and no links on a page; pictures are only things already on your own boards. Age groups and blocks hold, drawings included. Reporting a person shows the moderator their page now and its words when reported; it can be taken down. Privacy page updated.
+- **CLUE**: words are always readable: lettering too close to what is behind it turns black or white, on the server too. It must be #000000: on some mid greys #111111 and white both fall under 4.5.
+- **CLUE**: letters never go under 12px, so a block of words has a min-height and stretches on a narrow window.
+- **CLUE**: in a browser test, a tap within about half a second of a simulated finger drag gives no click. That is Chrome, not the page.
+- **CLUE**: running suites side by side works, two at a time on two cores, except tests/talk.browser.test.mjs (real camera calls: run it alone) and the two halves of calls.browser.test.mjs (same port).
+- **Not tested**: a real phone, Safari, real photos. The pictures in the tests are drawn.
+- Tests: tests/ownpage.test.mjs (npm test), tests/ownpage.browser.test.mjs (npm run test:video).
+
+## v34, moments, and posts judged by their own words (2026-12-30)
 Stages 5 and 6 of docs/CONCEPT.md.
 **Moments.** Code: `server/moments.js`, `public/moments.js`, `.mo-*` in public/shell.css.
 - **What it is**: on the page of a YouTube link (on a board or in a post), Play shows the video on our page. Stop here pins a line, or nothing but your face, to that second. A timeline under the video shows the faces; opening one goes to that second and shows everyone who stopped within 5 seconds, with Write to them and I stopped here too.

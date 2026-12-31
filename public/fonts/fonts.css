@@ -9,3 +9,9 @@
 /* Pixelify Sans (the bottom bar) and Dela Gothic One (community names): SIL Open Font License 1.1, see their LICENSE files here */
 @font-face{font-family:'Pixelify Sans';font-style:normal;font-weight:400;font-display:swap;src:url(/fonts/pixelify-sans-latin-400-normal.woff2) format('woff2')}
 @font-face{font-family:'Dela Gothic One';font-style:normal;font-weight:400;font-display:swap;src:url(/fonts/dela-gothic-one-latin-400-normal.woff2) format('woff2')}
+
+/* Lettering people can choose on their own page (public/ownpage.js). A browser only fetches one when a page uses it. All SIL Open Font License 1.1, see their LICENSE files here */
+@font-face{font-family:'IM Fell English';font-style:normal;font-weight:400;font-display:swap;src:url(/fonts/im-fell-english-latin-400-normal.woff2) format('woff2')}
+@font-face{font-family:'Pirata One';font-style:normal;font-weight:400;font-display:swap;src:url(/fonts/pirata-one-latin-400-normal.woff2) format('woff2')}
+@font-face{font-family:'Reenie Beanie';font-style:normal;font-weight:400;font-display:swap;src:url(/fonts/reenie-beanie-latin-400-normal.woff2) format('woff2')}
+@font-face{font-family:'Michroma';font-style:normal;font-weight:400;font-display:swap;src:url(/fonts/michroma-latin-400-normal.woff2) format('woff2')}
