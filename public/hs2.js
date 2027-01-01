@@ -215,7 +215,7 @@
     } catch (e) { adm.data = { error: e.message } }
     adm.loading = false; if (route === 'admin') render()
   }
-  const TYPE_LABEL = { person: 'Profile', user: 'Profile', post: 'Post', room: 'Room', event: 'Event', shelf: 'Shelf', place: 'Community room', 'place-item': 'Put up in a room', 'place-line': 'Said in a room', 'guest-line': 'Guestbook', playing: 'Playing now', moment: 'Said at a second of a video', page: 'Their own page' }
+  const TYPE_LABEL = { person: 'Profile', user: 'Profile', post: 'Post', room: 'Room', event: 'Event', shelf: 'Shelf', place: 'Community room', 'place-item': 'Put up in a room', 'place-line': 'Said in a room', 'guest-line': 'Guestbook', playing: 'Playing now', moment: 'Said at a second of a video', page: 'Their space', 'space-bit': 'Left in someone’s space' }
   function reportCard(r) {
     const t = r.target, o = r.owner
     let preview = '<p class="hs-fine">Nothing to preview for this report.</p>', acts = ''
@@ -297,6 +297,7 @@
       ...Object.fromEntries(['place', 'place-item', 'place-line'].map(k => ['remove-' + k, () => api('DELETE', `/api/admin/places/${k}/${encodeURIComponent(id)}`)])),
       ...Object.fromEntries(['guest-line', 'playing'].map(k => ['remove-' + k, () => api('DELETE', `/api/admin/profile/${k}/${encodeURIComponent(id)}`)])),
       'remove-moment': () => api('DELETE', '/api/admin/moments/' + encodeURIComponent(id)),
+      'remove-space-bit': () => api('DELETE', '/api/admin/space/' + encodeURIComponent(id)),
       'remove-page': () => api('DELETE', '/api/admin/own-pages/' + encodeURIComponent(id)),
       'remove-event': () => api('DELETE', '/api/admin/events/' + encodeURIComponent(id)),
       'clear-images': () => api('POST', `/api/admin/users/${encodeURIComponent(id)}/clear-images`),

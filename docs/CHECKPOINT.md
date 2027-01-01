@@ -2,7 +2,19 @@
 
 (Repo and some identifiers still say Kindred: kindred.js, learnFromKindred, kindred.db. The product is **hellosame**, always lowercase.)
 
-## v35, your own page (2026-12-31). READ THIS ONE FIRST
+## v36, spaces: a second layer behind the profile (2027-01-01). READ THIS ONE FIRST
+The owner on v35: a page must NOT overwrite the profile, and text and drawings are not enough; visitors need things they can use that matter.
+- **The profile is always the normal one.** A button on it, "Mira's space" (params.tab === 'space'), opens the space. "Explore more" was the owner's own idea for the name, and they were unsure of it; the word is in one place, `space` in profile() in public/shell.js.
+- **Blocks visitors use** (`public/space.js`, `server/space.js`, `.sp-*`): videos to play, photos to flick through, a vote with faces, questions the owner answers, giving something off your own board, a wall everyone draws on, what you two share. A new space starts with the ones that fit what the person really has. Everything from v35 is still there as decoration.
+- **CLUE**: what visitors leave is one table, `space_bits`. Votes are cleared when their words change; taking a block off deletes what was in it (the editor asks first).
+- **CLUE**: unanswered questions are seen by the asker and the owner only.
+- **CLUE**: the player is #spPlayer on the body, over `.sp-tv`, like moments. What you typed, a half-made drawing and the picture you are on live in variables, so a live update loses nothing.
+- **CLUE**: `''.link` is a function in JavaScript. Never write `x && y` where the result is then asked for `.link`.
+- **Safety**: the guestbook's rules (age groups, blocks, verified email, under 18 only when both follow each other), daily limits, report and remove for each thing. Privacy page updated.
+- **Not tested**: a real YouTube video, a real phone, Safari, real photos.
+- Tests: tests/space.test.mjs (npm test), tests/space.browser.test.mjs (npm run test:video).
+
+## v35, your own page (2026-12-31). Since v36 it no longer replaces the profile
 Stage 7 of docs/CONCEPT.md. Code: `server/ownpage.js`, `public/ownpage.js`, `.op-*` (the page) and `.oe-*` (arranging it) in public/shell.css.
 - **What it is**: Profile > Arrange my page. Blocks (name, photo, about, words, boards, things off a board, hello clip, playing now, drawings, plain colour) are dragged, sized, leaned, coloured and lettered, over a colour, a pattern or a picture from your boards. It then replaces the profile: only the menu and a strip at the bottom stay. The strip has the other tabs, Message, Follow, Report and Block. Whoever never arranges one keeps the plain profile.
 - **No templates, and there must never be any**: the first arrangement and Mix it up are drawn at random from the person's own words, boards and picture colours.

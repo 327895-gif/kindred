@@ -26,7 +26,8 @@
 <h2>2. What we keep, and why</h2><ul>
 <li><b>Account:</b> handle, name, date of birth (to keep the site adults-only; never shown), email (to verify you and reset your password; never shown), password (stored only as a salted scrypt hash).</li>
 <li><b>Profile:</b> what you choose to add: photo, banner, bio, interests, and your town and country (never an exact location). New people in your age group are shown words to tap when they join; your interests, board names, community topics and what you have on can be among them, without your name.</li>
-<li><b>Your own page:</b> if you arrange one, we store where each block sits, its colours and lettering, and what you write and draw on it, until you change it or take it down, or a moderator does. Anyone on hellosame in your age group who can see your profile can see it.</li>
+<li><b>What you leave in someone's space:</b> votes, questions, things you give and drawings are stored with your name until you, they or a moderator takes them down, or they remove that part of their space. Anyone who can see the space can see them, except a question: only you and they see it until they answer.</li>
+<li><b>Your space:</b> if you make one, we store where each block sits, its colours and lettering, and what you write and draw on it, until you change it or take it down, or a moderator does. Anyone on hellosame in your age group who can see your profile can see it.</li>
 <li><b>Hello clip:</b> if you record one, about three silent seconds of you, stored until you replace it, take it down or a moderator removes it. Every still in it is checked for nudity on our own server before anyone can see it. Adults on hellosame can see it. No sound is recorded.</li>
 <li><b>What you do on hellosame:</b> posts, comments, messages, follows, rooms, events. Messages are stored so they can be delivered; their text is never used to profile you or pick recommendations.</li>
 <li><b>Rooms in communities:</b> what you put up, draw and say there is stored until you or a moderator removes it. In a public community, anyone on hellosame in your age group can see what is in the middle of a room; only members can read the talk. We also keep when you last went into a room, to size the floor plan. Others see which room you're in only if you press "Show me".</li>
@@ -39,7 +40,7 @@
 <h2>3. What we don't do</h2><p>No ads, no selling data, no call recording, no exact locations, no reading private messages to profile you. In live video, the camera check runs on your device; frames are never uploaded unless you choose to report. A hello clip is different: you record it to be shown, so it is uploaded and checked on our server.</p>
 <h2>4. Who else handles data</h2><ul>
 <li><b>Cloudflare:</b> delivers the website, protects it from attacks, checks sign-ups for bots (Turnstile), relays calls on networks that need it (encrypted end to end; the relay can't see or hear the call), and compares uploaded images with known child-abuse images (matches are reported to NCMEC, as the law requires).</li>
-<li><b>YouTube (Google):</b> only if you press Listen along or Play, in a listening room or on a video’s page. The video then comes from YouTube, which sees your IP address and what you watch, under Google's own privacy policy.</li>
+<li><b>YouTube (Google):</b> only if you press Listen along or Play, in a listening room, on a video’s page or in someone’s space. The video then comes from YouTube, which sees your IP address and what you watch, under Google's own privacy policy.</li>
 <li><b>Resend:</b> sends verification and password-reset emails.</li>
 <li><b>Server host:</b> ${OP.host ? e(OP.host) : missing('Hosting provider')} stores the database and uploads.</li></ul>
 <h2>5. How long we keep it</h2><ul>

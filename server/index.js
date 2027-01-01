@@ -874,7 +874,7 @@ app.post('/api/follow', auth((req, res, me) => {
 app.post('/api/blocks', auth((req, res, me) => {
   const id = lc(clip(req.body.id, 24)); if (id === me.id || !one('SELECT 1 x FROM users WHERE id=?', id)) return fail(res, 400, 'Cannot block that account.')
   if (req.body.on) {
-    run('INSERT OR IGNORE INTO blocks VALUES(?,?)', me.id, id); learnAbout(me.id, id, -6, -0.3, null, 'block'); profiles.apart(me.id, id)
+    run('INSERT OR IGNORE INTO blocks VALUES(?,?)', me.id, id); learnAbout(me.id, id, -6, -0.3, null, 'block'); profiles.apart(me.id, id); ownPages.space.apart(me.id, id)
     run('DELETE FROM follows WHERE (follower=? AND followee=?) OR (follower=? AND followee=?)', me.id, id, id, me.id)
     run('DELETE FROM conv_requests WHERE (from_user=? AND to_user=?) OR (from_user=? AND to_user=?)', me.id, id, id, me.id)
     for (const cid of byUser.get(me.id) || []) { const c = conns.get(cid); if (c?.partner && conns.get(c.partner)?.user.id === id) hangup(c, 'blocked') }
@@ -895,7 +895,7 @@ app.post('/api/reports', auth((req, res, me) => {
   if (person && one('SELECT 1 x FROM users WHERE id=?', lc(tid))) {
     // instant safety: reporting someone blocks them for you and ends any call with them; you're never matched again
     const id = lc(tid)
-    if (id !== me.id) { run('INSERT OR IGNORE INTO blocks VALUES(?,?)', me.id, id); profiles.apart(me.id, id); run('DELETE FROM follows WHERE (follower=? AND followee=?) OR (follower=? AND followee=?)', me.id, id, id, me.id)
+    if (id !== me.id) { run('INSERT OR IGNORE INTO blocks VALUES(?,?)', me.id, id); profiles.apart(me.id, id); ownPages.space.apart(me.id, id); run('DELETE FROM follows WHERE (follower=? AND followee=?) OR (follower=? AND followee=?)', me.id, id, id, me.id)
       for (const cid of byUser.get(me.id) || []) { const c = conns.get(cid); if (c?.partner && conns.get(c.partner)?.user.id === id) hangup(c, 'blocked') } }
     // several different people reporting the same person within a day: a break from random video until a moderator looks (never an automatic ban)
     const distinct = one("SELECT COUNT(DISTINCT reporter) n FROM reports WHERE target_type IN ('person','user') AND target_id=? AND status='open' AND created_at>?", tid, now() - 86400e3).n
@@ -1078,6 +1078,7 @@ function snapshotOf(type, id) {
   if (type === 'shelf') { const s = one('SELECT owner,name FROM shelves WHERE id=?', id); return s ? { owner: s.owner, name: s.name, text: shelfText(id) } : {} }
   if (type === 'guest-line' || type === 'playing') { const p = profiles.reported(type, id); return p ? { owner: p.owner, name: p.name, description: p.description.slice(0, 1000) } : {} }
   if (type === 'page') { const p = ownPages.reported(id); return p ? { owner: p.owner, name: p.name, description: p.description.slice(0, 1500) } : {} }
+  if (type === 'space-bit') { const m = ownPages.space.reported(id); return m ? { owner: m.owner, name: m.name, description: m.description.slice(0, 1000) } : {} }
   if (type === 'moment') { const m = moments.reported(id); return m ? { owner: m.owner, name: m.name, description: m.description.slice(0, 1000) } : {} }
   if (type.startsWith('place')) { const p = places.reported(type, id); return p ? { owner: p.owner, name: p.name, description: p.description.slice(0, 1000) } : {} }
   if (type === 'event') { const e = one('SELECT host,title,description FROM events WHERE id=?', id); return e ? { host: e.host, title: e.title, description: e.description.slice(0, 600) } : {} }
@@ -1105,7 +1106,7 @@ function reportView(r) {
     const x = one('SELECT * FROM shelves WHERE id=?', r.target_id); owner = (x || snap).owner || ''
     target = { kind: 'shelf', live: !!x, name: (x || snap).name || '', description: x ? shelfText(x.id) : snap.text || '', images: x ? q("SELECT t.media m FROM shelf_items i JOIN things t ON t.id=i.thing_id WHERE i.shelf_id=? AND t.media<>''", x.id).map(m => upl(m.m)) : [] }
   }
-  else if (r.target_type.startsWith('place') || r.target_type === 'guest-line' || r.target_type === 'playing' || r.target_type === 'moment' || r.target_type === 'page') { const x = r.target_type === 'page' ? ownPages.reported(r.target_id) : r.target_type === 'moment' ? moments.reported(r.target_id) : (r.target_type.startsWith('place') ? places : profiles).reported(r.target_type, r.target_id), s = x || snap; owner = s.owner || ''; target = { kind: 'place', live: !!x, name: s.name || '', description: s.description || '', images: x ? x.images : [] } }
+  else if (r.target_type.startsWith('place') || r.target_type === 'guest-line' || r.target_type === 'playing' || r.target_type === 'moment' || r.target_type === 'space-bit' || r.target_type === 'page') { const x = r.target_type === 'space-bit' ? ownPages.space.reported(r.target_id) : r.target_type === 'page' ? ownPages.reported(r.target_id) : r.target_type === 'moment' ? moments.reported(r.target_id) : (r.target_type.startsWith('place') ? places : profiles).reported(r.target_type, r.target_id), s = x || snap; owner = s.owner || ''; target = { kind: 'place', live: !!x, name: s.name || '', description: s.description || '', images: x ? x.images : [] } }
   const o = owner ? one('SELECT id,name,banned FROM users WHERE id=?', owner) : null
   return { id: r.id, type: r.target_type, targetId: r.target_id, reason: r.reason, details: r.details, time: rel(r.created_at), status: r.status, action: r.action,
     reporter: r.reporter ? { id: r.reporter, name: nameOf(r.reporter) } : null, target, owner: o ? { id: o.id, name: o.name, banned: !!o.banned, ageBand: Age.bandOf(one('SELECT dob FROM users WHERE id=?', o.id)) } : null,
@@ -1349,7 +1350,7 @@ function canEnter(me, cid) { const c = one('SELECT creator FROM communities WHER
 // reach(viewer)(other): same age group, not blocked either way, not banned. Answers are remembered for one use only.
 function reach(uid) { const me = userRow(uid), blocked = blockedSet(uid), memo = new Map(); return id => { if (id === uid) return true; if (!memo.has(id)) { const u = one('SELECT * FROM users WHERE id=?', id); memo.set(id, !!me && !!u && !u.banned && !blocked.has(id) && canReach(me, u)) } return memo.get(id) } }
 const places = Places.mount(app, { q, one, run, rid, now, clip, auth, fail, limited, isMember, canEnter, reach, saveImage, rmFile, conns, send, changed, notify, isAdmin, closeReports, modlog, shows: uid => !!settingsOf(userRow(uid) || {}).showInRooms })
-const ownPages = OwnPage.mount(app, { q, one, run, now, auth, fail, limited, reach, changed, notify, isAdmin, closeReports, modlog, allUsers })
+const ownPages = OwnPage.mount(app, { q, one, run, rid, now, clip, auth, fail, limited, gate, bandOf: Age.bandOf, visibleThing, push, reach, changed, notify, isAdmin, closeReports, modlog, allUsers })
 const moments = Moments.mount(app, { q, one, run, rid, now, clip, auth, fail, limited, reach, visiblePost, visibleThing, userRow, changed, notify, isAdmin, closeReports, modlog, allUsers })
 const profiles = Profile.mount(app, { q, one, run, rid, now, clip, auth, fail, limited, gate, bandOf: Age.bandOf, reach, push, changed, notify, isAdmin, closeReports, modlog, settingsOf, allUsers })
 

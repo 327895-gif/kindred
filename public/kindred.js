@@ -268,6 +268,7 @@
       else if (kind === 'event' || kind === 'event-reminder') go('event-detail', { id: ref })
       else if (kind === 'community') go('community-detail', { id: ref, tab: 'posts' })
       else if (kind === 'room') ref ? go('room-detail', { id: ref }) : go('home')
+      else if (kind === 'space') ref === state.profile.id ? go('profile', { tab: 'space' }) : go('person-detail', { id: ref, tab: 'space' })
       else if (kind === 'shelf') go('thing', { id: ref })
       else if (kind === 'board') go('shelf', { id: ref })
       else if (kind === 'guestbook') go('profile', { tab: 'guestbook' })
